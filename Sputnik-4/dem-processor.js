@@ -622,7 +622,8 @@ function _tileKind(b) {
   if (b.toString('latin1', 0, 3) === 'GIF') return 'gif';
   return null;
 }
-// палитровый PNG (1/2/4/8 бит, без чересстрочности) → PPM (P6, RGB); прозрачное — белым. null — не вышло
+// PNG → PPM (P6, RGB), прозрачное — белым: палитровый (1/2/4/8 бит; топокарты nakarte), RGBA и серый
+// с альфой (8 бит; Росреестр и др.). Без чересстрочности; null — не вышло (тогда тайл идёт как есть)
 function _palPngToPpm(buf) {
   try {
     const zlib = require('zlib');
@@ -636,19 +637,29 @@ function _palPngToPpm(buf) {
       else if (type === 'IEND') break;
       pos += 12 + len;
     }
-    if (ct !== 3 || il !== 0 || !plte || ![1, 2, 4, 8].includes(bd) || !w || !h) return null;
-    const raw = zlib.inflateSync(Buffer.concat(idat)), rowB = Math.ceil(w * bd / 8);
+    if (il !== 0 || !w || !h) return null;
+    if (ct === 3 ? (!plte || ![1, 2, 4, 8].includes(bd)) : !((ct === 6 || ct === 4) && bd === 8)) return null;
+    const ch = ct === 6 ? 4 : ct === 4 ? 2 : 1, bpp = ct === 3 ? 1 : ch;
+    const raw = zlib.inflateSync(Buffer.concat(idat)), rowB = ct === 3 ? Math.ceil(w * bd / 8) : w * ch;
     if (raw.length < h * (rowB + 1)) return null;
     const cur = Buffer.alloc(rowB), prev = Buffer.alloc(rowB), out = Buffer.alloc(w * h * 3);
     const hdr = Buffer.from(`P6\n${w} ${h}\n255\n`, 'latin1');
     for (let y = 0; y < h; y++) {
       const f = raw[y * (rowB + 1)], src = raw.subarray(y * (rowB + 1) + 1, (y + 1) * (rowB + 1));
       for (let i = 0; i < rowB; i++) {
-        const a = i ? cur[i - 1] : 0, b = prev[i], c = i ? prev[i - 1] : 0, x = src[i];
+        const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0, x = src[i];
         let v;
         if (f === 0) v = x; else if (f === 1) v = x + a; else if (f === 2) v = x + b; else if (f === 3) v = x + ((a + b) >> 1);
         else { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c); }
         cur[i] = v & 255;
+      }
+      if (ct !== 3) {   // RGBA / серый+альфа — смешать с белым по прозрачности
+        for (let xx = 0; xx < w; xx++) {
+          const o = (y * w + xx) * 3, q = xx * ch, al = cur[q + ch - 1] / 255, mix = v => Math.round(v * al + 255 * (1 - al));
+          if (ct === 6) { out[o] = mix(cur[q]); out[o + 1] = mix(cur[q + 1]); out[o + 2] = mix(cur[q + 2]); }
+          else out[o] = out[o + 1] = out[o + 2] = mix(cur[q]);
+        }
+        cur.copy(prev); continue;
       }
       const per = 8 / bd, mask = (1 << bd) - 1;
       for (let xx = 0; xx < w; xx++) {
@@ -746,7 +757,8 @@ async function buildSatellite(bbox, tmpDir, proj4, epsg, reprojTif, satZoom, sat
     else if (!kind) { nBad++; if (!badSample) badSample = tileBuf.toString('utf8', 0, 120).replace(/\s+/g, ' '); }
     else {
       let file, bands = _pngBands(tileBuf);
-      if (bands === 'pal') {
+      // палитра, RGBA или серый+альфа (тип 4) — раскрасить в RGB, прозрачное — белым
+      if (bands === 'pal' || bands === 4 || (kind === 'png' && tileBuf[25] === 4)) {
         const ppm = _palPngToPpm(tileBuf);
         if (ppm) { file = path.join(tileDir, `t_${ty2}_${tx2}.ppm`); await fs.promises.writeFile(file, ppm); bands = 3; }
       }
@@ -1781,4 +1793,5 @@ module.exports = {
   getDemTilesDir, setDemTilesDir, setLayerLoader, withCancel, checkCancel, CANCEL_MSG,
   _downloadGeoidGrids: _ensureGeoidGrids,
   _resetGeoidCheck: () => { _geoidGridsChecked = false; },
+  _pngToPpm: _palPngToPpm,   // для автотестов
 };

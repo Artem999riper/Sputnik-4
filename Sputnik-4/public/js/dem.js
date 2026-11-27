@@ -30,6 +30,10 @@ const DEM_SAT_SOURCES = [
   { id:'osm',        label:'Карта (OpenStreetMap)',
     url:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     subdomains:['a','b','c'] },
+  // Росреестр / ЦГКИПД — ЕЭКО (единая электронная картографическая основа), как «🗺 Росреестр» на карте
+  { id:'rosreestr',  label:'🗺 Росреестр — ЕЭКО (ЦГКИПД)',
+    url:'https://fsgs.cgkipd.ru/eeko/tile/56/{z}/{x}/{y}.png',
+    subdomains:[], maxZoom:18 },
   { id:'topo',       label:'OpenTopoMap (тopo + горизонтали)',
     url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     subdomains:['a','b','c'] },
