@@ -107,6 +107,12 @@ const DEM_PROJECTIONS = [
     name:  'SK42_Z4',
   },
 ];
+// Местные системы объектов (УХТА-B, УХТА-C… — coord-convert.js CV_SYSTEMS, kind 'fixed'):
+// те же параметры, что в пересчёте, каталоге и экспорте слоёв
+(typeof CV_SYSTEMS !== 'undefined' ? CV_SYSTEMS : []).filter(s => s.kind === 'fixed').forEach(s => DEM_PROJECTIONS.push({
+  id: s.id, label: s.label, epsg: null, proj4: s.proj, local: true,
+  name: String(s.short || s.id).replace(/[А-Яа-яЁё]/g, c => ({ У: 'U', Х: 'KH', Т: 'T', А: 'A', В: 'B', С: 'C' })[c.toUpperCase()] || '_').replace(/[^A-Za-z0-9_-]+/g, '_'),
+}));
 
 // ── Форматы экспорта ───────────────────────────────────────
 const DEM_FORMATS = [

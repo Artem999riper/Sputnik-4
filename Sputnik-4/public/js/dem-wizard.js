@@ -73,7 +73,7 @@ function openDEMPanel(step) {
     body = `<div class="dw-h">Система координат${_dwHasRelief() ? ' и параметры рельефа' : ''}</div>
       <div class="fgr">
         <div class="fg s2"><label>Система координат</label>
-          <select id="dem-proj" onchange="DW.projId=this.value;DW.projUser=true;DW.zone='';_dwSave();_demUpdateZoneSelect()" style="width:100%">${DEM_PROJECTIONS.map(p => `<option value="${p.id}">${p.label}</option>`).join('')}</select>
+          <select id="dem-proj" onchange="DW.projId=this.value;DW.projUser=true;DW.zone='';_dwSave();_demUpdateZoneSelect()" style="width:100%">${DEM_PROJECTIONS.filter(p => !p.local).map(p => `<option value="${p.id}">${p.label}</option>`).join('')}${DEM_PROJECTIONS.some(p => p.local) ? `<optgroup label="Местные системы объектов">${DEM_PROJECTIONS.filter(p => p.local).map(p => `<option value="${p.id}">${p.label}</option>`).join('')}</optgroup>` : ''}</select>
           <div id="dem-zone-wrap" style="display:none;margin-top:5px;align-items:center;gap:6px"><span style="font-size:11px;color:var(--tx2);white-space:nowrap">Зона:</span>
             <select id="dem-zone" onchange="DW.zone=this.value;_dwSave()" style="flex:1"><option value="">Авто (по центру области)</option></select></div>
           ${DW.area === 'kml' ? '<div style="font-size:10px;color:var(--tx3);margin-top:3px">Для «Авто» зона подбирается отдельно для каждого полигона.</div>' : ''}
@@ -336,6 +336,14 @@ function _dwSatNote() {
   if (px > 400e6) msg.push('⚠️ Очень большая подложка — выгрузка займёт много времени.');
   return msg.join('<br>');
 }
+// местная система (УХТА-B/C…) — предупредить, если область вне её участка
+function _dwLocalWarn(projSel, b) {
+  if (!projSel || !projSel.local || !b || typeof CV_SYSTEMS === 'undefined') return '';
+  const sys = CV_SYSTEMS.find(x => x.id === projSel.id), a = sys && sys.area; if (!a) return '';
+  const lat = (b.minLat + b.maxLat) / 2, lng = (b.minLng + b.maxLng) / 2;
+  return lat >= a[0] && lat <= a[1] && lng >= a[2] && lng <= a[3] ? ''
+    : `<div style="color:#b45309;margin-top:3px">⚠ Область вне участка этой системы — проверьте, та ли выбрана (зоны B и C не смешивать)</div>`;
+}
 function _dwSummaryHtml() {
   const b = _dwBbox(), km2 = _dwAreaKm2(b);
   const pid = DW.projId || _dwSuggestProj(), projSel = DEM_PROJECTIONS.find(p => p.id === pid);
@@ -344,7 +352,7 @@ function _dwSummaryHtml() {
   return `<table style="font-size:12px;border-collapse:collapse">
     ${row('Область', DW.area === 'kml' ? `по KML: ${DW.kml.length} контур(ов)${DW.kml.some(k => k.line) ? `, линии — коридор ±${DW.buffer} м` : ''} (каждый — своя папка в архиве)` : `${({ rect: 'прямоугольник', polygon: 'полигон', line: 'линия + буфер ' + DW.buffer + ' м', last: 'предыдущая' })[DW.area] || ''}, ≈ ${km2.toFixed(km2 < 1 ? 3 : 1)} км²`)}
     ${row('Выгрузить', ({ both: 'рельеф + подложка', relief: 'только рельеф', sat: 'только подложка', cache: 'только кэш ArcticDEM' })[DW.what])}
-    ${DW.what !== 'cache' ? row('Система координат', esc(projName) + (DW.zone ? `, зона ${DW.zone}` : ', зона — авто')) : ''}
+    ${DW.what !== 'cache' ? row('Система координат', esc(projName) + (projSel && projSel.local ? '' : DW.zone ? `, зона ${DW.zone}` : ', зона — авто') + _dwLocalWarn(projSel, b)) : ''}
     ${_dwHasRelief() ? row('Рельеф', `горизонтали через ${DW.interval} м, ${DW.grid ? 'отметки через ' + DW.grid + ' м' : 'без отметок'}, высоты БСВ-77`) : ''}
     ${_dwHasRelief() && DW.sit && typeof sitSummary === 'function' ? row('Ситуация', sitSummary()) : ''}
     ${DW.what !== 'cache' && DW.kmlInc ? row('Слои KML', (() => { const n = _dwKmlIncIds().length; return n ? `${n} сл. — отдельным DXF (KML_layers.dxf) в той же системе координат` : 'в области нет отмеченных слоёв'; })()) : ''}
