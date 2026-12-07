@@ -468,7 +468,12 @@ function _srBrigHtml(d) {
   const mach = id => ((typeof pgkMachinery !== 'undefined' ? pgkMachinery : []).find(m => m.id === id) || {});
   const list = [...M.values()].sort((a, b) => (b.g.b ? 1 : 0) - (a.g.b ? 1 : 0) || a.g.label.localeCompare(b.g.label, 'ru'));
   const vname = id => (d.vols.find(z => z.id === id) || {}).name || '';
-  const amt = (v, s, s2, has2) => `<b>${_srN(s)}</b> ${esc(v.unit || '')}${has2 && v.m2 ? `<br><span class="u2">${_srN(s2)} ${esc(v.m2.unit || '')}</span>` : ''}`;
+  // стили — прямо в ячейках: Word не понимает CSS с несколькими классами и терял границы
+  const BD = 'border:.75pt solid #808080;padding:3pt 5pt;vertical-align:middle;font-size:9.5pt';
+  const td = (x, st, attrs) => `<td ${attrs || ''} style="${BD};${st || ''}">${x}</td>`;
+  const th = (x, w) => `<th style="${BD};background:#e5e7eb;font-weight:bold;text-align:center${w ? ';width:' + w : ''}">${x}</th>`;
+  const u2 = t => `<br><span style="color:#555;font-size:8.5pt;font-weight:normal">${t}</span>`;
+  const amt = (v, s, s2, has2) => `<b>${_srN(s)}</b> ${esc(v.unit || '')}${has2 && v.m2 ? u2(`${_srN(s2)} ${esc(v.m2.unit || '')}`) : ''}`;
   // одна таблица: бригада (состав, техника, дни) — объединёнными ячейками, по строке на вид работ
   let rows = '', i = 0;
   const tot = {};
@@ -477,21 +482,24 @@ function _srBrigHtml(d) {
     const members = b ? (typeof volBrigadeWorkers === 'function' ? volBrigadeWorkers(b) : (b.member_ids || [])).map(B.W).filter(Boolean) : [];
     const m = b ? mach(b.machine_id) : {}, mname = b ? [b.machine_name || m.name || '', m.plate_number || ''].filter(Boolean).join(' ') : '';
     const vs = Object.entries(x.vols).sort((p, q) => vname(p[0]).localeCompare(vname(q[0]), 'ru')), rs = vs.length;
-    const zebra = ++i % 2 ? '' : ' class="z"';
+    const bg = ++i % 2 ? '' : 'background:#f3f6fa';
     vs.forEach(([vid, sx], k) => {
       const v = d.vols.find(z => z.id === vid) || {};
       const t = tot[vid] = tot[vid] || { s: 0, s2: 0, has2: false }; t.s += sx.sum; t.s2 += sx.sum2; t.has2 = t.has2 || sx.has2;
-      rows += `<tr${zebra}>${k ? '' : `<td rowspan="${rs}" class="c">${i}</td>
-        <td rowspan="${rs}"><b>${esc(b ? b.name : x.g.label)}</b>${b ? '' : '<br><span class="u2">без бригады</span>'}</td>
-        <td rowspan="${rs}">${esc(b ? members.join(', ') : x.g.label) || '—'}</td>
-        <td rowspan="${rs}">${esc(mname) || '—'}</td>
-        <td rowspan="${rs}" class="c"><b>${nd}</b>${nd ? `<br><span class="u2">${_srD(dd[0]).slice(0, 5)}${nd > 1 ? '–' + _srD(dd[nd - 1]).slice(0, 5) : ''}</span>` : ''}</td>`}
-        <td>${esc(v.name || '')}</td><td class="n">${amt(v, sx.sum, sx.sum2, sx.has2)}</td><td class="n">${nd ? _srN(sx.sum / nd, 1) : '—'}</td></tr>`;
+      const rsp = `rowspan="${rs}"`;
+      rows += `<tr>${k ? '' : td(i, `text-align:center;${bg}`, rsp)
+        + td(`<b>${esc(b ? b.name : x.g.label)}</b>${b ? '' : u2('без бригады')}`, bg, rsp)
+        + td(esc(b ? members.join(', ') : x.g.label) || '—', bg, rsp)
+        + td(esc(mname) || '—', bg, rsp)
+        + td(`<b>${nd}</b>${nd ? u2(`${_srD(dd[0]).slice(0, 5)}${nd > 1 ? '–' + _srD(dd[nd - 1]).slice(0, 5) : ''}`) : ''}`, `text-align:center;${bg}`, rsp)}`
+        + td(esc(v.name || ''), bg) + td(amt(v, sx.sum, sx.sum2, sx.has2), `text-align:right;white-space:nowrap;${bg}`) + td(nd ? _srN(sx.sum / nd, 1) : '—', `text-align:right;${bg}`) + '</tr>';
     });
   });
+  const TB = 'background:#dbeafe;font-weight:bold;border-top:1.5pt solid #555';
   const totRows = Object.entries(tot).map(([vid, t], k, arr) => { const v = d.vols.find(z => z.id === vid) || {};
-    return `<tr class="tot">${k ? '' : `<td colspan="5" rowspan="${arr.length}" class="r">Итого по объекту за период</td>`}<td>${esc(v.name || '')}</td><td class="n">${amt(v, t.s, t.s2, t.has2)}</td><td></td></tr>`; }).join('');
-  return `<table class="t brig"><tr><th style="width:4%">№</th><th style="width:15%">Бригада</th><th style="width:20%">Состав</th><th style="width:14%">Техника</th><th style="width:9%">Рабочих дней</th><th>Вид работ</th><th style="width:12%">Выполнено</th><th style="width:10%">В среднем за день</th></tr>${rows}${totRows}</table>
+    return `<tr>${k ? '' : td('Итого по объекту за период', `text-align:right;${TB}`, `colspan="5" rowspan="${arr.length}"`)}${td(esc(v.name || ''), TB)}${td(amt(v, t.s, t.s2, t.has2), `text-align:right;white-space:nowrap;${TB}`)}${td('', TB)}</tr>`; }).join('');
+  return `<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;border:.75pt solid #808080">
+    <tr>${th('№', '4%')}${th('Бригада', '15%')}${th('Состав', '20%')}${th('Техника', '14%')}${th('Рабочих дней', '9%')}${th('Вид работ')}${th('Выполнено', '12%')}${th('В среднем за день', '10%')}</tr>${rows}${totRows}</table>
     <p class="cap">«Рабочих дней» — дни, когда бригада что-то выполнила; «в среднем за день» — выполнено ÷ рабочие дни.</p>`;
 }
 
@@ -616,7 +624,6 @@ const _SR_CSS = `body{font-family:'Times New Roman',serif;font-size:12pt;color:#
   table.t th{background:#e5e7eb;font-weight:bold;text-align:center} table.t td.n{text-align:right;white-space:nowrap} table.t td.c{text-align:center}
   table.t tr.cat td{background:#f3f4f6;font-weight:bold} table.t tr.sub2 td{color:#444;font-size:9.5pt;border-top:none}
   table.smgx{font-family:Calibri,Arial,sans-serif;font-size:6.5pt} table.smgx td,table.smgx th{padding:1pt 0;text-align:center;vertical-align:middle} table.smgx th span{font-size:5.5pt}
-  table.brig{font-size:9.5pt} table.brig td{vertical-align:middle} table.brig td.c{text-align:center} table.brig td.r{text-align:right;font-weight:bold} table.brig .u2{color:#555;font-size:8.5pt;font-weight:normal} table.brig tr.z td{background:#f8fafc} table.brig tr.tot td{background:#dbeafe;font-weight:bold;border-top:1.5pt solid #555}
   table.fig{width:100%;border-collapse:collapse;margin:6pt 0 10pt;page-break-inside:avoid} table.fig td{padding:0;text-align:center} table.fig tr{page-break-inside:avoid}
   .ft{font-weight:bold;text-align:left;margin:0 0 3pt}
   table.ph{width:100%} table.ph td{padding:4pt;text-align:center;vertical-align:top;width:50%;page-break-inside:avoid}
