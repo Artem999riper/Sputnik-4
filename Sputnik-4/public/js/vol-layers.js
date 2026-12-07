@@ -737,6 +737,30 @@ async function volExecEdit() {
     { label: '💾 Готово', cls: 'bp', fn: () => { volExecRemember({ brigade: document.getElementById('vd-brig').value, workers: _vpwSelected().ids, machine: document.getElementById('vd-mach').value }); closeModal(); toast('Исполнители: ' + volExecLabel(), 'ok'); } }]);
 }
 const volBrigName = id => (volBrigade(id) || {}).name || '';
+// Кто выполнил объект — для подсказки на карте: «👥 Бригада №1: Иванов, Петров · 🚜 УРБ-2А2».
+// Справочники (бригады, люди, техника) подгружаются при первом наведении — до этого покажем, что есть.
+let _vpPeopleLoad = null;
+function volPeopleEnsure() {
+  if (_vpPeopleLoad) return _vpPeopleLoad;
+  _vpPeopleLoad = Promise.all([
+    volBrigades().catch(() => {}),
+    (typeof pgkWorkers !== 'undefined' && pgkWorkers.length) ? null : fetch(`${API}/pgk/workers`).then(r => r.json()).then(j => { if (Array.isArray(j) && !pgkWorkers.length) pgkWorkers = j; }).catch(() => {}),
+  ]);
+  return _vpPeopleLoad;
+}
+function volDoneWho(fp) {
+  if (!fp || !fp._done) return '';
+  if (!VEX.loaded || !(typeof pgkWorkers !== 'undefined' && pgkWorkers.length)) volPeopleEnsure();
+  const W = id => ((typeof pgkWorkers !== 'undefined' ? pgkWorkers : []).find(w => w.id === id) || {}).name || '';
+  const ids = String(fp._workers || '').split(',').filter(Boolean), names = ids.map(W).filter(Boolean);
+  const b = fp._brigade ? volBrigade(fp._brigade) : null;
+  const m = fp._machine ? ((typeof pgkMachinery !== 'undefined' ? pgkMachinery : []).find(x => x.id === fp._machine) || {}) : null;
+  const ppl = names.length ? (names.length > 6 ? names.slice(0, 5).join(', ') + ` и ещё ${names.length - 5}` : names.join(', ')) : ids.length ? `${ids.length} чел.` : '';
+  const parts = [];
+  if (b) parts.push(`👥 ${esc(b.name)}${ppl ? ': ' + esc(ppl) : ''}`); else if (ppl) parts.push(`👷 ${esc(ppl)}`);
+  if (m && m.name) parts.push(`🚜 ${esc(m.name)}${m.plate_number ? ' ' + esc(m.plate_number) : ''}`);
+  return parts.join(' · ');
+}
 
 // ═══ Режим «✅ Отметка выполнения» на карте ═════════════════════════════
 // Щелчок по объекту слоя-объёма — выполнено / снять (с текущими исполнителями

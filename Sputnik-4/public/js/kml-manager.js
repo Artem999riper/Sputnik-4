@@ -1950,14 +1950,21 @@ function renderLayerGroupsWithSymbols() {
           const lsz = typeof kmlLabelSize === 'function' ? kmlLabelSize(l) : 0;
           // выполнено / исключено — в подсказке (на постоянных подписях — не загромождаем)
           const fp = f.properties || {};
-          const dn = !showLabels && fp._done ? `✅ выполнено ${fp._done_date ? fmt(fp._done_date) : ''}${fp._fact2 != null ? ' · факт ' + fp._fact2 : ''}${fp._brigade && typeof volBrigName === 'function' && volBrigName(fp._brigade) ? ' · 👥 ' + esc(volBrigName(fp._brigade)) : ''}${fp._done_by ? ' · ' + esc(fp._done_by) : ''}`
-            : !showLabels && fp._skip ? '🚫 исключён из объёма' : '';
-          const sm = !showLabels && typeof featSemLine === 'function' ? featSemLine(fp) : '';
-          const tip0 = esc(nm) + (cmt ? (nm ? '<br>' : '') + '<span style="color:#65a30d;font-weight:700">✅ ' + esc(cmt) + '</span>' : '')
-            + (dn ? (nm || cmt ? '<br>' : '') + `<span style="color:${fp._skip ? '#6b7280' : '#65a30d'};font-weight:700">${dn}</span>` : '')
-            + (sm ? (nm || cmt || dn ? '<br>' : '') + `<span style="color:#0891b2;font-weight:700">${sm}</span>` : '');
-          const tip = tip0 && lsz ? `<span style="font-size:${lsz}px">${tip0}</span>` : tip0;
-          if (tip && !(f.properties && f.properties._note)) layer.bindTooltip(tip, {permanent:showLabels, className:'mlbl', direction:'top'});
+          // подсказка собирается при наведении: «кто выполнил» берёт имена из справочников,
+          // которые могут догрузиться позже (бригады, сотрудники, техника)
+          const mkTip = () => {
+            const dn = !showLabels && fp._done ? `✅ выполнено ${fp._done_date ? fmt(fp._done_date) : ''}${fp._fact2 != null ? ' · факт ' + fp._fact2 : ''}` : !showLabels && fp._skip ? '🚫 исключён из объёма' : '';
+            const who = !showLabels && fp._done && typeof volDoneWho === 'function' ? volDoneWho(fp) : '';
+            const by = !showLabels && fp._done && fp._done_by ? `<span style="color:#64748b;font-weight:400">отметил: ${esc(fp._done_by)}</span>` : '';
+            const sm = !showLabels && typeof featSemLine === 'function' ? featSemLine(fp) : '';
+            const tip0 = esc(nm) + (cmt ? (nm ? '<br>' : '') + '<span style="color:#65a30d;font-weight:700">✅ ' + esc(cmt) + '</span>' : '')
+              + (dn ? (nm || cmt ? '<br>' : '') + `<span style="color:${fp._skip ? '#6b7280' : '#65a30d'};font-weight:700">${dn}</span>` : '')
+              + (who ? '<br>' + `<span style="color:#15803d;font-weight:700">${who}</span>` : '') + (by ? '<br>' + by : '')
+              + (sm ? (nm || cmt || dn ? '<br>' : '') + `<span style="color:#0891b2;font-weight:700">${sm}</span>` : '');
+            return tip0 && lsz ? `<span style="font-size:${lsz}px">${tip0}</span>` : tip0;
+          };
+          if (!(f.properties && f.properties._note) && (showLabels ? mkTip() : (nm || cmt || fp._done || fp._skip || (typeof featSemLine === 'function' && featSemLine(fp)))))
+            layer.bindTooltip(showLabels ? mkTip() : () => mkTip(), {permanent:showLabels, className:'mlbl', direction:'top'});
 
           // Клик по объекту KML добавляет точку в активный инструмент (линейка/рисование).
           // Для точки — её точные координаты, для линии/полигона — место клика с привязкой
