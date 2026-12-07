@@ -33,6 +33,7 @@ async function openSiteReport(siteId) {
         <div id="sr-sheets" style="font-size:11px;color:var(--tx2);width:100%"></div>
       </div>
       ${ck('vol', '📦 Объёмы: план / факт', true)}${ck('chart', '📊 Диаграммы', true)}
+      ${ck('pace', '📈 Темп и прогноз окончания', true)}<span></span>
       ${ck('log', '📒 Журнал работ за период', true)}${ck('team', '👷 Персонал и техника', true)}
       ${ck('tasks', '✅ Задачи и замечания', false)}${ck('photo', '📷 Фото', true)}
     </div>
@@ -470,16 +471,48 @@ function _srHtml(d, opt, imgs) {
         figure(x.src, `${x.cap || 'объёмы работ'}${lab}`, null, `Участок ${i + 1}${imgs.sheets.length > 1 ? ` из ${imgs.sheets.length}` : ''} · масштаб 1 : ${x.scale.toLocaleString('ru-RU')}`);
     });
   }
+  if (opt.pace && imgs.pace) {
+    const f = imgs.pace.f, n = (v, k) => _srN(v, k == null ? 1 : k);
+    const left = f.end ? Math.max(1, Math.round((_sfDay(f.end) - _sfDay(opt.to)) / 864e5)) : null;
+    h += `<h2 class="pb">${++sec}. Темп работ и прогноз окончания</h2>`;
+    h += `<p>Темп — среднее за рабочий день (сделано ÷ число дней, когда было выполнение; выходные и простои его не занижают). Прогноз — если дальше работать каждый день с таким темпом.${f.finish && !f.allDone ? ` При текущем темпе окончание <b>${_srD(f.finish)}</b>${f.lateDays != null ? (f.lateDays > 0 ? ` — <b>позже срока (${_srD(f.end)}) на ${f.lateDays} дн.</b>` : ` — в срок (${_srD(f.end)}), запас ${-f.lateDays} дн`) : ''}.` : ''}</p>`;
+    h += figure(imgs.pace.src, `ход работ: факт (зелёный), план — равномерно до срока (синий пунктир), прогноз при текущем темпе (оранжевый); розовым — время после срока`, imgs.pace.ratio);
+    h += `<table class="t"><tr><th>Вид работ</th><th style="width:16%">Сделано / план</th><th style="width:17%">Темп за рабочий день</th>${left ? `<th style="width:17%">Нужно в день до срока</th>` : ''}<th style="width:14%">Прогноз окончания</th></tr>
+      ${f.vols.map(v => { const need = left && !v.complete ? (v.plan - v.done) / left : null, bad = need && v.rate < need;
+        return `<tr><td>${esc(v.name)}</td><td class="n">${n(v.done)} / ${n(v.plan)} ${esc(v.unit || '')}</td><td class="n">${v.complete ? 'выполнено' : v.rate ? `${n(v.rate, 2)} (${v.wd} раб. дн.)` : 'нет выполнения'}</td>
+          ${left ? `<td class="n"${bad ? ' style="color:#b91c1c;font-weight:bold"' : ''}>${need ? n(need, 2) + (bad && v.rate ? ` (×${n(need / v.rate, 1)})` : '') : '—'}</td>` : ''}
+          <td class="n"${f.end && v.finish && v.finish > f.end ? ' style="color:#b91c1c;font-weight:bold"' : ''}>${v.complete ? '✓' : v.finish ? _srD(v.finish) : '—'}</td></tr>`; }).join('')}</table>`;
+  }
   if (opt.chart && imgs.charts.length) {
     h += `<h2 class="pb">${++sec}. Диаграммы</h2>`;
     imgs.charts.forEach((c, i) => { h += figure(imgs['chart' + i].src, esc(c.title), c.ratio); });
   }
   if (opt.log) {
-    const L = d.log.slice(0, 200), vname = id => (d.vols.find(v => v.id === id) || {}).name || '';
+    const vname = id => (d.vols.find(v => v.id === id) || {}).name || '';
     const wname = ids => String(ids || '').split(',').map(x => x.trim()).filter(Boolean).map(id => ((typeof pgkWorkers !== 'undefined' ? pgkWorkers : []).find(w => w.id === id) || {}).name || '').filter(Boolean).join(', ');
-    h += H2('Журнал работ за период') + (L.length ? `<table class="t"><tr><th style="width:12%">Дата</th><th>Вид работ</th><th style="width:16%">Выполнено</th><th>Исполнители</th><th style="width:9%">Акт</th><th>Примечание</th></tr>
-      ${L.map(p => { const v = d.vols.find(x => x.id === p.volume_id) || {}; return `<tr><td>${_srD(p.work_date)}</td><td>${esc(vname(p.volume_id))}</td><td class="n">${_srN(p.completed)} ${esc(v.unit || '')}${p.amount2 != null && v.m2 ? ` · ${_srN(p.amount2)} ${esc(v.m2.unit || '')}` : ''}</td><td>${esc(wname(p.worker_ids))}</td><td>${esc(p.act_number || '')}</td><td>${esc(p.notes || '')}</td></tr>`; }).join('')}</table>
-      ${d.log.length > L.length ? `<p class="cap">Показаны последние ${L.length} записей из ${d.log.length}.</p>` : ''}` : '<p>За период записей нет.</p>');
+    // бригада объекта слоя (_brigade) — по feature_uid; имена бригад — из списка бригад
+    const brigList = (typeof VEX !== 'undefined' && VEX.list) || [], bname = id => ((brigList.find(b => b.id === id) || {}).name) || '';
+    const fprops = {};
+    d.vols.forEach(v => { const l = v.layer_id && (layers || []).find(x => x.id === v.layer_id); if (!l) return; try { (JSON.parse(l.geojson).features || []).forEach(f => { const q = (f && f.properties) || {}; if (q._uid) fprops[v.id + ':' + q._uid] = q; }); } catch (e) {} });
+    // группы: день × вид работ × бригада (или состав исполнителей) — сумма и список объектов
+    const G = new Map();
+    d.log.forEach(p => {
+      const q = p.feature_uid ? fprops[p.volume_id + ':' + p.feature_uid] : null, br = q && q._brigade ? bname(q._brigade) : '';
+      const who = br ? `👥 ${br}` : wname(String(p.worker_ids || '').split(',').filter(Boolean).sort().join(','));
+      const key = `${p.work_date}|${p.volume_id}|${who}`;
+      if (!G.has(key)) G.set(key, { date: p.work_date, vol: p.volume_id, who, sum: 0, sum2: 0, has2: false, n: 0, names: [], acts: new Set(), notes: new Set() });
+      const x = G.get(key); x.sum += +p.completed || 0; if (p.amount2 != null) { x.sum2 += +p.amount2 || 0; x.has2 = true; } x.n++;
+      if (p.source === 'kml') { let nm = ''; try { nm = JSON.parse(p.geojson || '{}').properties.name || ''; } catch (e) {} if (!nm) nm = String(p.notes || '').split(' · ')[0]; if (nm) x.names.push(nm); if (q && q._note) x.notes.add(q._note); }
+      else if (p.notes) x.notes.add(p.notes);
+      if (p.act_number) x.acts.add(p.act_number);
+    });
+    const nat = (a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true });
+    const short = arr => { const a = [...new Set(arr)].sort(nat); return a.length <= 10 ? a.join(', ') : a.slice(0, 8).join(', ') + ` … всего ${a.length}`; };
+    const rows = [...G.values()].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : nat(vname(a.vol), vname(b.vol)) || nat(a.who, b.who));
+    const R = rows.slice(0, 300);
+    h += H2('Журнал работ за период') + (R.length ? `<p class="cap">По дням: сколько сделала каждая бригада (или исполнители) по каждому виду работ.</p><table class="t"><tr><th style="width:11%">Дата</th><th style="width:20%">Вид работ</th><th style="width:20%">Бригада / исполнители</th><th style="width:14%">Выполнено</th><th>Объекты</th><th style="width:15%">Акт, примечание</th></tr>
+      ${R.map(x => { const v = d.vols.find(z => z.id === x.vol) || {}; return `<tr><td>${_srD(x.date)}</td><td>${esc(vname(x.vol))}</td><td>${esc(x.who || '—')}</td><td class="n"><b>${_srN(x.sum)}</b> ${esc(v.unit || '')}${x.has2 && v.m2 ? ` · ${_srN(x.sum2)} ${esc(v.m2.unit || '')}` : ''}</td><td>${esc(short(x.names)) || (x.n > 1 ? x.n + ' записей' : '')}</td><td>${esc([...x.acts].map(a => 'акт ' + a).concat([...x.notes]).join('; '))}</td></tr>`; }).join('')}</table>
+      ${rows.length > R.length ? `<p class="cap">Показаны последние ${R.length} строк из ${rows.length}.</p>` : ''}` : '<p>За период записей нет.</p>');
     // простои — только за период отчёта (дата простоя — в начале записи «дд.мм.гггг · …»), по дате
     const dIso = x => { const m = String(x.details || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(x.created_at || '').slice(0, 10); };
     const dt = (o.log || []).filter(x => x.action === 'Простой из-за погоды').filter(x => { const v = dIso(x); return (!opt.from || v >= opt.from) && (!opt.to || v <= opt.to); }).sort((a, b) => dIso(a) < dIso(b) ? -1 : 1);
@@ -522,7 +555,7 @@ async function _srRun(fmt) {
   const st = t => { const e = document.getElementById('sr-status'); if (e) e.textContent = t; };
   const siteId = document.getElementById('sr-site').value;
   const opt = { from: document.getElementById('sr-from').value, to: document.getElementById('sr-to').value || new Date().toISOString().slice(0, 10), note: document.getElementById('sr-note').value.trim() };
-  ['map', 'sat', 'vol', 'chart', 'log', 'team', 'tasks', 'photo'].forEach(k => { opt[k] = !!document.getElementById('sr-' + k)?.checked; });
+  ['map', 'sat', 'vol', 'chart', 'pace', 'log', 'team', 'tasks', 'photo'].forEach(k => { opt[k] = !!document.getElementById('sr-' + k)?.checked; });
   opt.mapmode = document.getElementById('sr-mapmode').value; opt.scale = document.getElementById('sr-scale').value;
   try { const { from, to, ...keep } = opt; localStorage.setItem('srep_opts', JSON.stringify(keep)); } catch (e) {}
   document.querySelectorAll('#mft .btn').forEach(b => b.disabled = true);
@@ -545,6 +578,11 @@ async function _srRun(fmt) {
         if (u) imgs.sheets.push({ src: u, cap: _srSheetCaption(d.o, sh.sheets[i]), scale: sh.sheets[i].scale, lab: mo.labStat });
       }
     }
+    if (opt.pace && typeof siteForecast === 'function') {
+      const f = siteForecast(d.o, opt.to);
+      if (f.vols.length && f.vols.some(v => v.done > 0)) { st('⏳ График темпа…'); const pic = await _sfcPng(_sfcSvg(d.o, f, '', { today: opt.to, big: true })); if (pic) imgs.pace = { src: pic.url, ratio: pic.ratio, f }; }
+    }
+    if (opt.log && typeof volBrigades === 'function') { try { await volBrigades(); } catch (e) {} }
     if (opt.chart) { st('⏳ Диаграммы…'); imgs.charts = await _srCharts(d, opt.from, opt.to); imgs.charts.forEach((c, i) => { imgs['chart' + i] = { src: c.url }; }); }
     if (opt.photo) {
       st('⏳ Фото…');

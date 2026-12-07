@@ -66,7 +66,8 @@ function siteDowntime(siteId, day) {
       <div id="dt-tow" style="display:none;gap:6px;align-items:center;margin-top:4px">по <input id="dt-to" type="date" value="${d0}" max="${today}" style="max-width:170px"> <small style="color:var(--tx3)">— запись на каждый день</small></div></div>
     <div class="fg"><label>Причина</label><select id="dt-r"><option>Сильный ветер</option><option>Метель / снегопад</option><option>Дождь / распутица</option><option>Мороз</option><option>Туман / нет видимости</option><option>Гроза</option><option>Паводок</option><option>Другое</option></select></div>
     <div class="fg"><label>Сколько часов</label><input id="dt-h" type="number" min="0.5" step="0.5" value="8"></div>
-    <div class="fg"><label>Примечание</label><input id="dt-n" placeholder="Например: порывы 22 м/с, бригада на базе"></div></div>`,
+    <div class="fg"><label>Примечание</label><input id="dt-n" placeholder="Например: порывы 22 м/с, бригада на базе"></div>
+    <label style="display:flex;gap:6px;align-items:center;font-weight:500;text-transform:none;font-size:12px"><input type="checkbox" id="dt-act" checked style="width:auto;margin:0"> 📜 отметить эти дни в СМГ как актированные (по всем видам работ объекта)</label></div>`,
     [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '💾 Записать', cls: 'bp', fn: async () => {
       const d = document.getElementById('dt-d').value || today, r = document.getElementById('dt-r').value, h = document.getElementById('dt-h').value, nt = document.getElementById('dt-n').value.trim();
       const per = document.getElementById('dt-per').checked, to = per ? (document.getElementById('dt-to').value || d) : d;
@@ -79,7 +80,22 @@ function siteDowntime(siteId, day) {
         if (res.ok) ok++;
       }
       if (!ok) return;
-      closeModal(); toast(days.length > 1 ? `Простой записан: ${ok} дн. (${_sfFmt(d)} — ${_sfFmt(to)})` : `Простой за ${_sfFmt(d)} записан в журнал объекта`, 'ok');
+      // актировка в СМГ: по каждому виду работ — день «пропущен по акту» (если ещё не отмечен)
+      let nAct = 0;
+      if (document.getElementById('dt-act').checked) {
+        try {
+          const so = await fetch(`${API}/sites/${siteId}`).then(x => x.json());
+          const have = new Set((so.vol_progress || []).filter(p => p.row_type === 'act').map(p => p.volume_id + '|' + p.work_date));
+          for (const v of (so.volumes || [])) for (const x of days) {
+            if (have.has(v.id + '|' + x)) continue;
+            const rr = await fetch(`${API}/volumes/${v.id}/progress`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ site_id: siteId, work_date: x, completed: 0, row_type: 'act', notes: `Простой: ${r}, ${h} ч${nt ? ' · ' + nt : ''}`, user_name: un() }) });
+            if (rr.ok) nAct++;
+          }
+        } catch (e) {}
+      }
+      closeModal(); if (nAct) setTimeout(() => toast(`📜 В СМГ актировано: ${days.length} дн. × ${nAct / days.length >= 1 ? Math.round(nAct / days.length) : nAct} вид(ов) работ`, 'ok'), 400);
+      toast(days.length > 1 ? `Простой записан: ${ok} дн. (${_sfFmt(d)} — ${_sfFmt(to)})` : `Простой за ${_sfFmt(d)} записан в журнал объекта`, 'ok');
       try { if (typeof refreshCurrent === 'function') refreshCurrent(); } catch (e) {}
     } }]);
 }
@@ -118,33 +134,67 @@ function _sfcSeries(o, f, volId) {
   const nowPct = vs.reduce((s, v) => s + Math.min(1, v.done / v.plan), 0) / vs.length * 100;
   return { pts, finish, nowPct, vs };
 }
-function _sfcSvg(o, f, volId) {
-  const S = _sfcSeries(o, f, volId), W = 800, H = 330, L = 44, R = 14, T = 14, B = 46;
-  const today = _sfIso(Date.now()), start = (o.start_date || '').slice(0, 10) || (S.pts[0] && S.pts[0].d) || today, end = f.end;
+// opt: {today: 'YYYY-MM-DD' (дата «на сегодня», в отчёте — дата «по»), big: true — крупно для отчёта (1600×860)}
+function _sfcSvg(o, f, volId, opt) {
+  opt = opt || {};
+  const S = _sfcSeries(o, f, volId), k = opt.big ? 2 : 1, W = 800 * k, H = (opt.big ? 430 : 360) * k, L = 48 * k, R = 18 * k, T = 34 * k, B = 74 * k;
+  const fs = n => n * k;   // размер шрифта / линии
+  const today = opt.today || _sfIso(Date.now()), start = (o.start_date || '').slice(0, 10) || (S.pts[0] && S.pts[0].d) || today, end = f.end;
   const all = [start, today, end, S.finish, S.pts.length ? S.pts[0].d : null].filter(Boolean).sort();
-  const t0 = _sfDay(all[0]).getTime(), t1 = Math.max(_sfDay(all[all.length - 1]).getTime() + 3 * 864e5, t0 + 7 * 864e5);
+  const t0 = _sfDay(all[0]).getTime(), t1 = Math.max(_sfDay(all[all.length - 1]).getTime() + 5 * 864e5, t0 + 7 * 864e5);
   const X = d => L + (_sfDay(d).getTime() - t0) / (t1 - t0) * (W - L - R), Y = p => T + (100 - p) / 100 * (H - T - B);
+  const late = end && S.finish && S.finish > end, lateD = late ? Math.round((_sfDay(S.finish) - _sfDay(end)) / 864e5) : 0;
   let g = '';
-  for (let p = 0; p <= 100; p += 25) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="#e5e7eb"/><text x="${L - 5}" y="${Y(p) + 4}" font-size="10" text-anchor="end" fill="#64748b">${p}%</text>`;
-  // подписи дат — ~8 штук по оси
+  // после срока — розовая зона «опоздание»
+  if (end && X(end) < W - R) g += `<rect x="${X(end)}" y="${T}" width="${W - R - X(end)}" height="${H - T - B}" fill="#fee2e2" opacity=".55"/><text x="${(X(end) + W - R) / 2}" y="${T + fs(14)}" font-size="${fs(11)}" text-anchor="middle" fill="#b91c1c" opacity=".8">после срока</text>`;
+  for (let p = 0; p <= 100; p += 25) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="#e5e7eb" stroke-width="${fs(1)}"/><text x="${L - fs(6)}" y="${Y(p) + fs(4)}" font-size="${fs(11)}" text-anchor="end" fill="#64748b">${p}%</text>`;
+  // подписи дат — ~8 по оси
   const step = Math.max(1, Math.ceil((t1 - t0) / 864e5 / 8));
-  for (let t = t0; t <= t1; t += step * 864e5) { const d = _sfIso(t), x = X(d); g += `<line x1="${x}" x2="${x}" y1="${H - B}" y2="${H - B + 4}" stroke="#94a3b8"/><text x="${x}" y="${H - B + 16}" font-size="10" text-anchor="middle" fill="#64748b">${d.slice(8, 10)}.${d.slice(5, 7)}</text>`; }
-  // у правого края подпись — слева от линии, чтобы не обрезалась
-  const vline = (d, c, lab, dy) => d ? `<line x1="${X(d)}" x2="${X(d)}" y1="${T}" y2="${H - B}" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${X(d) > W - 110 ? X(d) - 3 : X(d) + 3}" text-anchor="${X(d) > W - 110 ? 'end' : 'start'}" y="${T + 10 + (dy || 0)}" font-size="10" fill="${c}" font-weight="700">${lab} ${_sfFmt(d).slice(0, 5)}</text>` : '';
-  // план: прямая от начала до срока
-  const plan = end && start < end ? `<line x1="${X(start)}" y1="${Y(0)}" x2="${X(end)}" y2="${Y(100)}" stroke="#2563eb" stroke-width="2" stroke-dasharray="7 4"/>` : '';
-  // факт: ступеньки
+  for (let t = t0; t <= t1; t += step * 864e5) { const d = _sfIso(t), x = X(d); g += `<line x1="${x}" x2="${x}" y1="${H - B}" y2="${H - B + fs(5)}" stroke="#94a3b8" stroke-width="${fs(1)}"/><text x="${x}" y="${H - B + fs(18)}" font-size="${fs(11)}" text-anchor="middle" fill="#64748b">${d.slice(8, 10)}.${d.slice(5, 7)}</text>`; }
+  // вертикали: подпись над графиком; у правого края — слева от линии
+  const vline = (d, c, lab, row) => { if (!d) return ''; const x = X(d), right = x > W - fs(130);
+    return `<line x1="${x}" x2="${x}" y1="${T - fs(4)}" y2="${H - B}" stroke="${c}" stroke-width="${fs(1.6)}" stroke-dasharray="${fs(6)} ${fs(4)}"/><text x="${right ? x - fs(4) : x + fs(4)}" text-anchor="${right ? 'end' : 'start'}" y="${T - fs(20) + row * fs(13)}" font-size="${fs(11.5)}" fill="${c}" font-weight="700">${lab} ${_sfFmt(d).slice(0, 5)}</text>`; };
+  // план: прямая от начала до срока, и сколько должно быть «на сегодня»
+  const hasPlan = end && start < end;
+  const planNow = hasPlan ? Math.max(0, Math.min(100, (_sfDay(today) - _sfDay(start)) / (_sfDay(end) - _sfDay(start)) * 100)) : null;
+  const plan = hasPlan ? `<line x1="${X(start)}" y1="${Y(0)}" x2="${X(end)}" y2="${Y(100)}" stroke="#2563eb" stroke-width="${fs(2.2)}" stroke-dasharray="${fs(8)} ${fs(5)}"/>` : '';
+  // факт: ступеньки + заливка под ними
   let fp = `M${X(start)},${Y(0)}`; S.pts.forEach(q => { fp += ` H${X(q.d)} V${Y(q.pct)}`; }); fp += ` H${X(today)}`;
+  const area = fp + ` V${Y(0)} Z`;
   // прогноз: от сегодня до 100 %
-  const fc = S.finish && S.nowPct < 100 ? `<line x1="${X(today)}" y1="${Y(S.nowPct)}" x2="${X(S.finish)}" y2="${Y(100)}" stroke="#ea580c" stroke-width="2.5" stroke-dasharray="3 3"/><circle cx="${X(S.finish)}" cy="${Y(100)}" r="4" fill="#ea580c"/>` : '';
-  const late = end && S.finish && S.finish > end;
-  const leg = (c, d, t, x) => `<line x1="${x}" x2="${x + 22}" y1="${H - 12}" y2="${H - 12}" stroke="${c}" stroke-width="2.5" ${d ? `stroke-dasharray="${d}"` : ''}/><text x="${x + 26}" y="${H - 8}" font-size="11" fill="#334155">${t}</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border:1px solid var(--bd);border-radius:8px">
-    ${g}<line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" stroke="#94a3b8"/><line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="#94a3b8"/>
-    ${plan}<path d="${fp}" fill="none" stroke="#16a34a" stroke-width="3"/>${fc}
-    ${vline(today, '#475569', 'сегодня', 0)}${vline(end, '#dc2626', 'срок', 12)}${S.finish && S.nowPct < 100 ? vline(S.finish, late ? '#dc2626' : '#ea580c', 'прогноз', 24) : ''}
-    ${leg('#16a34a', '', `факт — ${S.nowPct.toFixed(0)}%`, L)}${end ? leg('#2563eb', '7 4', 'план до срока', L + 150) : ''}${fc ? leg('#ea580c', '3 3', `прогноз по темпу${late ? ` — опоздание ${Math.round((_sfDay(S.finish) - _sfDay(end)) / 864e5)} дн.` : ''}`, L + 290) : ''}
+  const fc = S.finish && S.nowPct < 100 ? `<line x1="${X(today)}" y1="${Y(S.nowPct)}" x2="${X(S.finish)}" y2="${Y(100)}" stroke="#ea580c" stroke-width="${fs(2.6)}" stroke-dasharray="${fs(4)} ${fs(3)}"/><circle cx="${X(S.finish)}" cy="${Y(100)}" r="${fs(5)}" fill="${late ? '#dc2626' : '#ea580c'}" stroke="#fff" stroke-width="${fs(1.5)}"/>` : '';
+  // подписи у точек «на сегодня»: факт, план и разница между ними
+  const tag = (x, y, txt, c, left) => `<text x="${left ? x - fs(8) : x + fs(8)}" y="${y + fs(4)}" font-size="${fs(12.5)}" font-weight="800" fill="${c}" text-anchor="${left ? 'end' : 'start'}" stroke="#fff" stroke-width="${fs(3)}" paint-order="stroke">${txt}</text>`;
+  const xt = X(today), lft = xt > W - fs(200);
+  let ann = `<circle cx="${xt}" cy="${Y(S.nowPct)}" r="${fs(5)}" fill="#16a34a" stroke="#fff" stroke-width="${fs(1.5)}"/>` + tag(xt, Y(S.nowPct) + (planNow != null && planNow < S.nowPct ? fs(14) : 0), `факт ${S.nowPct.toFixed(0)}%`, '#15803d', lft);
+  if (planNow != null && Math.abs(planNow - S.nowPct) >= 0.5) {
+    const gap = S.nowPct - planNow, behind = gap < 0;
+    // в днях: насколько факт отстаёт от прямой плана по времени
+    const gapDays = Math.round(Math.abs(gap) / 100 * (_sfDay(end) - _sfDay(start)) / 864e5);
+    ann += `<circle cx="${xt}" cy="${Y(planNow)}" r="${fs(4.5)}" fill="#2563eb" stroke="#fff" stroke-width="${fs(1.5)}"/>` + tag(xt, Y(planNow) + (planNow > S.nowPct ? -fs(6) : fs(6)), `план ${planNow.toFixed(0)}%`, '#1d4ed8', lft)
+      + (() => { const bx = xt + (lft ? fs(16) : -fs(16)), c = behind ? '#dc2626' : '#16a34a', cap = y => `<line x1="${bx - fs(5)}" x2="${bx + fs(5)}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="${fs(2)}"/>`;
+          return `<line x1="${bx}" x2="${bx}" y1="${Y(planNow)}" y2="${Y(S.nowPct)}" stroke="${c}" stroke-width="${fs(2)}" stroke-dasharray="${fs(3)} ${fs(2)}"/>${cap(Y(planNow))}${cap(Y(S.nowPct))}`; })()
+      + tag(xt + (lft ? fs(22) : -fs(22)), (Y(planNow) + Y(S.nowPct)) / 2, `${behind ? 'отставание' : 'опережение'} ${Math.abs(gap).toFixed(0)}% ≈ ${gapDays} дн.`, behind ? '#b91c1c' : '#15803d', !lft);
+  }
+  if (S.finish && S.nowPct < 100) ann += tag(X(S.finish), Y(100) + fs(18), `окончание ${_sfFmt(S.finish)}${late ? ` (+${lateD} дн.)` : ''}`, late ? '#b91c1c' : '#c2410c', X(S.finish) > W - fs(220));
+  const leg = (c, d, t, x) => `<line x1="${x}" x2="${x + fs(26)}" y1="${H - fs(16)}" y2="${H - fs(16)}" stroke="${c}" stroke-width="${fs(3)}" ${d ? `stroke-dasharray="${d}"` : ''}/><text x="${x + fs(32)}" y="${H - fs(11)}" font-size="${fs(12)}" fill="#334155">${t}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" style="width:100%;height:auto;background:#fff;border:1px solid #e2e8f0;border-radius:8px">
+    <rect width="${W}" height="${H}" fill="#fff"/>
+    ${g}<line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" stroke="#94a3b8" stroke-width="${fs(1)}"/><line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="#94a3b8" stroke-width="${fs(1)}"/>
+    <path d="${area}" fill="#16a34a" opacity=".12"/>${plan}<path d="${fp}" fill="none" stroke="#16a34a" stroke-width="${fs(3.2)}"/>${fc}
+    ${vline(today, '#475569', opt.today ? 'на' : 'сегодня', 0)}${vline(end, '#dc2626', 'срок', 1)}
+    ${ann}
+    ${leg('#16a34a', '', 'выполнено (факт)', L)}${hasPlan ? leg('#2563eb', `${fs(8)} ${fs(5)}`, 'план — равномерно до срока', L + fs(170)) : ''}${fc ? leg('#ea580c', `${fs(4)} ${fs(3)}`, 'прогноз при текущем темпе', L + fs(390)) : ''}
   </svg>`;
+}
+// SVG → PNG (data URL) для отчёта Word / PDF
+function _sfcPng(svg) {
+  return new Promise(res => {
+    const im = new Image(), W = +((svg.match(/width="(\d+)"/) || [])[1] || 1600), H = +((svg.match(/height="(\d+)"/) || [])[1] || 860);
+    im.onload = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(im, 0, 0, W, H); res({ url: c.toDataURL('image/png'), ratio: H / W }); };
+    im.onerror = () => res(null);
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/style="[^"]*"/, ''));
+  });
 }
 // таблица: темп сейчас и какой нужен, чтобы успеть к сроку
 function _sfcTable(f) {
