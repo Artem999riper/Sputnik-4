@@ -423,34 +423,20 @@ async function _srCharts(d, from, to) {
   return out.filter(c => c.url);
 }
 
-// ── СМГ за период (до 31 последнего дня): план / факт по дням, актировка ──
-function _srSmgHtml(d, from, to) {
-  const o = d.o, prog = o.vol_progress || [], vols = d.vols.filter(v => v.plan > 0);
-  if (!vols.length || !to) return '';
-  const day = s => new Date(s + 'T12:00:00'), iso = t => { const x = new Date(t); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-  let a = day(to); a.setDate(a.getDate() - 30); let start = iso(a);
-  const s0 = from || (o.start_date || '').slice(0, 10); if (s0 && s0 > start) start = s0;
-  const days = []; for (let t = day(start); iso(t) <= to; t.setDate(t.getDate() + 1)) days.push(iso(t));
-  if (!days.length) return '';
-  const planOf = {};   // план по дням — как в СМГ (ручной план + равномерно по дням плана)
-  vols.forEach(v => { planOf[v.id] = {}; if (typeof _smgEffPlanForMonth !== 'function') return;
-    [...new Set(days.map(x => x.slice(0, 7)))].forEach(ym => Object.assign(planOf[v.id], _smgEffPlanForMonth(v, prog, +ym.slice(0, 4), +ym.slice(5, 7) - 1))); });
-  const fact = {}, act = {};
-  prog.forEach(p => { if (!p.work_date || p.hidden) return; const k = p.volume_id + '|' + String(p.work_date).slice(0, 10);
-    if (p.row_type === 'act') act[k] = 1; else if ((p.row_type || 'fact') === 'fact') fact[k] = (fact[k] || 0) + (+p.completed || 0); });
-  const n = v => v ? _srN(v, 1) : '';
-  const dow = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-  const th = days.map(x => `<th class="sd">${+x.slice(8, 10)}<br><span>${dow[day(x).getDay()]}</span></th>`).join('');
-  const rows = vols.map(v => {
-    const pl = days.map(x => +(planOf[v.id][x] || 0)), fa = days.map(x => fact[v.id + '|' + x] || 0);
-    const cell = (x, val, isFact) => { const ac = act[v.id + '|' + x]; return `<td class="sd"${ac ? ' style="background:#f8cbad;color:#c55a11;font-weight:bold"' : ''}>${isFact && ac && !val ? 'А' : n(val)}</td>`; };
-    const ps = pl.reduce((s, x) => s + x, 0), fs = fa.reduce((s, x) => s + x, 0);
-    return `<tr><td rowspan="2" class="sv">${esc(v.name)}<br><span>${esc(v.unit || '')}</span></td><td class="sk">план</td>${days.map((x, i) => cell(x, pl[i], false)).join('')}<td class="st">${n(ps)}</td></tr>
-      <tr><td class="sk">факт</td>${days.map((x, i) => cell(x, fa[i], true)).join('')}<td class="st"${fs < ps ? ' style="color:#b91c1c"' : ''}>${n(fs)}</td></tr>`;
-  }).join('');
-  return `<h3>Суточно-месячный график (СМГ) — ${_srD(days[0])} — ${_srD(days[days.length - 1])}</h3>
-    <table class="t smg"><tr><th class="sv">Вид работ</th><th class="sk"></th>${th}<th class="st">Итого</th></tr>${rows}</table>
-    <p class="cap">Оранжевым — актированные дни (простой, пропуск по акту); «А» — актировка без выполнения.${days.length >= 31 ? ' Показан последний 31 день периода.' : ''}</p>`;
+// ── СМГ — как в Excel-экспорте, на отдельной альбомной странице ──
+// Месяцы, которые захватывает период отчёта (не больше трёх последних). Разметка
+// <!--SR-LAND-->…<!--/SR-LAND--> — Word делает из неё раздел с альбомной ориентацией,
+// печать в PDF — страницу A4 альбомную.
+function _srSmgLand(d, opt) {
+  const o = d.o, prog = o.vol_progress || [], vols = (o.volumes || []).filter(v => +v.amount > 0);
+  if (!vols.length || !opt.to || typeof smgMonthHtml !== 'function') return '';
+  const from = opt.from || (o.start_date || '').slice(0, 10) || opt.to;
+  const ym = s => +s.slice(0, 4) * 12 + (+s.slice(5, 7) - 1);
+  let a = ym(from), b = ym(opt.to); if (a > b) a = b; if (b - a > 2) a = b - 2;
+  let h = '<!--SR-LAND-->';
+  for (let k = a; k <= b; k++) h += `${k > a ? '<br class="pg" style="page-break-before:always" clear="all">' : ''}${smgMonthHtml(o, vols, prog, Math.floor(k / 12), k % 12, opt.to)}`;
+  h += `<p class="cap">Суточно-месячный график. ПЛАН — голубым, ФАКТ — белым; оранжевым — актированные дни (простой, пропуск по акту), «А» — актировка без выполнения; синим — сегодняшний день, серым — пересменка. «Итого план / факт» — нарастающим итогом на ${_srD(opt.to)}.</p><!--/SR-LAND-->`;
+  return h;
 }
 
 // ── Бригады: кто сколько сделал за период ──
@@ -480,17 +466,33 @@ function _srBrigHtml(d) {
   });
   if (!M.size) return '';
   const mach = id => ((typeof pgkMachinery !== 'undefined' ? pgkMachinery : []).find(m => m.id === id) || {});
-  const cards = [...M.values()].sort((a, b) => (b.g.b ? 1 : 0) - (a.g.b ? 1 : 0) || a.g.label.localeCompare(b.g.label, 'ru')).map(x => {
+  const list = [...M.values()].sort((a, b) => (b.g.b ? 1 : 0) - (a.g.b ? 1 : 0) || a.g.label.localeCompare(b.g.label, 'ru'));
+  const vname = id => (d.vols.find(z => z.id === id) || {}).name || '';
+  const amt = (v, s, s2, has2) => `<b>${_srN(s)}</b> ${esc(v.unit || '')}${has2 && v.m2 ? `<br><span class="u2">${_srN(s2)} ${esc(v.m2.unit || '')}</span>` : ''}`;
+  // одна таблица: бригада (состав, техника, дни) — объединёнными ячейками, по строке на вид работ
+  let rows = '', i = 0;
+  const tot = {};
+  list.forEach(x => {
     const b = x.g.b, dd = [...x.days].sort(), nd = dd.length;
     const members = b ? (typeof volBrigadeWorkers === 'function' ? volBrigadeWorkers(b) : (b.member_ids || [])).map(B.W).filter(Boolean) : [];
-    const m = b ? mach(b.machine_id) : {}, mname = b ? (b.machine_name || m.name || '') : '';
-    const rows = Object.entries(x.vols).map(([vid, s]) => { const v = d.vols.find(z => z.id === vid) || {};
-      return `<tr><td>${esc(v.name || '')}</td><td class="n"><b>${_srN(s.sum)}</b> ${esc(v.unit || '')}${s.has2 && v.m2 ? ` · ${_srN(s.sum2)} ${esc(v.m2.unit || '')}` : ''}</td><td class="n">${nd ? _srN(s.sum / nd, 1) : '—'}</td></tr>`; }).join('');
-    return `<table class="t brig"><tr><td colspan="3" class="bh"><b>${esc(x.g.label)}</b>${nd ? ` — работали ${nd} дн. (${_srD(dd[0])}${nd > 1 ? ' — ' + _srD(dd[nd - 1]) : ''})` : ''}</td></tr>
-      ${b ? `<tr><td colspan="3" class="bi">${members.length ? `Состав: ${esc(members.join(', '))}` : ''}${mname ? `${members.length ? '<br>' : ''}Техника: ${esc(mname)}${m.plate_number ? ' ' + esc(m.plate_number) : ''}` : ''}</td></tr>` : ''}
-      <tr><th>Вид работ</th><th style="width:28%">Выполнено за период</th><th style="width:24%">В среднем за рабочий день</th></tr>${rows}</table>`;
-  }).join('');
-  return cards;
+    const m = b ? mach(b.machine_id) : {}, mname = b ? [b.machine_name || m.name || '', m.plate_number || ''].filter(Boolean).join(' ') : '';
+    const vs = Object.entries(x.vols).sort((p, q) => vname(p[0]).localeCompare(vname(q[0]), 'ru')), rs = vs.length;
+    const zebra = ++i % 2 ? '' : ' class="z"';
+    vs.forEach(([vid, sx], k) => {
+      const v = d.vols.find(z => z.id === vid) || {};
+      const t = tot[vid] = tot[vid] || { s: 0, s2: 0, has2: false }; t.s += sx.sum; t.s2 += sx.sum2; t.has2 = t.has2 || sx.has2;
+      rows += `<tr${zebra}>${k ? '' : `<td rowspan="${rs}" class="c">${i}</td>
+        <td rowspan="${rs}"><b>${esc(b ? b.name : x.g.label)}</b>${b ? '' : '<br><span class="u2">без бригады</span>'}</td>
+        <td rowspan="${rs}">${esc(b ? members.join(', ') : x.g.label) || '—'}</td>
+        <td rowspan="${rs}">${esc(mname) || '—'}</td>
+        <td rowspan="${rs}" class="c"><b>${nd}</b>${nd ? `<br><span class="u2">${_srD(dd[0]).slice(0, 5)}${nd > 1 ? '–' + _srD(dd[nd - 1]).slice(0, 5) : ''}</span>` : ''}</td>`}
+        <td>${esc(v.name || '')}</td><td class="n">${amt(v, sx.sum, sx.sum2, sx.has2)}</td><td class="n">${nd ? _srN(sx.sum / nd, 1) : '—'}</td></tr>`;
+    });
+  });
+  const totRows = Object.entries(tot).map(([vid, t], k, arr) => { const v = d.vols.find(z => z.id === vid) || {};
+    return `<tr class="tot">${k ? '' : `<td colspan="5" rowspan="${arr.length}" class="r">Итого по объекту за период</td>`}<td>${esc(v.name || '')}</td><td class="n">${amt(v, t.s, t.s2, t.has2)}</td><td></td></tr>`; }).join('');
+  return `<table class="t brig"><tr><th style="width:4%">№</th><th style="width:15%">Бригада</th><th style="width:20%">Состав</th><th style="width:14%">Техника</th><th style="width:9%">Рабочих дней</th><th>Вид работ</th><th style="width:12%">Выполнено</th><th style="width:10%">В среднем за день</th></tr>${rows}${totRows}</table>
+    <p class="cap">«Рабочих дней» — дни, когда бригада что-то выполнила; «в среднем за день» — выполнено ÷ рабочие дни.</p>`;
 }
 
 // ── Сборка HTML отчёта ─────────────────────────────────────
@@ -552,7 +554,7 @@ function _srHtml(d, opt, imgs) {
         return `<tr><td>${esc(v.name)}</td><td class="n">${n(v.done)} / ${n(v.plan)} ${esc(v.unit || '')}</td><td class="n">${v.complete ? 'выполнено' : v.rate ? `${n(v.rate, 2)} (${v.wd} раб. дн.)` : 'нет выполнения'}</td>
           ${left ? `<td class="n"${bad ? ' style="color:#b91c1c;font-weight:bold"' : ''}>${need ? n(need, 2) + (bad && v.rate ? ` (×${n(need / v.rate, 1)})` : '') : '—'}</td>` : ''}
           <td class="n"${f.end && v.finish && v.finish > f.end ? ' style="color:#b91c1c;font-weight:bold"' : ''}>${v.complete ? '✓' : v.finish ? _srD(v.finish) : '—'}</td></tr>`; }).join('')}</table>`;
-    h += _srSmgHtml(d, opt.from, opt.to);
+    h += _srSmgLand(d, opt);
   }
   if (opt.chart && imgs.charts.length) {
     h += `<h2 class="pb">${++sec}. Диаграммы</h2>`;
@@ -613,8 +615,8 @@ const _SR_CSS = `body{font-family:'Times New Roman',serif;font-size:12pt;color:#
   table.t{border-collapse:collapse;width:100%;font-size:10.5pt} table.t th,table.t td{border:1px solid #888;padding:3pt 5pt;vertical-align:top}
   table.t th{background:#e5e7eb;font-weight:bold;text-align:center} table.t td.n{text-align:right;white-space:nowrap} table.t td.c{text-align:center}
   table.t tr.cat td{background:#f3f4f6;font-weight:bold} table.t tr.sub2 td{color:#444;font-size:9.5pt;border-top:none}
-  table.smg{font-size:7pt;table-layout:fixed} table.smg th,table.smg td{padding:1pt 1pt;text-align:center} table.smg .sv{width:18%;text-align:left;font-size:7.5pt} table.smg .sv span{color:#666} table.smg .sk{width:5%;font-size:6.5pt;color:#555} table.smg .st{width:6%;font-weight:bold} table.smg th.sd span{font-weight:normal;color:#666;font-size:6pt}
-  table.brig{margin:0 0 8pt} table.brig td.bh{background:#dbeafe;font-size:11pt} table.brig td.bi{color:#333;font-size:9.5pt}
+  table.smgx{font-family:Calibri,Arial,sans-serif;font-size:6.5pt} table.smgx td,table.smgx th{padding:1pt 0;text-align:center;vertical-align:middle} table.smgx th span{font-size:5.5pt}
+  table.brig{font-size:9.5pt} table.brig td{vertical-align:middle} table.brig td.c{text-align:center} table.brig td.r{text-align:right;font-weight:bold} table.brig .u2{color:#555;font-size:8.5pt;font-weight:normal} table.brig tr.z td{background:#f8fafc} table.brig tr.tot td{background:#dbeafe;font-weight:bold;border-top:1.5pt solid #555}
   table.fig{width:100%;border-collapse:collapse;margin:6pt 0 10pt;page-break-inside:avoid} table.fig td{padding:0;text-align:center} table.fig tr{page-break-inside:avoid}
   .ft{font-weight:bold;text-align:left;margin:0 0 3pt}
   table.ph{width:100%} table.ph td{padding:4pt;text-align:center;vertical-align:top;width:50%;page-break-inside:avoid}
@@ -672,7 +674,8 @@ function _srPrint(body, title) {
   fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(fr);
   const doc = fr.contentDocument;
-  doc.open(); doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:A4;margin:15mm 15mm 15mm 20mm}${_SR_CSS}</style></head><body>${body}</body></html>`); doc.close();
+  const pb = body.replace(/<!--SR-LAND-->/g, '<div class="land">').replace(/<!--\/SR-LAND-->/g, '</div>');
+  doc.open(); doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:A4;margin:15mm 15mm 15mm 20mm}@page land{size:A4 landscape;margin:10mm}div.land{page:land;break-before:page;break-after:page}${_SR_CSS}</style></head><body>${pb}</body></html>`); doc.close();
   const go = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) {} setTimeout(() => fr.remove(), 60000); };
   const ims = [...doc.images]; let left = ims.length;
   if (!left) setTimeout(go, 100); else ims.forEach(im => { if (im.complete) { if (--left === 0) setTimeout(go, 100); } else im.onload = im.onerror = () => { if (--left === 0) setTimeout(go, 100); }; });
@@ -681,6 +684,9 @@ function _srPrint(body, title) {
 function _srWord(body, fname) {
   const parts = [];
   let n = 0;
+  // альбомный раздел (СМГ): разрыв раздела до и после, у раздела — своя ориентация страницы
+  const SB = '<br clear="all" style="page-break-before:always;mso-break-type:section-break">';
+  body = body.replace(/<!--SR-LAND-->/g, `</div>${SB}<div class="WordSection2">`).replace(/<!--\/SR-LAND-->/g, `</div>${SB}<div class="WordSection3">`);
   const html = body.replace(/src="data:(image\/[a-z]+);base64,([^"]+)"/g, (m, mime, b64) => {
     const name = `img${++n}.${mime === 'image/png' ? 'png' : 'jpg'}`;
     parts.push({ name, mime, b64 });
@@ -689,7 +695,7 @@ function _srWord(body, fname) {
   const doc = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8"><title>${esc(fname)}</title>
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
-<style>@page WordSection1{size:21cm 29.7cm;margin:1.5cm 1.5cm 1.5cm 2cm}div.WordSection1{page:WordSection1}${_SR_CSS}</style></head>
+<style>@page WordSection1{size:21cm 29.7cm;margin:1.5cm 1.5cm 1.5cm 2cm}div.WordSection1{page:WordSection1}@page WordSection2{size:29.7cm 21cm;mso-page-orientation:landscape;margin:1cm 1cm 1cm 1cm}div.WordSection2{page:WordSection2}@page WordSection3{size:21cm 29.7cm;margin:1.5cm 1.5cm 1.5cm 2cm}div.WordSection3{page:WordSection3}${_SR_CSS}</style></head>
 <body><div class="WordSection1">${html}</div></body></html>`;
   const B = '----=_NextPart_PGK_' + Date.now();
   const b64utf8 = s => { const bytes = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };

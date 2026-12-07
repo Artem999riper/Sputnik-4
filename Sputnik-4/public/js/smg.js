@@ -1359,6 +1359,59 @@ function _smgBuildMonthSheet(site,vols,prog,y,m,today){
   return ws;
 }
 
+// ── СМГ месяца HTML-таблицей — как лист Excel-экспорта (для отчёта в Word / PDF) ──
+// Те же расчёты и цвета: группы по разделам, ПЛАН (голубой) / ФАКТ, актировка — оранжевым («А»),
+// сегодняшний день — синий заголовок, пересменка — серый.
+function smgMonthHtml(site,vols,prog,y,m,today){
+  const days=_smgDaysInMonth(y,m), dows=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+  const catLabels={geology:'ГЕОЛОГИЯ',geodesy:'ГЕОДЕЗИЯ',hydromet:'ГИДРОМЕТ',ecology:'ЭКОЛОГИЯ'};
+  const catFills={geology:'#00B050',geodesy:'#00B0F0',hydromet:'#4472C4',ecology:'#70AD47'};
+  const e=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const nf=v=>v===''||v==null?'':(+v).toLocaleString('ru-RU',{maximumFractionDigits:1});
+  const todayD=(new Date().getFullYear()===y&&new Date().getMonth()===m)?new Date().getDate():-1;
+  const savedY=smgYear,savedM=smgMonth; smgYear=y;smgMonth=m;
+  const off=[];for(let d=1;d<=days;d++)off[d]=smgIsShiftOff(d);
+  smgYear=savedY;smgMonth=savedM;
+  const B='border:.5pt solid #808080';
+  const hd=(t,st)=>`<th style="${B};background:#BDD7EE;font-weight:bold;${st||''}">${t}</th>`;
+  // ширины столбцов — через colgroup (при table-layout:fixed первая строка — заголовок на всю ширину)
+  const fixedW=[2.2,12,3.6,2.8,3.8], tailW=[3.8,4.2,3.2,3.4,3.6], dayW=((100-fixedW.concat(tailW).reduce((a,b)=>a+b,0))/days).toFixed(3);
+  let h=`<table class="smgx" style="border-collapse:collapse;width:100%;table-layout:fixed">
+    <colgroup>${fixedW.map(w=>`<col style="width:${w}%">`).join('')}${`<col style="width:${dayW}%">`.repeat(days)}${tailW.map(w=>`<col style="width:${w}%">`).join('')}</colgroup>
+    <tr><td colspan="${days+10}" style="${B};background:#D9E1F2;font-weight:bold;font-size:11pt;text-align:center;padding:3pt">СМГ — ${e(site.name)} — ${SMG_MONTHS[m]} ${y}</td></tr>
+    <tr>${hd('№','width:2.2%')}${hd('Вид работ','width:13%')}${hd('Строка','width:3.6%')}${hd('Ед.','width:2.8%')}${hd('Объём на месяц','width:4%')}`;
+  for(let d=1;d<=days;d++){const dt=new Date(y,m,d), bg=d===todayD?'#4472C4':off[d]?'#F2F2F2':'#BDD7EE', c=d===todayD?'#fff':off[d]?'#606060':'#000';
+    h+=`<th style="${B};background:${bg};color:${c};font-weight:bold">${d}<br><span style="font-weight:normal">${dows[dt.getDay()]}</span></th>`;}
+  h+=`${hd('Общий объём','width:4%')}${hd('Итого план / факт','width:4.4%')}${hd('% вып.','width:3.4%')}${hd('Δ к плану','width:3.6%')}${hd('Акти-ровано','width:3.6%')}</tr>`;
+  let seq=0;
+  Object.keys(SMG_CAT).forEach(cat=>{
+    const cv=vols.filter(v=>v.category===cat); if(!cv.length)return;
+    h+=`<tr><td colspan="${days+10}" style="${B};background:${catFills[cat]||'#999'};color:#fff;font-weight:bold;text-align:center">${catLabels[cat]||cat}</td></tr>`;
+    cv.forEach(vol=>{
+      seq++;
+      const fe=prog.filter(p=>p.volume_id===vol.id&&p.row_type!=='plan'&&p.row_type!=='act');
+      const fm={};fe.forEach(p=>{fm[p.work_date]=(fm[p.work_date]||0)+(+p.completed||0);});
+      const act={};prog.filter(p=>p.volume_id===vol.id&&p.row_type==='act').forEach(p=>{act[p.work_date]=1;});
+      const ep=_smgEffPlanForMonth(vol,prog,y,m);
+      let monthPlan=0;for(let d=1;d<=days;d++)monthPlan+=(ep[_smgDateStr(y,m,d)]||0);
+      const pT=typeof smgPlanToDate==='function'?smgPlanToDate(vol,prog):0;
+      const fT=fe.filter(p=>p.work_date&&p.work_date<=today).reduce((a,p)=>a+(+p.completed||0),0);
+      const tot=fe.reduce((a,p)=>a+(+p.completed||0),0), pct=vol.amount>0?Math.min(100,Math.round(tot/vol.amount*100)):0;
+      const dl=Math.round(fT-pT), nAct=Object.keys(act).length;
+      const P='background:#DDEBF7', bold='font-weight:bold';
+      let r1=`<tr><td rowspan="2" style="${B};${P};${bold};text-align:center">${seq}</td><td rowspan="2" style="${B};${P};${bold};text-align:left">${e(vol.name)}</td><td style="${B};${P};${bold}">ПЛАН</td><td rowspan="2" style="${B};${P};${bold}">${e(vol.unit||'')}</td><td style="${B};${P};${bold}">${nf(monthPlan)}</td>`;
+      let r2=`<tr><td style="${B};${bold}">ФАКТ</td><td style="${B}"></td>`;
+      for(let d=1;d<=days;d++){const ds=_smgDateStr(y,m,d), a=act[ds];
+        r1+=`<td style="${B};${a?'background:#F8CBAD':P}">${nf(ep[ds]||'')}</td>`;
+        r2+=`<td style="${B};${a?'background:#F8CBAD;color:#C55A11;font-weight:bold':''}">${fm[ds]?nf(fm[ds]):a?'А':''}</td>`;}
+      r1+=`<td rowspan="2" style="${B};background:#FFF2CC;${bold}">${nf(vol.amount)}</td><td style="${B};${P};${bold}">${nf(Math.round(pT))}</td><td rowspan="2" style="${B};${P};${bold}">${pct}%</td><td style="${B};${P};${bold};color:${dl<0?'#C00000':'#006100'}">${dl>0?'+':''}${dl}</td><td style="${B};${P}"></td></tr>`;
+      r2+=`<td style="${B};${bold}">${nf(Math.round(fT))}</td><td style="${B}"></td><td style="${B};${bold}">${nAct||''}</td></tr>`;
+      h+=r1+r2;
+    });
+  });
+  return h+'</table>';
+}
+
 // ── Excel export ──────────────────────────────────────────────
 function smgExportExcel(){
   if(!smgSiteData){toast('Выберите объект','err');return;}
