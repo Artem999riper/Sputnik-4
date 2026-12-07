@@ -112,7 +112,7 @@ function showModal(title,body,buttons){
   buttons.forEach((b,i)=>{if(btns[i])btns[i].addEventListener('click',()=>{if(typeof b.fn==='function')b.fn();});});
   // Reset modal position (drag reset)
   const m=document.getElementById('modal');
-  if(m){m.style.position='';m.style.left='';m.style.top='';m.style.transform='';m.style.margin='';}
+  if(m){m.style.position='';m.style.left='';m.style.top='';m.style.transform='';m.style.margin='';m.style.width='';}
   document.getElementById('mov').classList.remove('side');
   document.getElementById('mov').classList.add('open');
   setTimeout(()=>{const fi=document.querySelector('#mbd input,#mbd textarea');if(fi)fi.focus();},80);

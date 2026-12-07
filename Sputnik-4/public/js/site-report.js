@@ -27,7 +27,7 @@ async function openSiteReport(siteId) {
       ${ck('map', '🗺 Карта объекта', true)}${ck('sat', '🛰 Карта на спутнике (иначе схема)', true)}
       <div style="grid-column:span 2;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;padding:2px 0 4px 20px">
         <div class="fg" style="margin:0;flex:1;min-width:190px"><label>Как показать карту</label><select id="sr-mapmode" onchange="_srSheetsHint()">
-          ${[['parts', 'Обзорная + участки с объёмами крупно'], ['only', 'Только участки с объёмами'], ['one', 'Одна общая карта']].map(([v, l]) => `<option value="${v}" ${(last.mapmode || 'parts') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          ${[['parts', 'Обзорная + участки с объёмами крупно'], ['only', 'Только участки с объёмами'], ['one', 'Одна общая карта'], ['done', 'Только участок с выполненным — на один лист']].map(([v, l]) => `<option value="${v}" ${(last.mapmode || 'parts') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="fg" style="margin:0;width:150px"><label>Масштаб участков</label><select id="sr-scale" onchange="_srSheetsHint()">
           ${[['auto', 'авто'], [5000, '1 : 5 000'], [10000, '1 : 10 000'], [25000, '1 : 25 000'], [50000, '1 : 50 000'], [100000, '1 : 100 000']].map(([v, l]) => `<option value="${v}" ${String(last.scale || 'auto') === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div id="sr-sheets" style="font-size:11px;color:var(--tx2);width:100%"></div>
@@ -47,15 +47,22 @@ async function openSiteReport(siteId) {
     { label: '📄 Word', cls: 'bp', fn: () => _srRun('doc') },
   ]);
   document.getElementById('sr-site').addEventListener('change', _srSheetsHint);
+  document.getElementById('sr-to').addEventListener('change', _srSheetsHint);
   _srSheetsHint();
 }
 // подсказка «будет N участков» (по объёмам выбранного объекта)
 async function _srSheetsHint() {
   const el = document.getElementById('sr-sheets'), md = document.getElementById('sr-mapmode'); if (!el || !md) return;
-  document.getElementById('sr-scale').disabled = md.value === 'one';
+  document.getElementById('sr-scale').disabled = md.value === 'one' || md.value === 'done';
   if (md.value === 'one') { el.textContent = 'Весь объект одной картинкой.'; return; }
   try {
     const o = await fetch(`${API}/sites/${document.getElementById('sr-site').value}`).then(r => r.json());
+    if (md.value === 'done') {
+      const b = _srDoneBox(o, document.getElementById('sr-to').value);
+      el.innerHTML = b ? `Одна карта на один лист — рамка по <b>${b.n}</b> выполненным объектам (зелёные, с подписями) до даты «по»; невыполненное внутри рамки тоже видно.`
+        : '⚠ Выполненных объектов на карте пока нет — будет одна общая карта.';
+      return;
+    }
     const sh = _srSheets(o, document.getElementById('sr-scale').value);
     el.innerHTML = !sh.sheets.length ? '⚠ У объекта нет объёмов на карте — будет одна общая карта.'
       : `Участков: <b>${sh.sheets.length}</b>, масштаб <b>${sh.scales.map(x => '1 : ' + x.toLocaleString('ru-RU')).join(', ')}</b> (при ширине картинки 17 см) — только там, где есть объёмы; пустые места между ними не попадут.${sh.scales.length > 1 ? ' В «авто» у каждого места свой масштаб.' : ''}${sh.capped ? ' ⚠ Участков слишком много — показаны первые ' + sh.sheets.length + ', выберите масштаб мельче.' : ''}`;
@@ -220,6 +227,22 @@ function _srSheetCaption(o, b) {
 const _pfPtsAny = g => { const o = []; const w = c => { if (typeof c[0] === 'number') o.push(c); else c.forEach(w); }; if (g && g.coordinates) w(g.coordinates); return o; };
 // ── Карта: подложка с сервера + объёмы и базы, рисуем сами ─
 // opt: {box — рамка участка (иначе весь объект), frames — рамки участков для обзорной, labels — подписи объектов}
+// рамка по выполненным (до даты to) объектам слоёв-объёмов объекта: {minLng…, n} или null
+function _srDoneBox(o, to) {
+  const pts = []; let n = 0;
+  const walk = c => { if (typeof c[0] === 'number') pts.push(c); else c.forEach(walk); };
+  (o.volumes || []).forEach(v => {
+    const l = v.layer_id && (layers || []).find(x => x.id === v.layer_id); if (!l) return;
+    try { (JSON.parse(l.geojson).features || []).forEach(f => { const p = (f && f.properties) || {};
+      if (!f || !f.geometry || p._skip || !p._done || (to && p._done_date && String(p._done_date).slice(0, 10) > to)) return;
+      n++; walk(f.geometry.coordinates || []); }); } catch (e) {}
+  });
+  if (!pts.length) return null;
+  let minLng = Math.min(...pts.map(p => p[0])), maxLng = Math.max(...pts.map(p => p[0])), minLat = Math.min(...pts.map(p => p[1])), maxLat = Math.max(...pts.map(p => p[1]));
+  // поля: 10 % и не меньше ~80 м, чтобы крайние точки и подписи не прилипали к краю
+  const k = Math.cos((minLat + maxLat) / 2 * Math.PI / 180), padY = Math.max((maxLat - minLat) * 0.1, 0.0008), padX = Math.max((maxLng - minLng) * 0.1, 0.0008 / Math.max(0.2, k));
+  return { minLng: minLng - padX, maxLng: maxLng + padX, minLat: minLat - padY, maxLat: maxLat + padY, n };
+}
 async function _srMapImage(o, sat, opt) {
   opt = opt || {};
   const feats = [];
@@ -437,7 +460,8 @@ function _srHtml(d, opt, imgs) {
   const legend = 'объёмы работ — цветом видов работ, выполненное — зелёным, базы — фиолетовым';
   if (opt.map && (imgs.map || imgs.sheets.length)) {
     h += `<h2 class="pb">${++sec}. Карта объекта</h2>`;
-    if (imgs.map) h += figure(imgs.map.src, `обзорная карта объекта; ${legend}${imgs.sheets.length ? '; оранжевыми рамками с номерами — участки, показанные ниже крупнее' : ''}`);
+    if (imgs.map && imgs.map.done) h += figure(imgs.map.src, `участок выполненных работ — ${imgs.map.done} объект(ов) на ${_srD(opt.to)}; ${legend}${imgs.map.lab && imgs.map.lab.total && imgs.map.lab.shown < imgs.map.lab.total ? `; подписаны ${imgs.map.lab.shown} из ${imgs.map.lab.total} — остальные мешали бы друг другу` : ''}`);
+    else if (imgs.map) h += figure(imgs.map.src, `обзорная карта объекта; ${legend}${imgs.sheets.length ? '; оранжевыми рамками с номерами — участки, показанные ниже крупнее' : ''}`);
     else h += `<p class="cap">Условные обозначения: ${legend}.</p>`;
     imgs.sheets.forEach((x, i) => {
       const lab = x.lab && x.lab.total && x.lab.shown < x.lab.total ? `; подписаны ${x.lab.shown} из ${x.lab.total} — остальные мешали бы друг другу` : '';
@@ -456,8 +480,10 @@ function _srHtml(d, opt, imgs) {
     h += H2('Журнал работ за период') + (L.length ? `<table class="t"><tr><th style="width:12%">Дата</th><th>Вид работ</th><th style="width:16%">Выполнено</th><th>Исполнители</th><th style="width:9%">Акт</th><th>Примечание</th></tr>
       ${L.map(p => { const v = d.vols.find(x => x.id === p.volume_id) || {}; return `<tr><td>${_srD(p.work_date)}</td><td>${esc(vname(p.volume_id))}</td><td class="n">${_srN(p.completed)} ${esc(v.unit || '')}${p.amount2 != null && v.m2 ? ` · ${_srN(p.amount2)} ${esc(v.m2.unit || '')}` : ''}</td><td>${esc(wname(p.worker_ids))}</td><td>${esc(p.act_number || '')}</td><td>${esc(p.notes || '')}</td></tr>`; }).join('')}</table>
       ${d.log.length > L.length ? `<p class="cap">Показаны последние ${L.length} записей из ${d.log.length}.</p>` : ''}` : '<p>За период записей нет.</p>');
-    const dt = (o.log || []).filter(x => x.action === 'Простой из-за погоды');
-    if (dt.length) h += `<h3>Простои из-за погоды</h3><table class="t"><tr><th>Запись</th><th style="width:30%">Кто отметил</th></tr>${dt.map(x => `<tr><td>${esc(x.details || '')}</td><td>${esc(x.user_name || '')}</td></tr>`).join('')}</table>`;
+    // простои — только за период отчёта (дата простоя — в начале записи «дд.мм.гггг · …»), по дате
+    const dIso = x => { const m = String(x.details || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(x.created_at || '').slice(0, 10); };
+    const dt = (o.log || []).filter(x => x.action === 'Простой из-за погоды').filter(x => { const v = dIso(x); return (!opt.from || v >= opt.from) && (!opt.to || v <= opt.to); }).sort((a, b) => dIso(a) < dIso(b) ? -1 : 1);
+    if (dt.length) h += `<h3>Простои из-за погоды — ${new Set(dt.map(dIso)).size} дн.</h3><table class="t"><tr><th>Запись</th><th style="width:30%">Кто отметил</th></tr>${dt.map(x => `<tr><td>${esc(x.details || '')}</td><td>${esc(x.user_name || '')}</td></tr>`).join('')}</table>`;
   }
   // персонал и техника — только базы, где кто-то есть
   const bases = (o.bases || []).map(b => ({ b, W: (b.workers || []).filter(w => w.status !== 'fired'), M: b.machinery || [] })).filter(x => x.W.length || x.M.length);
@@ -506,8 +532,13 @@ async function _srRun(fmt) {
     const imgs = { charts: [], photos: [] };
     imgs.sheets = [];
     if (opt.map) {
-      const sh = opt.mapmode === 'one' ? { sheets: [] } : _srSheets(d.o, opt.scale);
-      if (opt.mapmode !== 'only' || !sh.sheets.length) { st('⏳ Карта…'); const u = await _srMapImage(d.o, opt.sat, { frames: sh.sheets }); if (u) imgs.map = { src: u }; }
+      const db = opt.mapmode === 'done' ? _srDoneBox(d.o, opt.to) : null;
+      const sh = opt.mapmode === 'one' || opt.mapmode === 'done' ? { sheets: [] } : _srSheets(d.o, opt.scale);
+      if (db) {   // только участок с выполненным — одна карта на лист, с подписями
+        st('⏳ Карта выполненного…');
+        const mo = { box: db, labels: true }, u = await _srMapImage(d.o, opt.sat, mo);
+        if (u) imgs.map = { src: u, done: db.n, lab: mo.labStat };
+      } else if (opt.mapmode !== 'only' || !sh.sheets.length) { st('⏳ Карта…'); const u = await _srMapImage(d.o, opt.sat, { frames: sh.sheets }); if (u) imgs.map = { src: u }; }
       for (let i = 0; i < sh.sheets.length; i++) {
         st(`⏳ Участок ${i + 1} из ${sh.sheets.length}…`);
         const mo = { box: sh.sheets[i], labels: true }, u = await _srMapImage(d.o, opt.sat, mo);

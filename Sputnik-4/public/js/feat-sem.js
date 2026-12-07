@@ -42,7 +42,11 @@ function _fsemDefType(v, p) {
   if (v && v.category === 'geology') return 'borehole';
   return '';
 }
-// краткая строка для подсказки на карте
+// Талая скважина: в описании разреза есть «талый / талая / талое / талые …» или «талик»
+// (слово целиком — «металл», «кристаллический» не считаются)
+const FSEM_THAW_RE = /(^|[^а-яёa-z])(тал(ый|ая|ое|ые|ого|ой|ых|ую|ом|ым|ыми|ою)|талик[а-яё]*)(?![а-яё])/i;
+const featSemThawed = p => !!(p && p['разрез'] && FSEM_THAW_RE.test(String(p['разрез'])));
+// краткая строка для подсказки на карте: тип, глубина, УГВ, ММГ, дата, «талая», описание разреза
 function featSemLine(p) {
   if (!p) return '';
   const t = p['тип'] ? String(p['тип']) : '', out = [];
@@ -50,7 +54,17 @@ function featSemLine(p) {
   if (p['УГВ'] != null && p['УГВ'] !== '') out.push(`УГВ ${p['УГВ']}`);
   if (p['ММГ'] != null && p['ММГ'] !== '') out.push(`ММГ ${p['ММГ']}`);
   if (p['дата бурения']) out.push(fmt(p['дата бурения']));
-  return t || out.length ? `🏷 ${esc(t)}${t && out.length ? ': ' : ''}${esc(out.join(' · '))}` : '';
+  let s = t || out.length ? `🏷 ${esc(t)}${t && out.length ? ': ' : ''}${esc(out.join(' · '))}` : '';
+  if (featSemThawed(p)) s += `${s ? ' ' : ''}<span style="background:#0284c7;color:#fff;border-radius:6px;padding:0 5px;font-weight:800">💧 ТАЛАЯ</span>`;
+  const r = String(p['разрез'] || '').trim();
+  if (r) {
+    const txt = r.length > 600 ? r.slice(0, 600) + '…' : r;
+    // слои разреза — с новой строки (через «;» или перенос), «талое» — выделено
+    const html = esc(txt).replace(/\s*;\s*/g, ';<br>').replace(/\n/g, '<br>')
+      .replace(/(^|[^а-яёa-z])(тал(ый|ая|ое|ые|ого|ой|ых|ую|ом|ым|ыми|ою)|талик[а-яё]*)(?![а-яё])/gi, '$1<b style="color:#0284c7">$2</b>');
+    s += `<div style="margin-top:3px;max-width:340px;white-space:normal;font-weight:400;color:#334155;font-size:11px;line-height:1.35;border-top:1px solid #e2e8f0;padding-top:3px">📜 ${html}</div>`;
+  }
+  return s;
 }
 
 // targets: [{layerId, idxs:[…]}] либо (layerId, idx)
@@ -198,6 +212,10 @@ const FSEM_SYM = { pit: { sym: 'pit', color: '#92400e' }, ggs: { sym: 'triangle_
         const sz = (icon.options.iconSize || [28, 28])[0];
         icon.options.html = `<div style="position:relative" title="${dv.d < 0 ? 'Недобур' : 'Перебур'} ${Math.abs(dv.d).toFixed(0)}%">${icon.options.html}<b style="position:absolute;right:-8px;top:-8px;background:#dc2626;color:#fff;border-radius:50%;width:14px;height:14px;font-size:10px;line-height:14px;text-align:center">!</b></div>`;
       }
+      // талая скважина — голубая буква «Т» слева снизу у значка
+      if (featSemThawed(p) && icon.options && icon.options.html) {
+        icon.options.html = `<div style="position:relative" title="Талая скважина (по описанию разреза)">${icon.options.html}<b style="position:absolute;left:-8px;bottom:-7px;background:#0284c7;color:#fff;border:1.5px solid #fff;border-radius:50%;width:15px;height:15px;font-size:10px;line-height:13px;text-align:center;box-shadow:0 0 2px rgba(0,0,0,.5)">Т</b></div>`;
+      }
       return icon;
     };
   };
@@ -234,6 +252,8 @@ function featSemBadges(l, v) {
   if (c.miss.length) b.push(`<a href="#" class="fsem-warn" onclick="event.preventDefault();event.stopPropagation();featSemSelect('${id}','miss')" title="Выполнены, но характеристики не заполнены — выделить на карте">🏷 без характеристик: ${c.miss.length}</a>`);
   const m = v ? volMeasure(v) : null;
   if (m && m.second && !c.under.length && !c.over.length) b.push(`<a href="#" class="fsem-warn ok" onclick="event.preventDefault();event.stopPropagation();featSemDevList('${id}')" title="Факт в пределах ±${featSemTol()}% от плана — открыть список и допуск">✓ недобура / перебура нет</a>`);
+  const thaw = []; _kaFeatures(l).forEach((f, i) => { const p = (f && f.properties) || {}; if (!p._skip && featSemThawed(p)) thaw.push(i); });
+  if (thaw.length) b.push(`<a href="#" class="fsem-warn" style="background:#e0f2fe;color:#0369a1;border-color:#7dd3fc" onclick="event.preventDefault();event.stopPropagation();featSemSelect('${id}','thaw',[${thaw.join(',')}])" title="В описании разреза — талые грунты (талый, талая…, талик) — выделить на карте">💧 талых: ${thaw.length}</a>`);
   if (c.under.length || c.over.length) b.push(`<a href="#" class="fsem-warn red" onclick="event.preventDefault();event.stopPropagation();featSemDevList('${id}')" title="Факт отличается от плана больше чем на ${featSemTol()}%">⚠ ${c.under.length ? `недобур ${c.under.length}` : ''}${c.under.length && c.over.length ? ' · ' : ''}${c.over.length ? `перебур ${c.over.length}` : ''}</a>`);
   return b.length ? `<div class="fsem-badges">${b.join('')}</div>` : '';
 }
@@ -245,7 +265,7 @@ function featSemSelect(lid, kind, idxs) {
   if (!lvis(l)) kmlToggleVis(lid, 1);
   KSEL.m.clear(); idxs.forEach(i => kselToggle(lid, i, true)); kselRender();
   try { const gj = JSON.parse(l.geojson), fs = idxs.map(i => gj.features[i]).filter(Boolean); const b = L.geoJSON({ type: 'FeatureCollection', features: fs }).getBounds(); if (b.isValid()) map.fitBounds(b.pad(0.3), { maxZoom: 16 }); } catch (e) {}
-  toast(kind === 'miss' ? `Выделено без характеристик: ${idxs.length} — «⚙️ Действия → 🏷 Характеристики всем выделенным»` : `Выделено с отклонением: ${idxs.length}`, 'ok');
+  toast(kind === 'miss' ? `Выделено без характеристик: ${idxs.length} — «⚙️ Действия → 🏷 Характеристики всем выделенным»` : kind === 'thaw' ? `Выделено талых скважин: ${idxs.length}` : `Выделено с отклонением: ${idxs.length}`, 'ok');
 }
 function featSemDevList(lid) {
   const l = (layers || []).find(x => x.id === lid); if (!l) return;
@@ -281,7 +301,7 @@ function featSemReport(layerIds, title) {
   const numOr = x => { const n = _vlNumLoose(x); return n != null && /^-?\d+([.,]\d+)?$/.test(String(x).trim()) ? n : (x == null ? '' : x); };
   const natural = (a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true });
   src.sort((a, b) => natural(a.v ? a.v.name : '', b.v ? b.v.name : '') || natural((a.f.properties || {}).name || '', (b.f.properties || {}).name || ''));
-  const head = ['№', 'Выработка', 'Тип', 'Объём', 'X, м', 'Y, м', 'Отметка устья, м', 'Глубина план, м', 'Глубина факт, м', 'Выполнено', 'УГВ появ., м', 'УГВ уст., м', 'Кровля ММГ, м', 'Дата бурения', 'Бурильщик', 'Описание разреза', 'Примечание'];
+  const head = ['№', 'Выработка', 'Тип', 'Объём', 'X, м', 'Y, м', 'Отметка устья, м', 'Глубина план, м', 'Глубина факт, м', 'Выполнено', 'УГВ появ., м', 'УГВ уст., м', 'Кровля ММГ, м', 'Талая', 'Дата бурения', 'Бурильщик', 'Описание разреза', 'Примечание'];
   const body = src.map((x, k) => {
     const p = x.f.properties || {}, c = first(x.f), [X, Y] = xy(c);
     const plan = x.m && x.m.second ? volPlan2Of(x.f, x.m) : _vlNumLoose(p['глубина']);
@@ -289,16 +309,17 @@ function featSemReport(layerIds, title) {
     const h = p['отметка устья'] != null ? p['отметка устья'] : (c[2] ? +(+c[2]).toFixed(2) : '');
     return [k + 1, p.name || p.Name || `Объект ${x.i + 1}`, p['тип'] || '', x.v ? x.v.name : x.l.name, X, Y, h, plan == null ? '' : plan, fact == null ? '' : fact,
       p._done ? (p._done_date ? new Date(String(p._done_date).slice(0, 10) + 'T12:00:00').toLocaleDateString('ru-RU') : 'да') : '',
-      numOr(p['УГВ']), numOr(p['УГВ уст.']), numOr(p['ММГ']), p['дата бурения'] ? new Date(String(p['дата бурения']).slice(0, 10) + 'T12:00:00').toLocaleDateString('ru-RU') : '',
+      numOr(p['УГВ']), numOr(p['УГВ уст.']), numOr(p['ММГ']), featSemThawed(p) ? 'талая' : '', p['дата бурения'] ? new Date(String(p['дата бурения']).slice(0, 10) + 'T12:00:00').toLocaleDateString('ru-RU') : '',
       p['бурильщик'] || '', p['разрез'] || '', p['примечание'] || ''];
   });
   const done = src.filter(x => (x.f.properties || {})._done).length;
-  const aoa = [['Ведомость горных выработок'], [title || ''], [`Система координат: ${P ? P.name : '—'}`, '', '', `Дата: ${new Date().toLocaleDateString('ru-RU')}`], [`Всего: ${src.length}, выполнено: ${done}`], [], head, ...body];
+  const thaw = src.filter(x => featSemThawed(x.f.properties)).length;
+  const aoa = [['Ведомость горных выработок'], [title || ''], [`Система координат: ${P ? P.name : '—'}`, '', '', `Дата: ${new Date().toLocaleDateString('ru-RU')}`], [`Всего: ${src.length}, выполнено: ${done}${thaw ? `, талых: ${thaw}` : ''}`], [], head, ...body];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [5, 14, 12, 18, 13, 13, 10, 10, 10, 11, 10, 10, 10, 11, 18, 50, 28].map(w => ({ wch: w }));
+  ws['!cols'] = [5, 14, 12, 18, 13, 13, 10, 10, 10, 11, 10, 10, 10, 8, 11, 18, 50, 28].map(w => ({ wch: w }));
   for (let r = 6; r < aoa.length; r++) {
     [4, 5].forEach(c => { const a = ws[XLSX.utils.encode_cell({ r, c })]; if (a && a.t === 'n') a.z = '0.00'; });
-    const a = ws[XLSX.utils.encode_cell({ r, c: 15 })]; if (a) a.s = { alignment: { wrapText: true, vertical: 'top' } };
+    const a = ws[XLSX.utils.encode_cell({ r, c: 16 })]; if (a) a.s = { alignment: { wrapText: true, vertical: 'top' } };
   }
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ведомость');
   XLSX.writeFile(wb, `Ведомость выработок — ${String(title || '').replace(/[\\/:*?"<>|]/g, '_')} ${new Date().toISOString().slice(0, 10)}.xlsx`);

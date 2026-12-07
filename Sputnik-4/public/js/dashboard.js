@@ -106,6 +106,7 @@ function _dashProgress(el, D) {
         <b>${esc(s.name)}</b><span class="dsh-st" style="background:${stC}">${stL}</span>
         <span class="dsh-sub">${esc(s.client || '')}</span><span style="flex:1"></span>
         <span class="dsh-sub">${dl}${fc ? ' · ' + fc : ''}${s.last7 > 0 ? ` · за неделю +${_dN(s.last7)}%` : ''}</span>
+        ${typeof siteForecastChart === 'function' && s.volumes.length ? `<a href="#" class="dsh-sub" style="font-weight:700;color:var(--acc)" onclick="event.preventDefault();event.stopPropagation();siteForecastChart('${escAttr(s.id)}')" title="График: факт, план до срока и прогноз по текущему темпу">📈 график</a>` : ''}
         <b class="dsh-pct">${Math.round(s.pct)}%</b></div>
       <div class="dsh-bar"><i style="width:${Math.min(100, s.pct)}%;background:${stC}"></i></div>
       ${s.volumes.length ? `<div class="dsh-vols">${s.volumes.map(v => {

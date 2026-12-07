@@ -354,7 +354,7 @@ const VL_DONE_KEYS = ['_done', '_done_date', '_done_by', '_fact2', '_workers', '
 function _vlClearDone(p) { VL_DONE_KEYS.forEach(k => delete p[k]); if (String(p._color || '').toLowerCase() === KML_DONE_COLOR) delete p._color; if (p.comment === 'Выполнено') delete p.comment; }
 function _vlSetDone(p, o) {
   _vlClearDone(p);
-  p._done = 1; p._done_date = o.date || _vlToday(); p._done_by = typeof un === 'function' ? un() : '';
+  p._done = 1; p._done_date = o.date || volDateDefault(); p._done_by = typeof un === 'function' ? un() : '';
   if (o.fact2 != null && o.fact2 !== '') p._fact2 = o.fact2;
   if (o.workers) p._workers = o.workers;
   if (o.machine) p._machine = o.machine;
@@ -413,7 +413,7 @@ async function volDoneDialog(layerId, idxs, after) {
   const def = p0._done ? { brigade: p0._brigade || '', workers: p0._workers || '', machine: p0._machine || '' } : volExecNow();
   showModal(`✅ Выполнить — ${nm}`, `<div class="vl-form">
     ${v ? `<div class="vl-hint">Объём «${esc(v.name)}»${v.site_name ? ` · ${esc(v.site_name)}` : ''}</div>` : '<div class="vl-hint">Слой не привязан к объёму — отметка сохранится в слое, в объём не попадёт (📦 «Объём объекта…» в меню слоя).</div>'}
-    <div class="fg"><label>Дата выполнения</label><input id="vd-date" type="date" value="${escAttr(p0._done_date || _vlToday())}"></div>
+    <div class="fg"><label>Дата выполнения</label><input id="vd-date" type="date" value="${escAttr(p0._done_date || volDateDefault())}">${volDateRemembered() && !p0._done_date ? ' <small style="color:var(--acc)">— запомненная дата</small>' : ''}</div>
     ${m && m.second ? `<div class="fg"><label>Факт${m.second.source === 'field' ? ': ' + esc(m.second.field) : ''}, ${esc(m.second.unit || '')}${plan2 != null ? ` <span style="color:var(--tx3);text-transform:none">(план ${_vlN(plan2)})</span>` : ''}</label>
       <input id="vd-f2" type="number" step="any" min="0" value="${escAttr(p0._fact2 != null ? p0._fact2 : '')}" placeholder="${m.second.source === 'fact' ? 'впишите факт' : n > 1 ? 'пусто — плановое у каждого' : plan2 != null ? 'пусто — ' + _vlN(plan2) : ''}"></div>` : ''}
     <div class="fg"><label>Бригада</label><select id="vd-brig" onchange="_vdBrigade(this.value)"><option value="">— без бригады (отдельные люди) —</option>${VEX.list.map(b => `<option value="${escAttr(b.id)}" ${b.id === def.brigade ? 'selected' : ''}>${esc(b.name)} — ${volBrigadeWorkers(b).length} чел.${b.machine_name ? ' · ' + esc(b.machine_name) : ''}</option>`).join('')}</select>
@@ -422,6 +422,7 @@ async function volDoneDialog(layerId, idxs, after) {
     <div class="fg"><label>Буровая / техника</label><select id="vd-mach"><option value="">— не выбрана —</option>${machines.map(x => `<option value="${escAttr(x.id)}" ${x.id === def.machine ? 'selected' : ''}>${esc(x.name)}${x.type ? ` (${esc(x.type)})` : ''}</option>`).join('')}</select></div>
     <div class="fg"><label>Примечание</label><input id="vd-note" value="${escAttr(p0._note || '')}"></div>
     <label class="sc-chk"><input type="checkbox" id="vd-remember" checked> запомнить исполнителей для следующих отметок</label>
+    <label class="sc-chk" title="Следующие отметки (окно, ПКМ «Выполнить», режим отметки щелчками) — этой датой, до конца сегодняшнего дня"><input type="checkbox" id="vd-remdate" ${volDateRemembered() ? 'checked' : ''}> запомнить дату для следующих отметок</label>
     ${typeof featSemDialog === 'function' ? `<label class="sc-chk"><input type="checkbox" id="vd-sem" ${v && v.category === 'geology' && n === 1 ? 'checked' : ''}> 🏷 затем заполнить характеристики (глубина, УГВ, разрез…)</label>` : ''}
   </div>`, [{ label: 'Отмена', cls: 'bs', fn: closeModal },
     ...(f0 && f0.geometry && f0.geometry.type === 'LineString' && !p0._done ? [{ label: '📏 Только участок…', cls: 'bs', fn: () => { closeModal(); volSegStart(first.layerId, first.idxs[0]); } }] : []),
@@ -429,6 +430,7 @@ async function volDoneDialog(layerId, idxs, after) {
     const o = { date: document.getElementById('vd-date').value || _vlToday(), workers: _vpwSelected().ids, machine: document.getElementById('vd-mach').value,
       brigade: document.getElementById('vd-brig').value, note: document.getElementById('vd-note').value.trim() };
     if (document.getElementById('vd-remember').checked) volExecRemember(o);
+    volDateRemember(document.getElementById('vd-remdate').checked ? o.date : '');
     const f2 = document.getElementById('vd-f2'); if (f2 && f2.value !== '') o.fact2 = _vlNumLoose(f2.value);
     const sem = document.getElementById('vd-sem')?.checked;
     closeModal();
@@ -500,7 +502,7 @@ function volCompleteAll(volId) {
   }
   showModal(`☑ Объём выполнен — ${v.name}`, `<div class="vl-form">
     <div class="vl-hint">${what}</div>
-    <div class="fg"><label>Дата выполнения</label><input id="vca-date" type="date" value="${_vlToday()}"></div>
+    <div class="fg"><label>Дата выполнения</label><input id="vca-date" type="date" value="${volDateDefault()}"></div>
     <div class="vl-exec" onclick="volExecEdit()">Исполнители: <b>${esc(volExecLabel())}</b> ✏️</div>
     <div class="fg"><label>Примечание</label><input id="vca-note" value="Объём закрыт"></div>
   </div>`, [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '☑ Выполнен', cls: 'bp', fn: async () => {
@@ -548,7 +550,9 @@ function openDailyProgressModal() {
       ${manual.map(v => { const t = volTotals(v, prog); return `<div class="vl-day"><span>${esc(v.name)}</span><small>${volLine(v, t)}</small>
         <input type="number" step="any" min="0" class="dp-inp" data-vol="${escAttr(v.id)}" placeholder="0"><i>${esc(v.unit)}</i></div>`; }).join('')}` : ''}
     ${!vols.length ? '<div class="empty">Нет объёмов</div>' : ''}
-  </div>`, [{ label: 'Закрыть', cls: 'bs', fn: closeModal }, ...(manual.length ? [{ label: '💾 Записать', cls: 'bp', fn: async () => {
+  </div>`, [{ label: 'Закрыть', cls: 'bs', fn: closeModal },
+    ...(typeof siteDowntime === 'function' ? [{ label: '⛔ Простой за день…', cls: 'bs', fn: () => { const dd = (document.getElementById('dp-date') || {}).value || day, sid = currentObj.id; closeModal(); siteDowntime(sid, dd); } }] : []),
+    ...(manual.length ? [{ label: '💾 Записать', cls: 'bp', fn: async () => {
     const work_date = document.getElementById('dp-date').value || day;
     const list = [...document.querySelectorAll('.dp-inp')].map(i => ({ id: i.dataset.vol, c: _kaNum(i.value) })).filter(e => e.c > 0);
     if (!list.length) { toast('Впишите хотя бы одно значение', 'warn'); return; }
@@ -686,7 +690,21 @@ function volExecLabel() {
   const b = volBrigade(VEX.brigade), ex = (VEX.extra || []).map(id => ((pgkWorkers || []).find(w => w.id === id) || {}).name).filter(Boolean);
   const parts = []; if (b) parts.push(`👥 ${b.name} (${volBrigadeWorkers(b).length} чел.)`);
   if (ex.length) parts.push((b ? '+ ' : '👤 ') + (ex.length > 2 ? `${ex.slice(0, 2).join(', ')} и ещё ${ex.length - 2}` : ex.join(', ')));
-  return parts.join(' ') || '— не выбраны —';
+  const dd = volDateDefault(), dl = dd !== _vlToday() ? ` · 📅 отметки за ${dd.slice(8, 10)}.${dd.slice(5, 7)}` : '';
+  return (parts.join(' ') || '— не выбраны —') + dl;
+}
+// «Запомнить дату» для следующих отметок (как исполнителей). Действует до конца дня,
+// в который её запомнили: назавтра отметки снова идут сегодняшним числом — чтобы
+// забытая «вчерашняя» дата не попала в чужие дни.
+function volDateDefault() {
+  try { const s = JSON.parse(localStorage.getItem('vl_date') || 'null'); if (s && s.d && s.on === _vlToday()) return s.d; } catch (e) {}
+  return _vlToday();
+}
+const volDateRemembered = () => volDateDefault() !== _vlToday();
+function volDateRemember(d) {
+  try { if (d && d !== _vlToday()) localStorage.setItem('vl_date', JSON.stringify({ d, on: _vlToday() })); else localStorage.removeItem('vl_date'); } catch (e) {}
+  if (typeof VMK !== 'undefined') VMK.date = d && d !== _vlToday() ? d : '';
+  try { if (VMK.on) _vmkBar(); } catch (e) {}
 }
 function _vexSave() { try { localStorage.setItem('vl_exec', JSON.stringify({ brigade: VEX.brigade, extra: VEX.extra, machine: VEX.machine })); } catch (e) {} if (VMK.on) _vmkBar(); }
 // запомнить исполнителей из окна: бригада + те, кто сверх бригады
@@ -748,7 +766,7 @@ function _vmkBar() {
   const v = VMK.layer ? volByLayer(VMK.layer) : null;
   b.innerHTML = `<b>✅ Отметка выполнения</b>${v ? `<span class="vmk-v">${esc(v.name)}</span>` : '<span class="vmk-v">все объёмы</span>'}
     <span class="vmk-ex" onclick="volExecEdit()" title="Изменить бригаду / людей">${esc(volExecLabel())} ✏️</span>
-    <label title="Дата выполнения">📅 <input type="date" value="${escAttr(VMK.date || _vlToday())}" onchange="VMK.date=this.value===_vlToday()?'':this.value"></label>
+    <label title="Дата выполнения">📅 <input type="date" value="${escAttr(VMK.date || volDateDefault())}" onchange="volDateRemember(this.value)" title="Дата отметок — запоминается до конца дня"></label>
     <label title="Каждый щелчок — окно (факт. глубина и т.п.)"><input type="checkbox" ${VMK.ask ? 'checked' : ''} onchange="VMK.ask=this.checked"> спрашивать факт</label>
     <span class="vmk-n">${VMK.n ? '+' + VMK.n : ''}</span>
     <button onclick="volMarkStop()" title="Esc">✕ Готово</button>
@@ -762,7 +780,7 @@ async function volMarkClick(layerId, fIdx, oe) {
   const f = feats[fIdx]; if (!f) return;
   const p = f.properties = f.properties || {};
   const was = kmlIsDone(p);
-  if (was) _vlClearDone(p); else { _vlSetDone(p, Object.assign(volExecNow(), { date: VMK.date || _vlToday() })); delete p._skip; }
+  if (was) _vlClearDone(p); else { _vlSetDone(p, Object.assign(volExecNow(), { date: VMK.date || volDateDefault() })); delete p._skip; }
   VMK.n += was ? -1 : 1; if (VMK.n < 0) VMK.n = 0; _vmkBar();
   try { await _vlSaveLayer(l, gj, was ? '↩️ Снято' : '✅ ' + (p.name || p.Name || 'Выполнено')); } catch (e) { toast('Ошибка сохранения', 'err'); }
 }
@@ -862,7 +880,7 @@ function _vsegClick(e) {
   map.off('click', _vsegClick); map.off('mousemove', _vsegMove);
   showModal(`📏 Выполнен участок — ${_vlN(len / 1000)} км`, `<div class="vl-form">
     <div class="vl-hint">Линия будет разделена: участок <b>${_vlN(len / 1000)} км</b> — выполнен, остальное (${_vlN((VSEG.total - len) / 1000)} км) — как было.</div>
-    <div class="fg"><label>Дата выполнения</label><input id="vs-date" type="date" value="${_vlToday()}"></div>
+    <div class="fg"><label>Дата выполнения</label><input id="vs-date" type="date" value="${volDateDefault()}"></div>
     <div class="vl-exec" onclick="volExecEdit()">Исполнители: <b>${esc(volExecLabel())}</b> ✏️</div>
     <div class="fg"><label>Примечание</label><input id="vs-note"></div>
   </div>`, [{ label: 'Отмена', cls: 'bs', fn: () => { closeModal(); _vsegStop(); } },
@@ -916,7 +934,7 @@ function volSegByPk(layerId, fIdx) {
     <div class="fgr"><div class="fg"><label>С пикета</label><input id="vp-a" value="${escAttr(pkFmt(g0))}"></div>
       <div class="fg"><label>По пикет</label><input id="vp-b" placeholder="ПК35"></div></div>
     <div id="vp-len" class="vl-hint"></div>
-    <div class="fg"><label>Дата выполнения</label><input id="vs-date" type="date" value="${_vlToday()}"></div>
+    <div class="fg"><label>Дата выполнения</label><input id="vs-date" type="date" value="${volDateDefault()}"></div>
     <div class="vl-exec" onclick="volExecEdit()">Исполнители: <b>${esc(volExecLabel())}</b> ✏️</div>
     <div class="fg"><label>Примечание</label><input id="vs-note"></div>
   </div>`, [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '✅ Участок выполнен', cls: 'bp', fn: () => {
@@ -1070,7 +1088,7 @@ function _vppFinish() {
   if (split) { _vppStop(); _vppApply(lid, fi, r, null); return; }
   showModal(`⬡ Выполнена часть полигона — ${_vppFmt(a)}`, `<div class="vl-form">
     <div class="vl-hint">Полигон будет разделён: часть <b>${_vppFmt(a)}</b> (${Math.round(a / (a + rest) * 100)}%) — выполнена, остальное (${_vppFmt(rest)}) — как было.${r.inter.length > 1 ? ` Выполненная часть — из ${r.inter.length} кусков.` : ''}</div>
-    <div class="fg"><label>Дата выполнения</label><input id="vpp-date" type="date" value="${_vlToday()}"></div>
+    <div class="fg"><label>Дата выполнения</label><input id="vpp-date" type="date" value="${volDateDefault()}"></div>
     <div class="vl-exec" onclick="volExecEdit()">Исполнители: <b>${esc(volExecLabel())}</b> ✏️</div>
     <div class="fg"><label>Примечание</label><input id="vpp-note"></div>
   </div>`, [{ label: 'Отмена', cls: 'bs', fn: () => { closeModal(); _vppStop(); } },
