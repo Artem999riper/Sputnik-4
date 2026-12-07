@@ -1324,11 +1324,10 @@ function _smgBuildMonthSheet(site,vols,prog,y,m,today){
     setStyle(ref(r,VCOL),{font:{sz:11,bold:true},alignment:baseAlign,fill:volColFill,border});
   });
 
-  // Актированные дни: оранжевая заливка в строках ПЛАН и ФАКТ, в ячейке ФАКТ — примечание (номер акта, причина)
+  // Актированные дни: оранжевая заливка в строках ПЛАН и ФАКТ (номера актов и причины — на листе «Детализация»)
   const actFill={patternType:'solid',fgColor:{rgb:'F8CBAD'}};
   actCells.forEach(a=>{
     [a.r-1,a.r].forEach(r=>setStyle(ref(r,a.c),{font:{sz:11,bold:r===a.r,color:{rgb:r===a.r?'C55A11':'000000'}},alignment:baseAlign,fill:actFill,border}));
-    const cr=ws[ref(a.r,a.c)]; if(cr&&a.note&&a.note!=='актировка')cr.c=[{a:'СМГ',t:'Актировка: '+a.note}];
   });
   if(actCells.length){
     const lr=curRow+1;

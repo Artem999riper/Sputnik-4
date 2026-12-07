@@ -33,7 +33,7 @@ async function openSiteReport(siteId) {
         <div id="sr-sheets" style="font-size:11px;color:var(--tx2);width:100%"></div>
       </div>
       ${ck('vol', '📦 Объёмы: план / факт', true)}${ck('chart', '📊 Диаграммы', true)}
-      ${ck('pace', '📈 Темп и прогноз окончания', true)}<span></span>
+      ${ck('pace', '📈 Темп, прогноз и СМГ', true)}${ck('brig', '👥 Бригады: итоги за период', true)}
       ${ck('log', '📒 Журнал работ за период', true)}${ck('team', '👷 Персонал и техника', true)}
       ${ck('tasks', '✅ Задачи и замечания', false)}${ck('photo', '📷 Фото', true)}
     </div>
@@ -423,6 +423,76 @@ async function _srCharts(d, from, to) {
   return out.filter(c => c.url);
 }
 
+// ── СМГ за период (до 31 последнего дня): план / факт по дням, актировка ──
+function _srSmgHtml(d, from, to) {
+  const o = d.o, prog = o.vol_progress || [], vols = d.vols.filter(v => v.plan > 0);
+  if (!vols.length || !to) return '';
+  const day = s => new Date(s + 'T12:00:00'), iso = t => { const x = new Date(t); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  let a = day(to); a.setDate(a.getDate() - 30); let start = iso(a);
+  const s0 = from || (o.start_date || '').slice(0, 10); if (s0 && s0 > start) start = s0;
+  const days = []; for (let t = day(start); iso(t) <= to; t.setDate(t.getDate() + 1)) days.push(iso(t));
+  if (!days.length) return '';
+  const planOf = {};   // план по дням — как в СМГ (ручной план + равномерно по дням плана)
+  vols.forEach(v => { planOf[v.id] = {}; if (typeof _smgEffPlanForMonth !== 'function') return;
+    [...new Set(days.map(x => x.slice(0, 7)))].forEach(ym => Object.assign(planOf[v.id], _smgEffPlanForMonth(v, prog, +ym.slice(0, 4), +ym.slice(5, 7) - 1))); });
+  const fact = {}, act = {};
+  prog.forEach(p => { if (!p.work_date || p.hidden) return; const k = p.volume_id + '|' + String(p.work_date).slice(0, 10);
+    if (p.row_type === 'act') act[k] = 1; else if ((p.row_type || 'fact') === 'fact') fact[k] = (fact[k] || 0) + (+p.completed || 0); });
+  const n = v => v ? _srN(v, 1) : '';
+  const dow = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  const th = days.map(x => `<th class="sd">${+x.slice(8, 10)}<br><span>${dow[day(x).getDay()]}</span></th>`).join('');
+  const rows = vols.map(v => {
+    const pl = days.map(x => +(planOf[v.id][x] || 0)), fa = days.map(x => fact[v.id + '|' + x] || 0);
+    const cell = (x, val, isFact) => { const ac = act[v.id + '|' + x]; return `<td class="sd"${ac ? ' style="background:#f8cbad;color:#c55a11;font-weight:bold"' : ''}>${isFact && ac && !val ? 'А' : n(val)}</td>`; };
+    const ps = pl.reduce((s, x) => s + x, 0), fs = fa.reduce((s, x) => s + x, 0);
+    return `<tr><td rowspan="2" class="sv">${esc(v.name)}<br><span>${esc(v.unit || '')}</span></td><td class="sk">план</td>${days.map((x, i) => cell(x, pl[i], false)).join('')}<td class="st">${n(ps)}</td></tr>
+      <tr><td class="sk">факт</td>${days.map((x, i) => cell(x, fa[i], true)).join('')}<td class="st"${fs < ps ? ' style="color:#b91c1c"' : ''}>${n(fs)}</td></tr>`;
+  }).join('');
+  return `<h3>Суточно-месячный график (СМГ) — ${_srD(days[0])} — ${_srD(days[days.length - 1])}</h3>
+    <table class="t smg"><tr><th class="sv">Вид работ</th><th class="sk"></th>${th}<th class="st">Итого</th></tr>${rows}</table>
+    <p class="cap">Оранжевым — актированные дни (простой, пропуск по акту); «А» — актировка без выполнения.${days.length >= 31 ? ' Показан последний 31 день периода.' : ''}</p>`;
+}
+
+// ── Бригады: кто сколько сделал за период ──
+// бригада объекта — _brigade у объекта слоя (по feature_uid); иначе — состав исполнителей
+function _srBrigades(d) {
+  const brigList = (typeof VEX !== 'undefined' && VEX.list) || [];
+  const W = id => ((typeof pgkWorkers !== 'undefined' ? pgkWorkers : []).find(w => w.id === id) || {}).name || '';
+  const fprops = {};
+  d.vols.forEach(v => { const l = v.layer_id && (layers || []).find(x => x.id === v.layer_id); if (!l) return;
+    try { (JSON.parse(l.geojson).features || []).forEach(f => { const q = (f && f.properties) || {}; if (q._uid) fprops[v.id + ':' + q._uid] = q; }); } catch (e) {} });
+  const groupOf = p => {
+    const q = p.feature_uid ? fprops[p.volume_id + ':' + p.feature_uid] : null, b = q && q._brigade && brigList.find(x => x.id === q._brigade);
+    if (b) return { key: 'b:' + b.id, label: `👥 ${b.name}`, b };
+    const ids = String(p.worker_ids || '').split(',').filter(Boolean).sort();
+    return { key: 'w:' + ids.join(','), label: ids.map(W).filter(Boolean).join(', ') };
+  };
+  return { fprops, groupOf, W };
+}
+function _srBrigHtml(d) {
+  const B = _srBrigades(d), M = new Map();
+  d.log.forEach(p => {
+    const g = B.groupOf(p); if (!g.label) return;
+    if (!M.has(g.key)) M.set(g.key, { g, days: new Set(), vols: {} });
+    const x = M.get(g.key); if (+p.completed > 0) x.days.add(p.work_date);
+    const s = x.vols[p.volume_id] = x.vols[p.volume_id] || { sum: 0, sum2: 0, has2: false, n: 0 };
+    s.sum += +p.completed || 0; s.n++; if (p.amount2 != null) { s.sum2 += +p.amount2 || 0; s.has2 = true; }
+  });
+  if (!M.size) return '';
+  const mach = id => ((typeof pgkMachinery !== 'undefined' ? pgkMachinery : []).find(m => m.id === id) || {});
+  const cards = [...M.values()].sort((a, b) => (b.g.b ? 1 : 0) - (a.g.b ? 1 : 0) || a.g.label.localeCompare(b.g.label, 'ru')).map(x => {
+    const b = x.g.b, dd = [...x.days].sort(), nd = dd.length;
+    const members = b ? (typeof volBrigadeWorkers === 'function' ? volBrigadeWorkers(b) : (b.member_ids || [])).map(B.W).filter(Boolean) : [];
+    const m = b ? mach(b.machine_id) : {}, mname = b ? (b.machine_name || m.name || '') : '';
+    const rows = Object.entries(x.vols).map(([vid, s]) => { const v = d.vols.find(z => z.id === vid) || {};
+      return `<tr><td>${esc(v.name || '')}</td><td class="n"><b>${_srN(s.sum)}</b> ${esc(v.unit || '')}${s.has2 && v.m2 ? ` · ${_srN(s.sum2)} ${esc(v.m2.unit || '')}` : ''}</td><td class="n">${nd ? _srN(s.sum / nd, 1) : '—'}</td></tr>`; }).join('');
+    return `<table class="t brig"><tr><td colspan="3" class="bh"><b>${esc(x.g.label)}</b>${nd ? ` — работали ${nd} дн. (${_srD(dd[0])}${nd > 1 ? ' — ' + _srD(dd[nd - 1]) : ''})` : ''}</td></tr>
+      ${b ? `<tr><td colspan="3" class="bi">${members.length ? `Состав: ${esc(members.join(', '))}` : ''}${mname ? `${members.length ? '<br>' : ''}Техника: ${esc(mname)}${m.plate_number ? ' ' + esc(m.plate_number) : ''}` : ''}</td></tr>` : ''}
+      <tr><th>Вид работ</th><th style="width:28%">Выполнено за период</th><th style="width:24%">В среднем за рабочий день</th></tr>${rows}</table>`;
+  }).join('');
+  return cards;
+}
+
 // ── Сборка HTML отчёта ─────────────────────────────────────
 // Вёрстка под Word и печать: разделы с номерами, картинки — фиксированной ширины 17 см
 // (атрибуты width/height — Word иначе берёт исходный размер), рисунок с подписью —
@@ -482,23 +552,21 @@ function _srHtml(d, opt, imgs) {
         return `<tr><td>${esc(v.name)}</td><td class="n">${n(v.done)} / ${n(v.plan)} ${esc(v.unit || '')}</td><td class="n">${v.complete ? 'выполнено' : v.rate ? `${n(v.rate, 2)} (${v.wd} раб. дн.)` : 'нет выполнения'}</td>
           ${left ? `<td class="n"${bad ? ' style="color:#b91c1c;font-weight:bold"' : ''}>${need ? n(need, 2) + (bad && v.rate ? ` (×${n(need / v.rate, 1)})` : '') : '—'}</td>` : ''}
           <td class="n"${f.end && v.finish && v.finish > f.end ? ' style="color:#b91c1c;font-weight:bold"' : ''}>${v.complete ? '✓' : v.finish ? _srD(v.finish) : '—'}</td></tr>`; }).join('')}</table>`;
+    h += _srSmgHtml(d, opt.from, opt.to);
   }
   if (opt.chart && imgs.charts.length) {
     h += `<h2 class="pb">${++sec}. Диаграммы</h2>`;
     imgs.charts.forEach((c, i) => { h += figure(imgs['chart' + i].src, esc(c.title), c.ratio); });
   }
+  if (opt.brig) { const bh = _srBrigHtml(d); if (bh) h += H2('Бригады: выполнено за период') + bh; }
   if (opt.log) {
     const vname = id => (d.vols.find(v => v.id === id) || {}).name || '';
     const wname = ids => String(ids || '').split(',').map(x => x.trim()).filter(Boolean).map(id => ((typeof pgkWorkers !== 'undefined' ? pgkWorkers : []).find(w => w.id === id) || {}).name || '').filter(Boolean).join(', ');
-    // бригада объекта слоя (_brigade) — по feature_uid; имена бригад — из списка бригад
-    const brigList = (typeof VEX !== 'undefined' && VEX.list) || [], bname = id => ((brigList.find(b => b.id === id) || {}).name) || '';
-    const fprops = {};
-    d.vols.forEach(v => { const l = v.layer_id && (layers || []).find(x => x.id === v.layer_id); if (!l) return; try { (JSON.parse(l.geojson).features || []).forEach(f => { const q = (f && f.properties) || {}; if (q._uid) fprops[v.id + ':' + q._uid] = q; }); } catch (e) {} });
+    const BR = _srBrigades(d);
     // группы: день × вид работ × бригада (или состав исполнителей) — сумма и список объектов
     const G = new Map();
     d.log.forEach(p => {
-      const q = p.feature_uid ? fprops[p.volume_id + ':' + p.feature_uid] : null, br = q && q._brigade ? bname(q._brigade) : '';
-      const who = br ? `👥 ${br}` : wname(String(p.worker_ids || '').split(',').filter(Boolean).sort().join(','));
+      const q = p.feature_uid ? BR.fprops[p.volume_id + ':' + p.feature_uid] : null, who = BR.groupOf(p).label;
       const key = `${p.work_date}|${p.volume_id}|${who}`;
       if (!G.has(key)) G.set(key, { date: p.work_date, vol: p.volume_id, who, sum: 0, sum2: 0, has2: false, n: 0, names: [], acts: new Set(), notes: new Set() });
       const x = G.get(key); x.sum += +p.completed || 0; if (p.amount2 != null) { x.sum2 += +p.amount2 || 0; x.has2 = true; } x.n++;
@@ -545,6 +613,8 @@ const _SR_CSS = `body{font-family:'Times New Roman',serif;font-size:12pt;color:#
   table.t{border-collapse:collapse;width:100%;font-size:10.5pt} table.t th,table.t td{border:1px solid #888;padding:3pt 5pt;vertical-align:top}
   table.t th{background:#e5e7eb;font-weight:bold;text-align:center} table.t td.n{text-align:right;white-space:nowrap} table.t td.c{text-align:center}
   table.t tr.cat td{background:#f3f4f6;font-weight:bold} table.t tr.sub2 td{color:#444;font-size:9.5pt;border-top:none}
+  table.smg{font-size:7pt;table-layout:fixed} table.smg th,table.smg td{padding:1pt 1pt;text-align:center} table.smg .sv{width:18%;text-align:left;font-size:7.5pt} table.smg .sv span{color:#666} table.smg .sk{width:5%;font-size:6.5pt;color:#555} table.smg .st{width:6%;font-weight:bold} table.smg th.sd span{font-weight:normal;color:#666;font-size:6pt}
+  table.brig{margin:0 0 8pt} table.brig td.bh{background:#dbeafe;font-size:11pt} table.brig td.bi{color:#333;font-size:9.5pt}
   table.fig{width:100%;border-collapse:collapse;margin:6pt 0 10pt;page-break-inside:avoid} table.fig td{padding:0;text-align:center} table.fig tr{page-break-inside:avoid}
   .ft{font-weight:bold;text-align:left;margin:0 0 3pt}
   table.ph{width:100%} table.ph td{padding:4pt;text-align:center;vertical-align:top;width:50%;page-break-inside:avoid}
@@ -555,7 +625,7 @@ async function _srRun(fmt) {
   const st = t => { const e = document.getElementById('sr-status'); if (e) e.textContent = t; };
   const siteId = document.getElementById('sr-site').value;
   const opt = { from: document.getElementById('sr-from').value, to: document.getElementById('sr-to').value || new Date().toISOString().slice(0, 10), note: document.getElementById('sr-note').value.trim() };
-  ['map', 'sat', 'vol', 'chart', 'pace', 'log', 'team', 'tasks', 'photo'].forEach(k => { opt[k] = !!document.getElementById('sr-' + k)?.checked; });
+  ['map', 'sat', 'vol', 'chart', 'pace', 'brig', 'log', 'team', 'tasks', 'photo'].forEach(k => { opt[k] = !!document.getElementById('sr-' + k)?.checked; });
   opt.mapmode = document.getElementById('sr-mapmode').value; opt.scale = document.getElementById('sr-scale').value;
   try { const { from, to, ...keep } = opt; localStorage.setItem('srep_opts', JSON.stringify(keep)); } catch (e) {}
   document.querySelectorAll('#mft .btn').forEach(b => b.disabled = true);
@@ -582,7 +652,7 @@ async function _srRun(fmt) {
       const f = siteForecast(d.o, opt.to);
       if (f.vols.length && f.vols.some(v => v.done > 0)) { st('⏳ График темпа…'); const pic = await _sfcPng(_sfcSvg(d.o, f, '', { today: opt.to, big: true })); if (pic) imgs.pace = { src: pic.url, ratio: pic.ratio, f }; }
     }
-    if (opt.log && typeof volBrigades === 'function') { try { await volBrigades(); } catch (e) {} }
+    if ((opt.log || opt.brig) && typeof volBrigades === 'function') { try { await volBrigades(); } catch (e) {} }
     if (opt.chart) { st('⏳ Диаграммы…'); imgs.charts = await _srCharts(d, opt.from, opt.to); imgs.charts.forEach((c, i) => { imgs['chart' + i] = { src: c.url }; }); }
     if (opt.photo) {
       st('⏳ Фото…');
