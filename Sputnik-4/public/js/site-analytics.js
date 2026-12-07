@@ -4,7 +4,7 @@
 //     с предупреждением о срыве срока по договору;
 //   • отметка «простой из-за погоды» в журнале объекта (видна в отчёте).
 // ═══════════════════════════════════════════════════════════
-const SF_WINDOW = 14;    // темп — по последним 14 дням (если за них нет работ — за всё время)
+// темп — средний за рабочий день: сделано / дни, когда было выполнение (см. siteForecast)
 const _sfDay = d => new Date(String(d).slice(0, 10) + 'T00:00:00');
 const _sfIso = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const _sfFmt = iso => iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4) : '—';
@@ -12,20 +12,18 @@ const _sfFmt = iso => iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso
 // → { vols:[{id,name,unit,plan,done,rate,daysLeft,finish}], finish, end, lateDays, noData }
 function siteForecast(o, today) {
   const now = _sfDay(today || _sfIso(Date.now())).getTime();
-  const fact = (o.vol_progress || []).filter(p => (p.row_type || 'fact') !== 'plan' && !p.hidden && p.work_date);
+  const fact = (o.vol_progress || []).filter(p => !['plan', 'act'].includes(p.row_type || 'fact') && !p.hidden && p.work_date);
   const vols = (o.volumes || []).filter(v => +v.amount > 0).map(v => {
     const rows = fact.filter(p => p.volume_id === v.id);
     const done = rows.reduce((s, p) => s + (+p.completed || 0), 0), plan = +v.amount;
     if (done >= plan) return { id: v.id, name: v.name, unit: v.unit, plan, done, rate: null, daysLeft: 0, finish: rows.length ? rows.map(p => p.work_date).sort().pop() : null, complete: true };
-    const recent = rows.filter(p => (now - _sfDay(p.work_date).getTime()) / 864e5 < SF_WINDOW);
-    let rate = recent.reduce((s, p) => s + (+p.completed || 0), 0) / SF_WINDOW;
-    if (!(rate > 0) && rows.length) {
-      const first = Math.min(...rows.map(p => _sfDay(p.work_date).getTime()));
-      rate = done / Math.max(1, (now - first) / 864e5 + 1);
-    }
-    if (!(rate > 0)) return { id: v.id, name: v.name, unit: v.unit, plan, done, rate: 0, daysLeft: null, finish: null };
+    // темп — средний за рабочий день: сделано / число дней, когда было выполнение (> 0);
+    // выходные, простои и пересменки темп не занижают
+    const wd = new Set(rows.filter(p => +p.completed > 0).map(p => String(p.work_date).slice(0, 10))).size;
+    const rate = wd ? done / wd : 0;
+    if (!(rate > 0)) return { id: v.id, name: v.name, unit: v.unit, plan, done, rate: 0, wd: 0, daysLeft: null, finish: null };
     const daysLeft = Math.ceil((plan - done) / rate);
-    return { id: v.id, name: v.name, unit: v.unit, plan, done, rate, daysLeft, finish: _sfIso(now + daysLeft * 864e5) };
+    return { id: v.id, name: v.name, unit: v.unit, plan, done, rate, wd, daysLeft, finish: _sfIso(now + daysLeft * 864e5) };
   });
   const open = vols.filter(v => !v.complete);
   const noData = open.some(v => v.finish == null);
@@ -46,7 +44,7 @@ function siteForecastHtml(o) {
   const n = (v, d = 1) => (+v).toLocaleString('ru-RU', { maximumFractionDigits: d });
   head += ` <a href="#" onclick="event.preventDefault();siteForecastChart('${escAttr(o.id)}')" style="white-space:nowrap;font-weight:700" title="График: факт, план до срока и прогноз по текущему темпу">📈 график</a>`;
   return `<div class="ic full ${cls}" style="margin-bottom:8px"><div style="font-size:11px">${head}</div>
-    <details style="margin-top:4px"><summary style="cursor:pointer;font-size:10px;color:var(--acc)">по видам работ (темп за ${SF_WINDOW} дн.)</summary>
+    <details style="margin-top:4px"><summary style="cursor:pointer;font-size:10px;color:var(--acc)">по видам работ (темп — в среднем за рабочий день)</summary>
     <table style="width:100%;font-size:10px;margin-top:4px;border-collapse:collapse">${f.vols.map(v => `<tr style="border-top:1px solid var(--bd)">
       <td style="padding:2px 4px">${esc(v.name)}</td><td style="text-align:right;white-space:nowrap">${n(v.done)} / ${n(v.plan)} ${esc(v.unit || '')}</td>
       <td style="text-align:right;white-space:nowrap;color:var(--tx3)">${v.complete ? 'готово' : v.rate ? n(v.rate, 2) + '/дн.' : 'нет факта'}</td>
@@ -89,7 +87,7 @@ function siteDowntime(siteId, day) {
 // ═══ 📈 График по темпу: накопленный факт, план до срока, прогноз по текущему темпу ═══
 // Ось Y — % выполнения (для «всех работ» — среднее по видам работ), ось X — даты.
 // Факт — ступеньками по дням; план — прямая от начала работ до срока по договору;
-// прогноз — от сегодняшнего % до 100 % в день прогнозного окончания (темп за SF_WINDOW дн.).
+// прогноз — от сегодняшнего % до 100 % в день прогнозного окончания (темп — в среднем за день, когда было выполнение).
 let _sfcO = null;
 async function siteForecastChart(siteId, volId) {
   let o = (typeof currentObj !== 'undefined' && currentObj && currentObj.id === siteId) ? currentObj : null;
@@ -101,13 +99,13 @@ async function siteForecastChart(siteId, volId) {
   showModal(`📈 Темп и прогноз — ${esc(o.name || '')}`, `<div style="width:100%">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
       <select id="sfc-v" onchange="siteForecastChart('${escAttr(siteId)}',this.value)" style="max-width:360px"><option value="">Все работы (среднее, %)</option>${vols.map(v => `<option value="${escAttr(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
-      <span style="font-size:11px;color:var(--tx3)">темп — по последним ${SF_WINDOW} дн. (если за них нет работ — за всё время)</span></div>
+      <span style="font-size:11px;color:var(--tx3)">темп — в среднем за рабочий день (дни, когда было выполнение); выходные и простои его не занижают</span></div>
     <div id="sfc-svg">${_sfcSvg(o, f, sel)}</div>
     ${_sfcTable(f)}</div>`, [{ label: 'Закрыть', cls: 'bs', fn: closeModal }]);
   const m = document.getElementById('modal'); if (m) m.style.width = 'min(880px, 95vw)';   // график — шире обычного окна
 }
 function _sfcSeries(o, f, volId) {
-  const fact = (o.vol_progress || []).filter(p => (p.row_type || 'fact') !== 'plan' && !p.hidden && p.work_date);
+  const fact = (o.vol_progress || []).filter(p => !['plan', 'act'].includes(p.row_type || 'fact') && !p.hidden && p.work_date);
   const vs = volId ? f.vols.filter(v => v.id === volId) : f.vols;
   const dates = [...new Set(fact.filter(p => vs.some(v => v.id === p.volume_id)).map(p => p.work_date.slice(0, 10)))].sort();
   const acc = {}; vs.forEach(v => { acc[v.id] = 0; });
@@ -152,10 +150,10 @@ function _sfcSvg(o, f, volId) {
 function _sfcTable(f) {
   const n = (v, d = 1) => (+v).toLocaleString('ru-RU', { maximumFractionDigits: d });
   const left = f.end ? Math.max(1, Math.round((_sfDay(f.end) - _sfDay(_sfIso(Date.now()))) / 864e5)) : null;
-  return `<table class="ccat-t" style="margin-top:8px"><thead><tr><th>Вид работ</th><th>Сделано</th><th>Темп сейчас</th>${f.end ? `<th>Нужно, чтобы успеть к ${_sfFmt(f.end).slice(0, 5)}</th>` : ''}<th>Прогноз окончания</th></tr></thead><tbody>
+  return `<table class="ccat-t" style="margin-top:8px"><thead><tr><th>Вид работ</th><th>Сделано</th><th title="Сделано ÷ число дней, когда было выполнение">Темп за рабочий день</th>${f.end ? `<th>Нужно, чтобы успеть к ${_sfFmt(f.end).slice(0, 5)}</th>` : ''}<th>Прогноз окончания</th></tr></thead><tbody>
     ${f.vols.map(v => { const need = left && !v.complete ? (v.plan - v.done) / left : null, bad = need && v.rate != null && v.rate < need;
-      return `<tr><td>${esc(v.name)}</td><td class="n">${n(v.done)} / ${n(v.plan)} ${esc(v.unit || '')}</td><td class="n">${v.complete ? 'готово' : v.rate ? n(v.rate, 2) + '/дн.' : 'нет факта'}</td>
+      return `<tr><td>${esc(v.name)}</td><td class="n">${n(v.done)} / ${n(v.plan)} ${esc(v.unit || '')}</td><td class="n">${v.complete ? 'готово' : v.rate ? n(v.rate, 2) + '/дн.' + `<small style="color:var(--tx3)"> · ${v.wd} раб. дн.</small>` : 'нет факта'}</td>
         ${f.end ? `<td class="n" style="${bad ? 'color:#dc2626;font-weight:700' : ''}">${v.complete ? '—' : need ? n(need, 2) + '/дн.' + (bad && v.rate ? ` (×${n(need / v.rate, 1)})` : '') : '—'}</td>` : ''}
         <td class="n" style="${f.end && v.finish && v.finish > f.end ? 'color:#dc2626;font-weight:700' : ''}">${v.complete ? '✅' : v.finish ? _sfFmt(v.finish) : '—'}</td></tr>`; }).join('')}
-  </tbody></table>${left ? `<div style="font-size:11px;color:var(--tx3);margin-top:4px">До срока ${left} дн. «Нужно» — сколько делать в день с сегодняшнего, чтобы закончить к сроку; красным — где текущий темп ниже.</div>` : ''}`;
+  </tbody></table>${left ? `<div style="font-size:11px;color:var(--tx3);margin-top:4px">До срока ${left} дн. «Нужно» — сколько делать в день с сегодняшнего (каждый день, без простоев), чтобы закончить к сроку; красным — где темп ниже. Прогноз считает, что дальше работают каждый день с таким же темпом.</div>` : ''}`;
 }

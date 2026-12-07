@@ -61,6 +61,8 @@ module.exports = (app, getDb) => {
     const FACT = "COALESCE(row_type,'fact') NOT IN ('plan','act')";
     const tot = Object.fromEntries(all(d, `SELECT volume_id, SUM(completed) c, SUM(COALESCE(amount2,0)) c2, MAX(work_date) last FROM vol_progress WHERE ${FACT} GROUP BY volume_id`).map(r => [r.volume_id, r]));
     const last7 = Object.fromEntries(all(d, `SELECT volume_id, SUM(completed) c, SUM(COALESCE(amount2,0)) c2 FROM vol_progress WHERE ${FACT} AND work_date>=? AND work_date<=? GROUP BY volume_id`, [wk, today]).map(r => [r.volume_id, r]));
+    // дни, когда по объёму что-то выполнено (> 0): темп = сделано / число таких дней
+    const wdays = Object.fromEntries(all(d, `SELECT volume_id, SUM(completed) c, COUNT(DISTINCT work_date) n FROM vol_progress WHERE ${FACT} AND completed>0 GROUP BY volume_id`).map(r => [r.volume_id, r]));
     const last28 = Object.fromEntries(all(d, `SELECT volume_id, SUM(completed) c FROM vol_progress WHERE ${FACT} AND work_date>=? AND work_date<=? GROUP BY volume_id`, [addDays(today, -27), today]).map(r => [r.volume_id, r]));
     const weekly = all(d, `SELECT volume_id, site_id, work_date, SUM(completed) c, SUM(COALESCE(amount2,0)) c2 FROM vol_progress WHERE ${FACT} AND work_date>=? GROUP BY volume_id, work_date`, [w0]);
     const layerRows = all(d, 'SELECT id, site_id, geojson FROM kml_layers WHERE site_id IS NOT NULL OR id IN (SELECT layer_id FROM volumes WHERE layer_id IS NOT NULL)');
@@ -71,9 +73,11 @@ module.exports = (app, getDb) => {
       const m = parse(v.measure_json || '{}', {}) || {};
       const t = tot[v.id] || {}, l7 = last7[v.id] || {}, l28 = last28[v.id] || {};
       const plan = +v.amount || 0, done = +t.c || 0, left = Math.max(0, plan - done);
-      // темп — средний за 7 дней, а если за неделю ничего — за 4 недели
-      const rate = (+l7.c || 0) > 0 ? (+l7.c) / 7 : (+l28.c || 0) / 28;
-      const fc = left <= 0 ? null : rate > 0 ? addDays(today, Math.ceil(left / rate)) : 'never';
+      // темп — средний за рабочий день: сделано / число дней, когда было выполнение
+      // (выходные, простои и пересменки темп не занижают). Работы стоят — 4 недели без выполнения.
+      const wd = wdays[v.id] || {}, rate = (+wd.n || 0) > 0 ? (+wd.c || 0) / (+wd.n) : 0;
+      const stopped = !((+l28.c || 0) > 0);
+      const fc = left <= 0 ? null : rate > 0 && !stopped ? addDays(today, Math.ceil(left / rate)) : 'never';
       (volOut[v.site_id] = volOut[v.site_id] || []).push({
         id: v.id, name: v.name, category: v.category, color: v.color, unit: v.unit || m.unit || 'шт',
         plan, done, last7: +l7.c || 0, plan2: v.amount2, done2: +t.c2 || 0, last7_2: +l7.c2 || 0,

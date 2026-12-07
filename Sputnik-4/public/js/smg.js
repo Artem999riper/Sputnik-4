@@ -1210,7 +1210,7 @@ function _smgBuildMonthSheet(site,vols,prog,y,m,today){
   const catLabels={geology:'ГЕОЛОГИЯ',geodesy:'ГЕОДЕЗИЯ',hydromet:'ГИДРОМЕТ',ecology:'ЭКОЛОГИЯ'};
   const catFills={geology:'00B050',geodesy:'00B0F0',hydromet:'4472C4',ecology:'70AD47'};
 
-  const merges=[],groupRows=[],planRows=[],factRows=[];
+  const merges=[],groupRows=[],planRows=[],factRows=[],actCells=[];   // actCells: [{r,c,note}] — актированные дни
   merges.push({s:{r:0,c:0},e:{r:0,c:TOTAL_COLS-1}});
 
   let curRow=3,seqNo=0;
@@ -1224,7 +1224,8 @@ function _smgBuildMonthSheet(site,vols,prog,y,m,today){
 
     catVols.forEach(vol=>{
       seqNo++;
-      const factEntries=prog.filter(p=>p.volume_id===vol.id&&p.row_type!=='plan');
+      const factEntries=prog.filter(p=>p.volume_id===vol.id&&p.row_type!=='plan'&&p.row_type!=='act');
+      const actMap={};prog.filter(p=>p.volume_id===vol.id&&p.row_type==='act').forEach(p=>{actMap[p.work_date]=[actMap[p.work_date],p.notes].filter(Boolean).join('; ')||'актировка';});
       const factMap={};
       factEntries.forEach(p=>{factMap[p.work_date]=(factMap[p.work_date]||0)+(+p.completed||0);});
       const ep=_smgEffPlanForMonth(vol,prog,y,m);
@@ -1257,7 +1258,8 @@ function _smgBuildMonthSheet(site,vols,prog,y,m,today){
       curRow++;
 
       const factRow=['','','ФАКТ','',''];
-      for(let d=1;d<=days;d++)factRow.push(factMap[_smgDateStr(y,m,d)]||'');
+      // актированный день без факта — «А» (как на экране — оранжевым), с фактом — число на оранжевом
+      for(let d=1;d<=days;d++){const ds=_smgDateStr(y,m,d);factRow.push(factMap[ds]||(actMap[ds]?'А':''));if(actMap[ds])actCells.push({r:curRow,c:DCOL+d-1,note:actMap[ds]});}   // curRow — строка ФАКТ (ПЛАН — над ней)
       factRow.push('',Math.round(totalFactToDate),'','',actCount||'');
       aoa.push(factRow);
       const factRowIdx=curRow;
@@ -1322,6 +1324,18 @@ function _smgBuildMonthSheet(site,vols,prog,y,m,today){
     setStyle(ref(r,VCOL),{font:{sz:11,bold:true},alignment:baseAlign,fill:volColFill,border});
   });
 
+  // Актированные дни: оранжевая заливка в строках ПЛАН и ФАКТ, в ячейке ФАКТ — примечание (номер акта, причина)
+  const actFill={patternType:'solid',fgColor:{rgb:'F8CBAD'}};
+  actCells.forEach(a=>{
+    [a.r-1,a.r].forEach(r=>setStyle(ref(r,a.c),{font:{sz:11,bold:r===a.r,color:{rgb:r===a.r?'C55A11':'000000'}},alignment:baseAlign,fill:actFill,border}));
+    const cr=ws[ref(a.r,a.c)]; if(cr&&a.note&&a.note!=='актировка')cr.c=[{a:'СМГ',t:'Актировка: '+a.note}];
+  });
+  if(actCells.length){
+    const lr=curRow+1;
+    XLSX.utils.sheet_add_aoa(ws,[['','Оранжевым — актированные дни (пропуск по акту); «А» — актировка без выполнения']],{origin:{r:lr,c:0}});
+    setStyle(ref(lr,0),{fill:actFill,border});
+    setStyle(ref(lr,1),{font:{italic:true,sz:10,color:{rgb:'C55A11'}}});
+  }
   // Today column
   const todayDay=(new Date().getFullYear()===y&&new Date().getMonth()===m)?new Date().getDate():-1;
   if(todayDay>0&&todayDay<=days){
@@ -1386,15 +1400,19 @@ function smgExportExcel(){
   function colLetter(c){let s='',n=c;do{s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)-1;}while(n>=0);return s;}
   function ref(r,c){return colLetter(c)+(r+1);}
   const detAoa=[['ДЕТАЛИЗАЦИЯ'],['Объём','Дата','Выполнено','Ед.','Примечания']];
+  const detAct=[];
   vols.forEach(vol=>{
-    prog.filter(p=>p.volume_id===vol.id&&p.row_type!=='plan').sort((a,b)=>a.work_date>b.work_date?1:-1).forEach(p=>
-      detAoa.push([vol.name,p.work_date,p.completed,vol.unit,p.notes||'']));
+    prog.filter(p=>p.volume_id===vol.id&&p.row_type!=='plan').sort((a,b)=>a.work_date>b.work_date?1:-1).forEach(p=>{
+      if(p.row_type==='act'){detAct.push(detAoa.length);detAoa.push([vol.name,p.work_date,'актировка','',p.notes||'']);}
+      else detAoa.push([vol.name,p.work_date,p.completed,vol.unit,p.notes||'']);
+    });
   });
   const detWs=XLSX.utils.aoa_to_sheet(detAoa);
   detWs['!cols']=[{wch:30},{wch:12},{wch:12},{wch:8},{wch:40}];
   detWs['!merges']=[{s:{r:0,c:0},e:{r:0,c:4}}];
   if(detWs['A1'])detWs['A1'].s={font:{bold:true,sz:13},alignment:{horizontal:'center'},fill:{patternType:'solid',fgColor:{rgb:'D9E1F2'}}};
   for(let c=0;c<5;c++){const r=ref(1,c);if(detWs[r])detWs[r].s={font:{bold:true},alignment:baseAlign,fill:{patternType:'solid',fgColor:{rgb:'BDD7EE'}},border};}
+  detAct.forEach(row=>{for(let c=0;c<5;c++){const r=ref(row,c);if(!detWs[r])detWs[r]={t:'s',v:''};detWs[r].s={fill:{patternType:'solid',fgColor:{rgb:'F8CBAD'}},font:{color:{rgb:c===2?'C55A11':'000000'},bold:c===2}};}});
   XLSX.utils.book_append_sheet(wb,detWs,'Детализация');
 
   XLSX.writeFile(wb,site.name.replace(/[\/\\:*?"<>|]/g,'_')+'_СМГ_'+smgYear+'.xlsx');

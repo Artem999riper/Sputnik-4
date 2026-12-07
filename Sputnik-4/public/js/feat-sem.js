@@ -212,9 +212,10 @@ const FSEM_SYM = { pit: { sym: 'pit', color: '#92400e' }, ggs: { sym: 'triangle_
         const sz = (icon.options.iconSize || [28, 28])[0];
         icon.options.html = `<div style="position:relative" title="${dv.d < 0 ? 'Недобур' : 'Перебур'} ${Math.abs(dv.d).toFixed(0)}%">${icon.options.html}<b style="position:absolute;right:-8px;top:-8px;background:#dc2626;color:#fff;border-radius:50%;width:14px;height:14px;font-size:10px;line-height:14px;text-align:center">!</b></div>`;
       }
-      // талая скважина — голубая буква «Т» слева снизу у значка
+      // талая скважина — маленькая голубая капля в центре значка
       if (featSemThawed(p) && icon.options && icon.options.html) {
-        icon.options.html = `<div style="position:relative" title="Талая скважина (по описанию разреза)">${icon.options.html}<b style="position:absolute;left:-8px;bottom:-7px;background:#0284c7;color:#fff;border:1.5px solid #fff;border-radius:50%;width:15px;height:15px;font-size:10px;line-height:13px;text-align:center;box-shadow:0 0 2px rgba(0,0,0,.5)">Т</b></div>`;
+        const sz = (icon.options.iconSize || [24, 24])[0], dz = Math.max(8, Math.round(sz * 0.5));
+        icon.options.html = `<div style="position:relative;width:100%;height:100%" title="Талая скважина (по описанию разреза)">${icon.options.html}<svg viewBox="0 0 16 20" width="${dz}" height="${Math.round(dz * 1.25)}" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-56%);pointer-events:none;overflow:visible"><path d="M8 1 C8 1 2 9 2 13 a6 6 0 0 0 12 0 C14 9 8 1 8 1 Z" fill="#38bdf8" stroke="#fff" stroke-width="1.6"/></svg></div>`;
       }
       return icon;
     };
