@@ -137,7 +137,7 @@ function _sfcSeries(o, f, volId) {
 // opt: {today: 'YYYY-MM-DD' (дата «на сегодня», в отчёте — дата «по»), big: true — крупно для отчёта (1600×860)}
 function _sfcSvg(o, f, volId, opt) {
   opt = opt || {};
-  const S = _sfcSeries(o, f, volId), k = opt.big ? 2 : 1, W = 800 * k, H = (opt.big ? 430 : 360) * k, L = 48 * k, R = 18 * k, T = 34 * k, B = 74 * k;
+  const S = _sfcSeries(o, f, volId), k = opt.big ? 2 : 1, W = 800 * k, H = (opt.big ? 430 : 360) * k, L = 48 * k, R = 18 * k, T = 52 * k, B = 74 * k;
   const fs = n => n * k;   // размер шрифта / линии
   const today = opt.today || _sfIso(Date.now()), start = (o.start_date || '').slice(0, 10) || (S.pts[0] && S.pts[0].d) || today, end = f.end;
   const all = [start, today, end, S.finish, S.pts.length ? S.pts[0].d : null].filter(Boolean).sort();
@@ -153,7 +153,7 @@ function _sfcSvg(o, f, volId, opt) {
   for (let t = t0; t <= t1; t += step * 864e5) { const d = _sfIso(t), x = X(d); g += `<line x1="${x}" x2="${x}" y1="${H - B}" y2="${H - B + fs(5)}" stroke="#94a3b8" stroke-width="${fs(1)}"/><text x="${x}" y="${H - B + fs(18)}" font-size="${fs(11)}" text-anchor="middle" fill="#64748b">${d.slice(8, 10)}.${d.slice(5, 7)}</text>`; }
   // вертикали: подпись над графиком; у правого края — слева от линии
   const vline = (d, c, lab, row) => { if (!d) return ''; const x = X(d), right = x > W - fs(130);
-    return `<line x1="${x}" x2="${x}" y1="${T - fs(4)}" y2="${H - B}" stroke="${c}" stroke-width="${fs(1.6)}" stroke-dasharray="${fs(6)} ${fs(4)}"/><text x="${right ? x - fs(4) : x + fs(4)}" text-anchor="${right ? 'end' : 'start'}" y="${T - fs(20) + row * fs(13)}" font-size="${fs(11.5)}" fill="${c}" font-weight="700">${lab} ${_sfFmt(d).slice(0, 5)}</text>`; };
+    return `<line x1="${x}" x2="${x}" y1="${T - fs(4)}" y2="${H - B}" stroke="${c}" stroke-width="${fs(1.6)}" stroke-dasharray="${fs(6)} ${fs(4)}"/><text x="${right ? x - fs(4) : x + fs(4)}" text-anchor="${right ? 'end' : 'start'}" y="${T - fs(36) + row * fs(13)}" font-size="${fs(11.5)}" fill="${c}" font-weight="700">${lab} ${_sfFmt(d).slice(0, 5)}</text>`; };
   // план: прямая от начала до срока, и сколько должно быть «на сегодня»
   const hasPlan = end && start < end;
   const planNow = hasPlan ? Math.max(0, Math.min(100, (_sfDay(today) - _sfDay(start)) / (_sfDay(end) - _sfDay(start)) * 100)) : null;
@@ -168,15 +168,10 @@ function _sfcSvg(o, f, volId, opt) {
   const xt = X(today), lft = xt > W - fs(200);
   let ann = `<circle cx="${xt}" cy="${Y(S.nowPct)}" r="${fs(5)}" fill="#16a34a" stroke="#fff" stroke-width="${fs(1.5)}"/>` + tag(xt, Y(S.nowPct) + (planNow != null && planNow < S.nowPct ? fs(14) : 0), `факт ${S.nowPct.toFixed(0)}%`, '#15803d', lft);
   if (planNow != null && Math.abs(planNow - S.nowPct) >= 0.5) {
-    const gap = S.nowPct - planNow, behind = gap < 0;
-    // в днях: насколько факт отстаёт от прямой плана по времени
-    const gapDays = Math.round(Math.abs(gap) / 100 * (_sfDay(end) - _sfDay(start)) / 864e5);
-    ann += `<circle cx="${xt}" cy="${Y(planNow)}" r="${fs(4.5)}" fill="#2563eb" stroke="#fff" stroke-width="${fs(1.5)}"/>` + tag(xt, Y(planNow) + (planNow > S.nowPct ? -fs(6) : fs(6)), `план ${planNow.toFixed(0)}%`, '#1d4ed8', lft)
-      + (() => { const bx = xt + (lft ? fs(16) : -fs(16)), c = behind ? '#dc2626' : '#16a34a', cap = y => `<line x1="${bx - fs(5)}" x2="${bx + fs(5)}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="${fs(2)}"/>`;
-          return `<line x1="${bx}" x2="${bx}" y1="${Y(planNow)}" y2="${Y(S.nowPct)}" stroke="${c}" stroke-width="${fs(2)}" stroke-dasharray="${fs(3)} ${fs(2)}"/>${cap(Y(planNow))}${cap(Y(S.nowPct))}`; })()
-      + tag(xt + (lft ? fs(22) : -fs(22)), (Y(planNow) + Y(S.nowPct)) / 2, `${behind ? 'отставание' : 'опережение'} ${Math.abs(gap).toFixed(0)}% ≈ ${gapDays} дн.`, behind ? '#b91c1c' : '#15803d', !lft);
+    ann += `<circle cx="${xt}" cy="${Y(planNow)}" r="${fs(4.5)}" fill="#2563eb" stroke="#fff" stroke-width="${fs(1.5)}"/>` + tag(xt, Y(planNow) + (planNow > S.nowPct ? -fs(6) : fs(6)), `план ${planNow.toFixed(0)}%`, '#1d4ed8', lft);
   }
-  if (S.finish && S.nowPct < 100) ann += tag(X(S.finish), Y(100) + fs(18), `окончание ${_sfFmt(S.finish)}${late ? ` (+${lateD} дн.)` : ''}`, late ? '#b91c1c' : '#c2410c', X(S.finish) > W - fs(220));
+  if (S.finish && S.nowPct < 100) { const xf = X(S.finish), rt = xf > W - fs(150), c = late ? '#b91c1c' : '#c2410c';
+    ann += `<line x1="${xf}" x2="${xf}" y1="${T - fs(6)}" y2="${Y(100)}" stroke="${c}" stroke-width="${fs(1.2)}"/><text x="${rt ? xf - fs(4) : xf + fs(4)}" text-anchor="${rt ? 'end' : 'start'}" y="${T - fs(10)}" font-size="${fs(12)}" font-weight="800" fill="${c}">${_sfFmt(S.finish)}${late ? ` (+${lateD} дн.)` : ''}</text>`; }
   const leg = (c, d, t, x) => `<line x1="${x}" x2="${x + fs(26)}" y1="${H - fs(16)}" y2="${H - fs(16)}" stroke="${c}" stroke-width="${fs(3)}" ${d ? `stroke-dasharray="${d}"` : ''}/><text x="${x + fs(32)}" y="${H - fs(11)}" font-size="${fs(12)}" fill="#334155">${t}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Arial, sans-serif" style="width:100%;height:auto;background:#fff;border:1px solid #e2e8f0;border-radius:8px">
     <rect width="${W}" height="${H}" fill="#fff"/>
