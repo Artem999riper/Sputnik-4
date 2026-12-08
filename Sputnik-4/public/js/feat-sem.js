@@ -289,10 +289,11 @@ function featSemDevList(lid) {
 // Раньше бралась общая настройка «МСК по региону» — и у объекта в ХМАО выходила, например, МСК-11.
 function featSemReport(layerIds, title) {
   const v0 = typeof volByLayer === 'function' ? volByLayer(layerIds[0]) : null, key = 'ved_' + ((v0 && v0.site_id) || 'all');
-  const st = (typeof crspRecall === 'function' && (crspRecall(key) || crspRecall('ved'))) || { sys: 'msk', msk: typeof coordMskRegion !== 'undefined' ? coordMskRegion : '86' };
+  const site = v0 && (sites || []).find(x => x.id === v0.site_id), sc = typeof siteCrs === 'function' ? siteCrs(site) : null;
+  const st = sc || (typeof crspRecall === 'function' && (crspRecall(key) || crspRecall('ved'))) || { sys: 'msk', msk: typeof coordMskRegion !== 'undefined' ? coordMskRegion : '86' };
   showModal('📑 Ведомость выработок', `<div style="min-width:min(480px,88vw)">
     <div class="vl-hint">${esc(title || '')}</div>
-    <div class="fg"><label>Система координат X, Y</label>${crspHtml('ved', st)}</div>
+    <div class="fg"><label>Система координат X, Y</label>${crspHtml('ved', st)}${sc ? siteCrsHint({ site }) : ''}</div>
     <div class="vl-hint">Запоминается для этого объекта. Зона «авто» — по центру выработок (одна на всю ведомость).</div></div>`,
     [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '📑 Сформировать Excel', cls: 'bp', fn: () => {
       const s2 = crspRead('ved'); try { crspRemember(key, s2); crspRemember('ved', s2); } catch (e) {}

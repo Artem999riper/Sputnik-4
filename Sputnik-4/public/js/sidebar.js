@@ -436,7 +436,7 @@ function _showDxfCrsModal(pv,fileName){
       <div style="display:flex;flex-direction:column;gap:6px">
         ${layersHtml}
         <div style="font-size:12px;color:var(--tx3);margin-bottom:2px">Система координат DXF-файла:</div>
-        ${crspHtml('dxf', crspRecall('import'))}
+        ${crspHtml('dxf', _importCrsDefault())}${typeof siteCrsHint === 'function' ? siteCrsHint(_importCrsSite()) : ''}
       </div>`;
     showModal('📥 Импорт DXF',body,[
       {label:'Отмена',cls:'bs',fn:()=>{closeModal();resolve(null);}},
@@ -527,7 +527,7 @@ function _showTabCrsModal(reason, kind){
         :'Файл MapInfo сохранён в системе <b>NonEarth</b> — это локальные метры (X — восток, Y — север) без географической привязки. Укажите, в какой системе координат заданы эти метры, и программа пересчитает объекты в WGS-84.'}
       </div>
       <div style="display:flex;flex-direction:column;gap:2px">
-        ${crspHtml('tab', crspRecall('import'))}
+        ${crspHtml('tab', _importCrsDefault())}${typeof siteCrsHint === 'function' ? siteCrsHint(_importCrsSite()) : ''}
       </div>
       <label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;cursor:pointer">
         <input type="checkbox" id="tab-swap"> Поменять местами X и Y
@@ -750,7 +750,7 @@ function _showCsvConfigModal(text, fileName) {
           </div>
           <div>
             <div style="font-size:11px;font-weight:700;margin-bottom:4px">Система координат</div>
-            ${crspHtml('csv', crspRecall('import'))}
+            ${crspHtml('csv', _importCrsDefault())}${typeof siteCrsHint === 'function' ? siteCrsHint(_importCrsSite()) : ''}
           </div>
         </div>`;
     }
@@ -970,3 +970,7 @@ function gpxToGJ(gpx){
 // ═══════════════════════════════════════════════════════════
 // SELECT SITE / BASE
 // ═══════════════════════════════════════════════════════════
+
+// система для импорта: открытый объект или объект в центре карты (его система), иначе последняя выбранная
+function _importCrsSite() { try { if (typeof siteCrsHere !== 'function') return null; const c = map.getCenter(); return siteCrsHere(c.lng, c.lat); } catch (e) { return null; } }
+function _importCrsDefault() { const r = _importCrsSite(); return (r && r.crs) || crspRecall('import'); }

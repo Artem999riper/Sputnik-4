@@ -153,6 +153,7 @@ async function getDb() {
 
   const ta = (sql) => { try { _db.exec(sql); } catch (e) {} };
 
+  ta('ALTER TABLE sites ADD COLUMN crs_json TEXT');   // система координат объекта (состояние выбора crs-picker), общая для всех
   ta('ALTER TABLE pgk_workers ADD COLUMN machine_id TEXT');
   ta('ALTER TABLE pgk_workers ADD COLUMN base_id TEXT');
   ta('ALTER TABLE pgk_machinery ADD COLUMN base_id TEXT');

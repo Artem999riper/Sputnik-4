@@ -71,6 +71,21 @@ module.exports = (app, getDb, L) => {
     res.json({ success: true });
   }));
 
+  // Система координат объекта: {sys, msk, mskDatum, zone, sk63, custom} (как в crs-picker) или null.
+  // По ней по умолчанию — ведомость, каталог, экспорт слоёв, выгрузка рельефа, импорт.
+  app.put('/api/sites/:id/crs', wrap((req, res) => {
+    if (!get(db(), 'SELECT id FROM sites WHERE id=?', [req.params.id])) return res.status(404).json({ error: 'Объект не найден' });
+    const c = (req.body || {}).crs;
+    let v = null;
+    if (c && typeof c === 'object' && typeof c.sys === 'string') {
+      const keep = {}; ['sys', 'msk', 'mskDatum', 'zone', 'sk63', 'custom'].forEach(k => { if (c[k] != null && c[k] !== '') keep[k] = String(c[k]).slice(0, k === 'custom' ? 600 : 40); });
+      v = JSON.stringify(keep);
+    }
+    run(db(), 'UPDATE sites SET crs_json=? WHERE id=?', [v, req.params.id]);
+    L(req.params.id, null, 'Система координат объекта', v ? String((req.body || {}).label || v).slice(0, 200) : 'не задана', req.get('X-User-Name') ? decodeURIComponent(req.get('X-User-Name')) : '');
+    res.json({ ok: true, crs_json: v });
+  }));
+
   // Удалить запись о простое; если других простоев за этот день не осталось — снять и актировку
   // этого дня, которую поставил простой (строки СМГ row_type='act' с примечанием «Простой: …»)
   app.delete('/api/sites/:id/downtime/:logId', wrap((req, res) => {

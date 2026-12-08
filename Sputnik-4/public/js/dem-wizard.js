@@ -76,6 +76,7 @@ function openDEMPanel(step) {
           <select id="dem-proj" onchange="DW.projId=this.value;DW.projUser=true;DW.zone='';_dwSave();_demUpdateZoneSelect()" style="width:100%">${DEM_PROJECTIONS.filter(p => !p.local).map(p => `<option value="${p.id}">${p.label}</option>`).join('')}${DEM_PROJECTIONS.some(p => p.local) ? `<optgroup label="Местные системы объектов">${DEM_PROJECTIONS.filter(p => p.local).map(p => `<option value="${p.id}">${p.label}</option>`).join('')}</optgroup>` : ''}</select>
           <div id="dem-zone-wrap" style="display:none;margin-top:5px;align-items:center;gap:6px"><span style="font-size:11px;color:var(--tx2);white-space:nowrap">Зона:</span>
             <select id="dem-zone" onchange="DW.zone=this.value;_dwSave()" style="flex:1"><option value="">Авто (по центру области)</option></select></div>
+          ${(() => { if (DW.projUser) return ''; _dwSuggestProj(); return DW._siteCrs ? `<div style="font-size:10px;color:var(--acc);margin-top:3px">🧭 Система объекта «${esc(DW._siteCrs)}» — подставлена по умолчанию</div>` : ''; })()}
           ${DW.area === 'kml' ? '<div style="font-size:10px;color:var(--tx3);margin-top:3px">Для «Авто» зона подбирается отдельно для каждого полигона.</div>' : ''}
         </div>
         ${_dwHasRelief() ? `
@@ -173,6 +174,10 @@ function _dwGo(s) {
 function _dwSuggestProj() {
   const b = _dwBbox(); if (!b) return DEM_PROJECTIONS[0].id;
   const lng = (b.minLng + b.maxLng) / 2;
+  // система объекта, на чей участок попадает область (карточка «🧭 Система координат»)
+  try { const r = typeof siteCrsHere === 'function' ? siteCrsHere(lng, (b.minLat + b.maxLat) / 2) : null, m = r && siteCrsDemProj(r.crs);
+    if (m) { if (m.zone && !DW.projUser) DW.zone = m.zone; DW._siteCrs = r.site.name; return m.id; } } catch (e) {}
+  DW._siteCrs = '';
   return lng < 72 ? 'gsk2011_z12' : lng < 78 ? 'gsk2011_z13' : lng < 84 ? 'gsk2011_z14' : 'gsk2011_z15';
 }
 function _dwArea(kind) {

@@ -21,7 +21,12 @@ async function kmlExportDialog(choices, defName) {
   let last = {}; try { last = JSON.parse(localStorage.getItem('kex_last') || '{}'); } catch (e) {}
   const fmt0 = last.fmt || 'dxf';
   try { if (typeof loadMskFull === 'function') await loadMskFull(); await crsLibLoad(); } catch (e) {}
-  const crsHtml = crspHtml('kex', crspRecall('export') || { sys: 'msk', zone: 'auto' }, { onChange: '_kexCrsInfo' }) + '<div id="kex-crs-info" class="crsp-hint" style="margin-top:4px"></div>';
+  // система объекта — по месту выгружаемого (первый вариант «что выгрузить»)
+  let sr = null; try {
+    const c0 = choices[0], fs = c0.pick ? (layers || []).filter(l => (c0.preIds || []).includes(l.id)).flatMap(l => _kaFeatures(l)) : c0.parts.flatMap(p => p.features);
+    sr = typeof siteCrsForFeatures === 'function' ? siteCrsForFeatures(fs.slice(0, 2000)) : null;
+  } catch (e) {}
+  const crsHtml = crspHtml('kex', (sr && sr.crs) || crspRecall('export') || { sys: 'msk', zone: 'auto' }, { onChange: '_kexCrsInfo' }) + (typeof siteCrsHint === 'function' ? siteCrsHint(sr) : '') + '<div id="kex-crs-info" class="crsp-hint" style="margin-top:4px"></div>';
   window._kexChoices = choices;
   const pick = choices.find(c => c.pick), pre = new Set((pick && pick.preIds) || []);
   const pickHtml = pick ? `<div id="kex-pick" style="margin:4px 0 0 22px;${choices[0] === pick ? '' : 'display:none'}">

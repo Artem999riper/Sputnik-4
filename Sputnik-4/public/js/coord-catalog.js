@@ -88,10 +88,11 @@ function _ccatOpen(src) {
   const flds = _ccatFields(src);
   CCAT.attrs = (CCAT.attrs || []).filter(a => flds.includes(a));
   if (!CCAT.attrs.length) CCAT.attrs = flds.filter(f => /глубин|отметк|^h$|абс/i.test(f)).slice(0, 3);
-  const st0 = (typeof crspRecall === 'function' && crspRecall('ccat')) || { sys: 'msk' };
+  const sr = typeof siteCrsForFeatures === 'function' ? siteCrsForFeatures(src.feats) : null;
+  const st0 = (sr && sr.crs) || (typeof crspRecall === 'function' && crspRecall('ccat')) || { sys: 'msk' };
   showModal('📋 Каталог координат', `<div style="min-width:min(620px,90vw);display:flex;flex-direction:column;gap:8px">
     <div style="font-size:12px;color:var(--tx2)">${esc(src.title)}</div>
-    <div class="fg" style="margin:0"><label>Система координат</label>${crspHtml('ccat', st0, { onChange: '_ccatSet' })}</div>
+    <div class="fg" style="margin:0"><label>Система координат</label>${crspHtml('ccat', st0, { onChange: '_ccatSet' })}${typeof siteCrsHint === 'function' ? siteCrsHint(sr) : ''}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <div class="fg" style="margin:0;width:120px" id="ccat-precw"><label>Точность</label>${sel('prec', [[1, '0,1 м'], [2, '0,01 м'], [3, '0,001 м']], CCAT.prec)}</div>
       <div class="fg" style="margin:0;width:150px;display:none" id="ccat-gfw"><label>Широта / долгота</label>${sel('gf', [['deg', 'градусы'], ['dms', 'гр° мин′ сек″']], CCAT.geoFmt)}</div>

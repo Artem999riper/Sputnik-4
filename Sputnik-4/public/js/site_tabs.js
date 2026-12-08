@@ -23,6 +23,7 @@ function tabSiteOv(pb){
     <div class="ic"><div class="icl">Техника</div><div class="icv">${allM.length} ед.</div></div>
   </div>
   ${s.notes?`<div class="ic full" style="margin-bottom:8px"><div class="icl">Примечания</div><div style="font-size:11px;color:var(--tx2);margin-top:2px">${esc(s.notes)}</div></div>`:''}
+  ${typeof siteCrsRowHtml==='function'?siteCrsRowHtml(s):''}
   ${typeof siteForecastHtml==='function'?siteForecastHtml(s):''}
   <div style="display:flex;gap:3px;flex-wrap:wrap">
     <button class="btn bp bsm" onclick="openEditSiteModal('${s.id}')">✏️ Ред.</button>
