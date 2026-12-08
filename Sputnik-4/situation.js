@@ -482,7 +482,7 @@ function mergeIntoDxf(file, sit, opts = {}) {
   const D = new Dxf2000();
   const iv = +opts.interval || 1;
   // слои исходного файла (GORIZONTALI, PODPISI, TOCHKI_VYSOT) и его объекты
-  const src = [], ent = []; let sec = null, inLayer = false, cur = null;
+  const src = [], ent = [], srcBlk = []; let sec = null, inLayer = false, cur = null;
   for (let i = 0; i < P.length; i++) {
     const [c, v] = P[i];
     if (c === '0' && v === 'SECTION') { sec = P[i + 1] && P[i + 1][1]; continue; }
@@ -491,7 +491,16 @@ function mergeIntoDxf(file, sit, opts = {}) {
       if (c === '0') { inLayer = v === 'LAYER'; if (inLayer) { cur = { c: 7 }; src.push(cur); } continue; }
       if (inLayer && cur) { if (c === '2') cur.n = v; if (c === '62') cur.c = +v; }
     } else if (sec === 'ENTITIES') ent.push(P[i]);
+    else if (sec === 'BLOCKS') srcBlk.push(P[i]);
   }
+  // блоки исходного файла (например, отметка высоты «OTMETKA» с атрибутом H) — переносим
+  const srcBlocks = []; { let b = null; for (const [c, v] of srcBlk) {
+    if (c === '0' && v === 'BLOCK') { b = { name: '', body: [], head: true }; continue; }
+    if (c === '0' && v === 'ENDBLK') { if (b && b.name && !b.name.startsWith('*')) srcBlocks.push(b); b = null; continue; }
+    if (!b) continue;
+    if (b.head) { if (c === '0') b.head = false; else { if (c === '2') b.name = v; continue; } }
+    b.body.push([c, v]);
+  } }
   // типы линий и слои шаблона
   const used = new Set(sit ? sit.usedLayers : []);
   if (opts.contoursToTemplate) ['Горизонтали основные', 'Горизонтали утолщенные'].forEach(n => used.add(n));
@@ -504,6 +513,7 @@ function mergeIntoDxf(file, sit, opts = {}) {
   });
   used.forEach(n => { const L = TPL.layers[n] || { c: 7, lt: 'Continuous' }; D.addLayer(n, L.c || 7, L.lt); });
   D.addStyle('SIT', 'arial.ttf', 2.5);           // подписи ситуации (кириллица — TrueType)
+  srcBlocks.forEach(b => D.addBlock(b.name, b.body));
   if (sit) sit.usedBlocks.forEach(n => { const b = []; _blockBody(b, TPL.blocks[n]); const pr = []; for (let q = 0; q < b.length; q += 2) pr.push([b[q].trim(), b[q + 1]]); D.addBlock(n, pr); });
   D.addEntities(ent, opts.contoursToTemplate ? e => {
     if (e.t !== 'LINE' || (e.c.find(p => p[0] === '8') || [])[1] !== 'GORIZONTALI') return null;

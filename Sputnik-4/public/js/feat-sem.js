@@ -285,7 +285,21 @@ function featSemDevList(lid) {
 }
 
 // ═══ Ведомость выработок (Excel): по слою-объёму или по всем объёмам объекта ═══
+// Перед выгрузкой — выбор системы координат (запоминается для объекта: «ved_<объект>»).
+// Раньше бралась общая настройка «МСК по региону» — и у объекта в ХМАО выходила, например, МСК-11.
 function featSemReport(layerIds, title) {
+  const v0 = typeof volByLayer === 'function' ? volByLayer(layerIds[0]) : null, key = 'ved_' + ((v0 && v0.site_id) || 'all');
+  const st = (typeof crspRecall === 'function' && (crspRecall(key) || crspRecall('ved'))) || { sys: 'msk', msk: typeof coordMskRegion !== 'undefined' ? coordMskRegion : '86' };
+  showModal('📑 Ведомость выработок', `<div style="min-width:min(480px,88vw)">
+    <div class="vl-hint">${esc(title || '')}</div>
+    <div class="fg"><label>Система координат X, Y</label>${crspHtml('ved', st)}</div>
+    <div class="vl-hint">Запоминается для этого объекта. Зона «авто» — по центру выработок (одна на всю ведомость).</div></div>`,
+    [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '📑 Сформировать Excel', cls: 'bp', fn: () => {
+      const s2 = crspRead('ved'); try { crspRemember(key, s2); crspRemember('ved', s2); } catch (e) {}
+      closeModal(); _featSemReportRun(layerIds, title, s2);
+    } }]);
+}
+function _featSemReportRun(layerIds, title, crs) {
   if (typeof XLSX === 'undefined') { toast('Excel недоступен', 'err'); return; }
   const src = [];
   layerIds.forEach(id => {
@@ -294,15 +308,17 @@ function featSemReport(layerIds, title) {
     _kaFeatures(l).forEach((f, i) => { if (f && f.geometry && !(f.properties || {})._skip) src.push({ l, v, m, f, i }); });
   });
   if (!src.length) { toast('Нет объектов', 'warn'); return; }
-  // координаты: МСК региона, одна зона — по центру всех объектов
+  // координаты: выбранная система, одна зона — по центру всех объектов
   const first = f => { let c = f.geometry.coordinates; while (Array.isArray(c[0])) c = c[0]; return c; };
-  const cLng = src.reduce((s, x) => s + +first(x.f)[0], 0) / src.length;
-  const P = typeof _mgMskProj === 'function' ? _mgMskProj(cLng) : null;
-  const xy = c => { if (!P) return ['', '']; const [e, n] = proj4('EPSG:4326', P.proj, [+c[0], +c[1]]); return [+n.toFixed(2), +e.toFixed(2)]; };
+  const cLng = src.reduce((s, x) => s + +first(x.f)[0], 0) / src.length, cLat = src.reduce((s, x) => s + +first(x.f)[1], 0) / src.length;
+  let P = null;
+  try { const R = crsExportResolve(crs || { sys: 'msk' }, cLng, cLat); P = { proj: R.proj, name: R.name, geo: R.geo }; } catch (e) { toast('Система координат: ' + e.message, 'err'); return; }
+  const xy = c => { if (!P) return ['', '']; if (P.geo) { const w = P.proj ? proj4('EPSG:4326', P.proj, [+c[0], +c[1]]) : [+c[0], +c[1]]; return [+w[1].toFixed(8), +w[0].toFixed(8)]; }
+    const [e, n] = proj4('EPSG:4326', P.proj, [+c[0], +c[1]]); return [+n.toFixed(2), +e.toFixed(2)]; };
   const numOr = x => { const n = _vlNumLoose(x); return n != null && /^-?\d+([.,]\d+)?$/.test(String(x).trim()) ? n : (x == null ? '' : x); };
   const natural = (a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true });
   src.sort((a, b) => natural(a.v ? a.v.name : '', b.v ? b.v.name : '') || natural((a.f.properties || {}).name || '', (b.f.properties || {}).name || ''));
-  const head = ['№', 'Выработка', 'Тип', 'Объём', 'X, м', 'Y, м', 'Отметка устья, м', 'Глубина план, м', 'Глубина факт, м', 'Выполнено', 'УГВ появ., м', 'УГВ уст., м', 'Кровля ММГ, м', 'Талая', 'Дата бурения', 'Бурильщик', 'Описание разреза', 'Примечание'];
+  const head = ['№', 'Выработка', 'Тип', 'Объём', P && P.geo ? 'Широта' : 'X, м', P && P.geo ? 'Долгота' : 'Y, м', 'Отметка устья, м', 'Глубина план, м', 'Глубина факт, м', 'Выполнено', 'УГВ появ., м', 'УГВ уст., м', 'Кровля ММГ, м', 'Талая', 'Дата бурения', 'Бурильщик', 'Описание разреза', 'Примечание'];
   const body = src.map((x, k) => {
     const p = x.f.properties || {}, c = first(x.f), [X, Y] = xy(c);
     const plan = x.m && x.m.second ? volPlan2Of(x.f, x.m) : _vlNumLoose(p['глубина']);
@@ -319,7 +335,7 @@ function featSemReport(layerIds, title) {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [5, 14, 12, 18, 13, 13, 10, 10, 10, 11, 10, 10, 10, 8, 11, 18, 50, 28].map(w => ({ wch: w }));
   for (let r = 6; r < aoa.length; r++) {
-    [4, 5].forEach(c => { const a = ws[XLSX.utils.encode_cell({ r, c })]; if (a && a.t === 'n') a.z = '0.00'; });
+    [4, 5].forEach(c => { const a = ws[XLSX.utils.encode_cell({ r, c })]; if (a && a.t === 'n') a.z = P && P.geo ? '0.00000000' : '0.00'; });
     const a = ws[XLSX.utils.encode_cell({ r, c: 16 })]; if (a) a.s = { alignment: { wrapText: true, vertical: 'top' } };
   }
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ведомость');

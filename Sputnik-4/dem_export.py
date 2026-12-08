@@ -15,6 +15,7 @@ from osgeo import gdal, ogr, osr
 LAYER_CONTOURS = 'GORIZONTALI'   # горизонтали
 LAYER_LABELS   = 'PODPISI'       # подписи высот
 LAYER_POINTS   = 'TOCHKI_VYSOT'  # точки сетки высот
+BLOCK_POINT    = 'OTMETKA'       # блок отметки высоты: точка + атрибут H
 
 def run(params_file):
     with open(params_file, 'r', encoding='utf-8') as f:
@@ -84,6 +85,23 @@ def run(params_file):
     g(50,0); g(71,0); g(42,text_height); g(3,'txt'); g(4,'')
     g(0,'ENDTAB')
 
+    g(0,'ENDSEC')
+
+    # BLOCKS: отметка высоты — блок OTMETKA (точка + атрибут H). Точка и подпись высоты
+    # в CAD — один объект; значение высоты — в атрибуте H (видно в «Свойствах», извлекается
+    # в таблицу), Z вставки — сама высота.
+    th_pt  = text_height * 0.45
+    off_pt = text_height * 0.4
+    g(0,'SECTION'); g(2,'BLOCKS')
+    for bn in ('*MODEL_SPACE', '*PAPER_SPACE'):
+        g(0,'BLOCK'); g(8,'0'); g(2,bn); g(70,0); g(10,'0.0'); g(20,'0.0'); g(30,'0.0'); g(3,bn)
+        g(0,'ENDBLK'); g(8,'0')
+    g(0,'BLOCK'); g(8,LAYER_POINTS); g(2,BLOCK_POINT); g(70,2); g(10,'0.0'); g(20,'0.0'); g(30,'0.0'); g(3,BLOCK_POINT)
+    g(0,'POINT'); g(8,LAYER_POINTS); g(10,'0.0'); g(20,'0.0'); g(30,'0.0')
+    g(0,'ATTDEF'); g(8,LAYER_POINTS)
+    g(10,f"{off_pt:.3f}"); g(20,f"{off_pt:.3f}"); g(30,'0.0'); g(40,f"{th_pt:.3f}")
+    g(1,''); g(3,'H'); g(2,'H'); g(70,0)
+    g(0,'ENDBLK'); g(8,LAYER_POINTS)
     g(0,'ENDSEC')
 
     # ENTITIES
@@ -226,17 +244,13 @@ def run(params_file):
                         x += radius * math.cos(angle)
                         y += radius * math.sin(angle)
 
-                    g(0,'POINT')
-                    g(8,LAYER_POINTS); g(62,3)
+                    # отметка — вставка блока OTMETKA с атрибутом H (высота)
+                    g(0,'INSERT'); g(8,LAYER_POINTS); g(62,3); g(66,1); g(2,BLOCK_POINT)
                     g(10,f"{x:.3f}"); g(20,f"{y:.3f}"); g(30,f"{z:.3f}")
-
-                    g(0,'TEXT')
-                    g(8,LAYER_POINTS); g(62,3)
+                    g(0,'ATTRIB'); g(8,LAYER_POINTS); g(62,3)
                     g(10,f"{x+off:.3f}"); g(20,f"{y+off:.3f}"); g(30,f"{z:.3f}")
-                    g(40,f"{th_sm:.3f}")
-                    g(1,f"{z:.2f}")
-                    g(72,0); g(73,1)
-                    g(11,f"{x+off:.3f}"); g(21,f"{y+off:.3f}"); g(31,f"{z:.3f}")
+                    g(40,f"{th_sm:.3f}"); g(1,f"{z:.2f}"); g(2,'H'); g(70,0)
+                    g(0,'SEQEND'); g(8,LAYER_POINTS)
                     point_count += 1
 
             ds_raster = None

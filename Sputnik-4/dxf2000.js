@@ -17,13 +17,15 @@ const _pairs = lines => { const P = []; for (let i = 0; i + 1 < lines.length; i 
 
 // R12-пары → сущности {t, c:[[code,val]…], v:[вершины-сущности]}
 function parseEntities(P) {
-  const out = []; let cur = null, poly = null;
+  const out = []; let cur = null, poly = null, ins = null;
   for (const [c, v] of P) {
     if (c === '0') {
       if (v === 'VERTEX' && poly) { cur = { t: 'VERTEX', c: [] }; poly.v.push(cur); continue; }
-      if (v === 'SEQEND') { poly = null; cur = null; continue; }
+      if (v === 'ATTRIB' && ins) { cur = { t: 'ATTRIB', c: [] }; ins.a.push(cur); continue; }   // атрибуты вставки блока
+      if (v === 'SEQEND') { poly = null; ins = null; cur = null; continue; }
       cur = { t: v, c: [] };
       if (v === 'POLYLINE') { cur.v = []; poly = cur; } else poly = null;
+      if (v === 'INSERT') { cur.a = []; ins = cur; } else ins = null;
       out.push(cur); continue;
     }
     if (cur) cur.c.push([c, v]);
@@ -83,15 +85,33 @@ class Dxf2000 {
   }
   _emit(o, e, owner) {
     const g = (c, v) => o.push([String(c), String(v)]), x = c => _get(e, c, '0');
-    const head = sub => { g(0, e.t === 'POLYLINE' ? 'LWPOLYLINE' : e.t); g(5, this.hd()); g(330, owner); g(100, 'AcDbEntity'); g(8, _get(e, '8', '0'));
+    let hid = null;
+    const head = sub => { g(0, e.t === 'POLYLINE' ? 'LWPOLYLINE' : e.t); hid = this.hd(); g(5, hid); g(330, owner); g(100, 'AcDbEntity'); g(8, _get(e, '8', '0'));
       const lt = _get(e, '6'); if (lt) g(6, lt); const col = _get(e, '62'); if (col != null && col !== '256') g(62, col); g(100, sub); };
     switch (e.t) {
       case 'LINE': head('AcDbLine'); ['10', '20', '30', '11', '21', '31'].forEach(c => g(c, x(c))); break;
       case 'POINT': head('AcDbPoint'); ['10', '20', '30'].forEach(c => g(c, x(c))); break;
       case 'CIRCLE': head('AcDbCircle'); ['10', '20', '30', '40'].forEach(c => g(c, x(c))); break;
       case 'SOLID': head('AcDbTrace'); ['10', '20', '30', '11', '21', '31', '12', '22', '32', '13', '23', '33'].forEach(c => g(c, x(c))); break;
-      case 'INSERT': head('AcDbBlockReference'); g(2, _get(e, '2')); ['10', '20', '30'].forEach(c => g(c, x(c)));
-        ['41', '42', '43'].forEach(c => g(c, _get(e, c, '1'))); if (_get(e, '50')) g(50, _get(e, '50')); break;
+      case 'INSERT': {
+        const at = (e.a || []).filter(a => _get(a, '2'));
+        head('AcDbBlockReference'); if (at.length) g(66, 1); g(2, _get(e, '2')); ['10', '20', '30'].forEach(c => g(c, x(c)));
+        ['41', '42', '43'].forEach(c => g(c, _get(e, c, '1'))); if (_get(e, '50')) g(50, _get(e, '50'));
+        if (at.length) {   // атрибуты вставки (ATTRIB … SEQEND), владелец — сама вставка
+          const ih = hid;
+          at.forEach(a => { const y = c => _get(a, c, '0');
+            g(0, 'ATTRIB'); g(5, this.hd()); g(330, ih); g(100, 'AcDbEntity'); g(8, _get(a, '8', _get(e, '8', '0'))); const col = _get(a, '62'); if (col != null && col !== '256') g(62, col);
+            g(100, 'AcDbText'); ['10', '20', '30', '40'].forEach(c => g(c, y(c))); g(1, _get(a, '1', '')); g(7, 'Standard');
+            g(100, 'AcDbAttribute'); g(2, _get(a, '2')); g(70, _get(a, '70', '0')); });
+          g(0, 'SEQEND'); g(5, this.hd()); g(330, ih); g(100, 'AcDbEntity'); g(8, _get(e, '8', '0'));
+        }
+        break;
+      }
+      case 'ATTDEF': {   // определение атрибута в блоке
+        head('AcDbText'); ['10', '20', '30', '40'].forEach(c => g(c, x(c))); g(1, _get(e, '1', '')); g(7, 'Standard');
+        g(100, 'AcDbAttributeDefinition'); g(3, _get(e, '3', _get(e, '2', ''))); g(2, _get(e, '2', 'ATTR')); g(70, _get(e, '70', '0'));
+        break;
+      }
       case 'TEXT': {
         head('AcDbText'); ['10', '20', '30', '40'].forEach(c => g(c, x(c))); g(1, _get(e, '1', ''));
         if (_get(e, '50')) g(50, _get(e, '50'));
