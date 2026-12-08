@@ -363,7 +363,7 @@ async function getDb() {
   ta("CREATE INDEX IF NOT EXISTS idx_spare_group        ON spare_parts(group_id)");
   ta("CREATE INDEX IF NOT EXISTS idx_fb_site            ON field_boreholes(site_id)");
   ta("CREATE INDEX IF NOT EXISTS idx_fsoil_borehole     ON field_soil_layers(borehole_uuid)");
-  ta("CREATE INDEX IF NOT EXISTS idx_fsamples_borehole  ON field_samples(borehole_uuid)");
+  ta("CREATE INDEX IF NOT EXISTS idx_fsamples_layer     ON field_samples(layer_uuid)");   // проба привязана к слою грунта (у пробы нет borehole_uuid)
   ta("CREATE INDEX IF NOT EXISTS idx_fugv_borehole      ON field_ugv(borehole_uuid)");
   ta("CREATE INDEX IF NOT EXISTS idx_fmmg_borehole      ON field_mmg(borehole_uuid)");
   ta("CREATE INDEX IF NOT EXISTS idx_fphotos_borehole   ON field_photos(borehole_uuid)");
