@@ -541,7 +541,7 @@ function _srHtml(d, opt, imgs) {
   const legend = 'объёмы работ — цветом видов работ, выполненное — зелёным, базы — фиолетовым';
   if (opt.map && (imgs.map || imgs.sheets.length)) {
     h += `<h2 class="pb">${++sec}. Карта объекта</h2>`;
-    if (imgs.map && imgs.map.done) h += figure(imgs.map.src, `участок выполненных работ — ${imgs.map.done} объект(ов) на ${_srD(opt.to)}; ${legend}${imgs.map.lab && imgs.map.lab.total && imgs.map.lab.shown < imgs.map.lab.total ? `; подписаны ${imgs.map.lab.shown} из ${imgs.map.lab.total} — остальные мешали бы друг другу` : ''}`);
+    if (imgs.map && imgs.map.done) h += figure(imgs.map.src, `участок выполненных работ — ${plObj(imgs.map.done)} на ${_srD(opt.to)}; ${legend}${imgs.map.lab && imgs.map.lab.total && imgs.map.lab.shown < imgs.map.lab.total ? `; подписаны ${imgs.map.lab.shown} из ${imgs.map.lab.total} — остальные мешали бы друг другу` : ''}`);
     else if (imgs.map) h += figure(imgs.map.src, `обзорная карта объекта; ${legend}${imgs.sheets.length ? '; оранжевыми рамками с номерами — участки, показанные ниже крупнее' : ''}`);
     else h += `<p class="cap">Условные обозначения: ${legend}.</p>`;
     imgs.sheets.forEach((x, i) => {

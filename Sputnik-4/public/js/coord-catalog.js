@@ -22,7 +22,7 @@ function coordCatalogSelection(ks) {
   if (!ks || !ks.total) { toast('Ничего не выделено', 'warn'); return; }
   const feats = []; ks.entries.forEach(en => en.idxs.forEach(i => { if (en.gj.features[i]) feats.push(en.gj.features[i]); }));
   const nm = ks.entries.length === 1 ? ks.entries[0].rec.name : 'выделенное';
-  _ccatOpen({ title: `Выделено: ${feats.length} объект(ов)`, file: nm, feats });
+  _ccatOpen({ title: `Выделено: ${plObj(feats.length)}`, file: nm, feats });
 }
 // из таблицы атрибутов: выделенные строки, а без выделения — показанные (в порядке таблицы)
 function coordCatalogTable() {

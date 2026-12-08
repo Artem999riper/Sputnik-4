@@ -109,13 +109,13 @@ async function _admRenderOnline(){
       const nm=p.stale?(p.local?'❓ Старая вкладка на этом компьютере (сервере) — обновите её (F5)':p.guess?`❓ Старая вкладка — вероятно ${p.guess} (тот же компьютер), F5`:'❓ Старая версия страницы — обновить (F5)'):(p.name||'(без имени)');
       return `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--bd);font-size:12px">
       <span style="width:8px;height:8px;border-radius:50%;background:${dot};flex-shrink:0"></span>
-      <span style="font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${p.stale?'color:#b45309':''}">${esc(nm)}</span>
+      <span style="font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${p.stale?'color:#b45309':''}">${esc(nm)}</span>
       <span style="font-size:10px;color:var(--tx3);white-space:nowrap">${esc(p.ip||'')}</span>
-      ${(()=>{const u=live&&live.users.find(x=>x.name===p.name);if(!u)return '<span style="font-size:10px;color:var(--tx3);width:150px;text-align:right">—</span>';
+      ${(()=>{const u=live&&live.users.find(x=>x.name===p.name);if(!u)return '<span style="font-size:10px;color:var(--tx3);min-width:150px;flex-shrink:0;text-align:right">—</span>';
         // первые ~3 минуты после входа — загрузка карты и данных, это не нагрузка
         const warm=(u.span||0)<3, hot=!warm&&(u.kbpm>2048||u.cpuMsPm>20000);
-        return `<span style="font-size:10px;white-space:nowrap;width:150px;text-align:right;color:${hot?'#dc2626':'var(--tx2)'}" title="${warm?'Только что вошёл или перезагрузил страницу — идёт первая загрузка карты и данных. ':''}За последние минуты: запросов в минуту, трафик в минуту${u.last?'. Последнее действие: '+escAttr(u.last):''}">${warm?'загрузка… · ':''}${u.rpm} запр/мин · ${u.kbpm>=1024?(u.kbpm/1024).toFixed(1)+' МБ':u.kbpm+' КБ'}/мин</span>`;})()}
-      <span style="font-size:10px;color:var(--tx3);white-space:nowrap" title="Вкладок: ${p.tabs}">${p.tabs>1?'🗔×'+p.tabs+' · ':''}${fmtSince(p.connectedAt)}</span>
+        return `<span style="font-size:10px;white-space:nowrap;min-width:150px;flex-shrink:0;text-align:right;color:${hot?'#dc2626':'var(--tx2)'}" title="${warm?'Только что вошёл или перезагрузил страницу — идёт первая загрузка карты и данных. ':''}За последние минуты: запросов в минуту, трафик в минуту${u.last?'. Последнее действие: '+escAttr(u.last):''}">${warm?'загрузка… · ':''}${u.rpm} запр/мин · ${u.kbpm>=1024?(u.kbpm/1024).toFixed(1)+' МБ':u.kbpm+' КБ'}/мин</span>`;})()}
+      <span style="font-size:10px;color:var(--tx3);white-space:nowrap;flex-shrink:0" title="Вкладок: ${p.tabs}">${p.tabs>1?'🗔×'+p.tabs+' · ':''}${fmtSince(p.connectedAt)}</span>
       ${p.clientId===CLIENT_ID?'<span style="font-size:10px;color:var(--acc);white-space:nowrap">это вы</span>'
         :`<button class="btn bs bxs" style="color:#dc2626;white-space:nowrap" onclick="_admKickMenu(event,${jsq(p.clientId)})" title="Отключить от сервера">⏏ Отключить</button>`}
     </div>`;}).join(''):'<div style="padding:16px;text-align:center;color:var(--tx3);font-size:12px">Никого нет</div>'}

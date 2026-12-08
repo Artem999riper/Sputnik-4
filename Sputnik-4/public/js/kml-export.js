@@ -43,7 +43,7 @@ async function kmlExportDialog(choices, defName) {
   showModal('📤 Экспорт', `<div style="display:flex;flex-direction:column;gap:10px;min-width:min(520px,86vw)">
     <div><div style="font-weight:700;font-size:12px;margin-bottom:4px">Что выгрузить</div>
       ${choices.map((c, i) => `<label style="display:flex;gap:6px;align-items:center;padding:2px 0;font-size:12px;text-transform:none;font-weight:500"><input type="radio" name="kex-what" value="${i}" ${i === 0 ? 'checked' : ''} onchange="_kexWhat()" style="width:auto;margin:0"> ${c.label}
-        <span style="color:var(--tx3);font-size:10px" ${c.pick ? 'id="kex-pick-n"' : ''}>— ${c.pick ? '' : c.parts.reduce((s, p) => s + p.features.length, 0) + ' объект(ов)'}</span></label>`).join('')}${pickHtml}</div>
+        <span style="color:var(--tx3);font-size:10px" ${c.pick ? 'id="kex-pick-n"' : ''}>— ${c.pick ? '' : plObj(c.parts.reduce((s, p) => s + p.features.length, 0))}</span></label>`).join('')}${pickHtml}</div>
     <div><div style="font-weight:700;font-size:12px;margin-bottom:4px">Формат</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px">
       ${KEX_FMT.map(([k, n, d]) => `<label class="kex-card" style="display:flex;gap:6px;align-items:center;padding:6px 8px;border:1.5px solid ${k === fmt0 ? 'var(--acc)' : 'var(--bd)'};border-radius:var(--rs);cursor:pointer;background:var(--s2);text-transform:none;margin:0">

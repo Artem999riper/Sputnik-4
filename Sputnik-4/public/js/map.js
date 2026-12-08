@@ -15,7 +15,12 @@ async function _mapBaseInit(){
   map.on('baselayerchange',e=>{try{if(e&&e.name&&window._mapBaseLayers[e.name])localStorage.setItem('basemap',JSON.stringify({name:e.name,v}));}catch(x){}});
 }
 function initMap(){
-  map=L.map('map',{center:[62,55],zoom:5,zoomControl:false,attributionControl:false,maxZoom:21});
+  // вид карты — как в прошлый раз (иначе после загрузки данных — по всем объектам, см. loadAll)
+  let _mv=null;try{_mv=JSON.parse(localStorage.getItem('map_view')||'null');}catch(e){}
+  const _mvOk=_mv&&Number.isFinite(_mv.lat)&&Number.isFinite(_mv.lng)&&Number.isFinite(_mv.z);
+  window._mapViewRestored=!!_mvOk;
+  map=L.map('map',{center:_mvOk?[_mv.lat,_mv.lng]:[62,55],zoom:_mvOk?_mv.z:5,zoomControl:false,attributionControl:false,maxZoom:21});
+  let _mvT=null;map.on('moveend',()=>{clearTimeout(_mvT);_mvT=setTimeout(()=>{try{const c=map.getCenter();localStorage.setItem('map_view',JSON.stringify({lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6),z:map.getZoom()}));}catch(e){}},400);});
   const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OSM',maxZoom:21,maxNativeZoom:19});
   const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxZoom:21,maxNativeZoom:17});
   sat.on('tileerror',function(e){e.tile.style.display='none';});
@@ -453,13 +458,13 @@ async function loadAll(){
       fetch(`${API}/sites`),fetch(`${API}/bases`),
       fetch(`${API}/layers`),fetch(`${API}/pgk/machinery`)
     ]);
-    if(sr.ok)sites=await sr.json(); else if(!Array.isArray(sites))sites=[];
-    if(br.ok)bases=await br.json(); else if(!Array.isArray(bases))bases=[];
+    sites=asArr(sr.ok?await sr.json().catch(()=>null):null,sites);
+    bases=asArr(br.ok?await br.json().catch(()=>null):null,bases);
     if(lr.ok){
       layers=asArr(await lr.json().catch(()=>null),layers);
       layers.forEach(l=>{ layerLabels[l.id]=!!l.show_labels; });
     } else if(!Array.isArray(layers))layers=[];
-    if(mr.ok)pgkMachinery=await mr.json(); else if(!Array.isArray(pgkMachinery))pgkMachinery=[];
+    pgkMachinery=asArr(mr.ok?await mr.json().catch(()=>null):null,pgkMachinery);
   }catch(e){
     toast('⚠️ Нет связи с сервером — запустите start.bat','err');
     sites=Array.isArray(sites)?sites:[];
@@ -472,6 +477,18 @@ async function loadAll(){
   try{renderLP();}catch(e){}
   try{if(kmlPanelOpen)renderKmlPanel();}catch(e){}
   try{repaintMap();}catch(e){}
+  try{_fitAllOnce();}catch(e){}
+}
+// Первый запуск (вид карты ещё не запоминался): показать все объекты — базы, объекты и слои
+function _fitAllOnce(){
+  if(window._mapViewRestored||window._mapFitDone||typeof map==='undefined'||!map)return;
+  let b=null;const add=(lat,lng)=>{if(!Number.isFinite(lat)||!Number.isFinite(lng))return;b=b?b.extend([lat,lng]):L.latLngBounds([lat,lng],[lat,lng]);};
+  (bases||[]).forEach(x=>add(+x.lat,+x.lng));(sites||[]).forEach(x=>add(+x.lat,+x.lng));
+  (layers||[]).forEach(l=>{if(typeof l.geojson!=='string'||l.geojson.length>5e6)return;let n=0;const walk=c=>{if(n>2000||!Array.isArray(c))return;if(typeof c[0]==='number'){n++;add(c[1],c[0]);}else c.forEach(walk);};
+    try{const g=JSON.parse(l.geojson);(g.features||[g]).forEach(f=>f&&f.geometry&&walk(f.geometry.coordinates));}catch(e){}});
+  if(!b)return;
+  window._mapFitDone=true;
+  if(b.getNorthEast().equals(b.getSouthWest()))map.setView(b.getCenter(),13);else map.fitBounds(b,{padding:[60,60],maxZoom:15});
 }
 
 // Поднимает все слои объёмов и прогресса поверх KML

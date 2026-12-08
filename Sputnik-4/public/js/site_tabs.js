@@ -25,16 +25,26 @@ function tabSiteOv(pb){
   ${s.notes?`<div class="ic full" style="margin-bottom:8px"><div class="icl">Примечания</div><div style="font-size:11px;color:var(--tx2);margin-top:2px">${esc(s.notes)}</div></div>`:''}
   ${typeof siteCrsRowHtml==='function'?siteCrsRowHtml(s):''}
   ${typeof siteForecastHtml==='function'?siteForecastHtml(s):''}
-  <div style="display:flex;gap:3px;flex-wrap:wrap">
-    <button class="btn bp bsm" onclick="openEditSiteModal('${s.id}')">✏️ Ред.</button>
-    <button class="btn bs bsm" onclick="openAssignBasesModal('${s.id}')">🔗 Базы</button>
-    <button class="btn bs bsm" onclick="exportExcel('${s.id}')">📤 Excel</button>
-    <button class="btn bs bsm" onclick="openHtmlExportModal('${s.id}')">📄 HTML</button>
-    <button class="btn bs bsm" onclick="exportVolumesDXF('${s.id}')">📐 DXF</button>
-    <button class="btn bs bsm" onclick="siteDowntime('${s.id}')" title="Записать простой из-за погоды в журнал объекта">⛔ Простой</button>
-    ${(s.downtime||[]).length?`<button class="btn bs bsm" onclick="siteDowntimeList('${s.id}')" title="Все записанные простои — посмотреть, удалить ошибочный (актировка в СМГ снимется)">📋 Простои (${new Set(s.downtime.map(x=>String(x.details||'').slice(0,10))).size} дн.)</button>`:''}
-    <button class="btn bd bsm" onclick="deleteSite('${s.id}')">🗑</button>
+  <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+    <button class="btn bp bsm" onclick="openEditSiteModal(${jsq(s.id)})">✏️ Изменить</button>
+    <button class="btn bs bsm" onclick="openAssignBasesModal(${jsq(s.id)})">🔗 Базы</button>
+    <button class="btn bs bsm" onclick="siteDowntime(${jsq(s.id)})" title="Записать простой из-за погоды в журнал объекта">⛔ Простой</button>
+    ${(s.downtime||[]).length?`<button class="btn bs bsm" onclick="siteDowntimeList(${jsq(s.id)})" title="Все записанные простои — посмотреть, удалить ошибочный (актировка в СМГ снимется)">📋 Простои (${new Set(s.downtime.map(x=>String(x.details||'').slice(0,10))).size} дн.)</button>`:''}
+    <div style="position:relative">
+      <button class="btn bs bsm" onclick="siteExportMenu(this,${jsq(s.id)})" title="Excel, HTML-карта, DXF объёмов">Экспорт ▾</button>
+    </div>
+    <button class="btn bd bsm" style="margin-left:auto" onclick="deleteSite(${jsq(s.id)})" title="Удалить объект (можно отменить 10 секунд)">🗑</button>
   </div>`;
+}
+// меню «Экспорт ▾» в карточке объекта
+function siteExportMenu(btn, id) {
+  const old = document.getElementById('site-exp-menu'); if (old) { old.remove(); if (old._btn === btn) return; }
+  const m = document.createElement('div'); m.id = 'site-exp-menu'; m.className = 'nt-more-menu'; m._btn = btn;
+  [['📄 Отчёт для заказчика', () => openSiteReport(id)], ['📤 Excel', () => exportExcel(id)], ['🌐 HTML-карта', () => openHtmlExportModal(id)], ['📐 DXF объёмов', () => exportVolumesDXF(id)]]
+    .forEach(([t, f]) => { const it = document.createElement('div'); it.className = 'nt-more-it'; it.textContent = t; it.onclick = () => { m.remove(); f(); }; m.appendChild(it); });
+  const r = btn.getBoundingClientRect(); m.style.left = Math.max(4, Math.min(r.left, innerWidth - 220)) + 'px'; m.style.top = (r.bottom + 4) + 'px';
+  document.body.appendChild(m);
+  setTimeout(() => document.addEventListener('click', function h(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', h); } }), 0);
 }
 
 function tabSiteBases(pb){

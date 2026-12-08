@@ -384,7 +384,7 @@
   <div style="display:flex;gap:4px;margin-top:2px">
     <button class="btn bp bsm" style="flex:1;justify-content:center" onclick="openFullSitePanel()">📂 Карточка</button>
     <div style="position:relative">
-      <button class="btn bs bsm" id="mp-exp-btn" onclick="toggleMpExport()" title="Экспорт">📤 ▾</button>
+      <button class="btn bs bsm" id="mp-exp-btn" onclick="toggleMpExport()" title="Отчёт, Excel, HTML, PNG, DXF">Экспорт ▾</button>
       <div id="mp-exp-drop">
         <button onclick="openSiteReport(activeSiteId);toggleMpExport()">📄 Отчёт для заказчика</button>
         <button onclick="exportExcel(activeSiteId);toggleMpExport()">📤 Excel</button>
@@ -394,11 +394,9 @@
       </div>
     </div>
   </div>
-  <div style="display:flex;margin-top:4px">
-    <button class="btn bs bsm" style="flex:1;justify-content:center;font-weight:700" onclick="openDailyProgressModal()">📆 ВЫПОЛНЕНИЕ ЗА ДЕНЬ</button>
-  </div>
-  <div style="display:flex;margin-top:4px">
-    <button class="btn bs bsm" style="flex:1;justify-content:center;font-weight:700" onclick="openSiteReport(activeSiteId)" title="Отчёт о ходе работ: Word или PDF">📄 ОТЧЁТ ДЛЯ ЗАКАЗЧИКА</button>
+  <div style="display:flex;gap:4px;margin-top:4px">
+    <button class="btn bs bsm" style="flex:1;justify-content:center" onclick="openDailyProgressModal()" title="Отметить выполненное за день">📆 Выполнение за день</button>
+    <button class="btn bs bsm" style="flex:1;justify-content:center" onclick="openSiteReport(activeSiteId)" title="Отчёт о ходе работ: Word или PDF">📄 Отчёт</button>
   </div>
 </div>
 
@@ -691,6 +689,7 @@
 <script src="js/field.js"></script>
 <script src="js/elevation-profile.js"></script>
 <script src="js/usage.js"></script>
+<script src="js/tb-fit.js"></script>
 
 </body>
 </html>

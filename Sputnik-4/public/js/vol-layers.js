@@ -207,7 +207,7 @@ function volEditModal(volId, opts) {
         <select id="vl-layer" style="flex:1" onchange="_vlRe({layer_id:this.value,main:'',name:document.getElementById('vl-name').value})"><option value="">— выберите слой —</option>${lopts}</select>
         <button class="btn bs bsm" onclick="_vlImport()" title="Загрузить KML, SHP, DXF, CSV, Excel…">📥 Файл</button>
         <button class="btn bs bsm" onclick="_vlNewLayer()" title="Пустой слой — нарисовать объекты на карте">✏️ Новый</button></div></div>
-      ${l ? `<div class="vl-hint">В слое ${info.n} объект(ов): ${[info.t.pt && info.t.pt + ' точ.', info.t.ln && info.t.ln + ' лин.', info.t.pg && info.t.pg + ' полиг.'].filter(Boolean).join(', ') || '—'}</div>
+      ${l ? `<div class="vl-hint">В слое ${plObj(info.n)}: ${[info.t.pt && info.t.pt + ' точ.', info.t.ln && info.t.ln + ' лин.', info.t.pg && info.t.pg + ' полиг.'].filter(Boolean).join(', ') || '—'}</div>
       <div class="fgr"><div class="fg"><label>Считать</label><select id="vl-main" onchange="_vlRe({main:this.value,unit:''})">
           <option value="count" ${d.main === 'count' ? 'selected' : ''}>штуки (объекты)</option>
           <option value="length" ${d.main === 'length' ? 'selected' : ''}>длину линий</option>
@@ -408,7 +408,7 @@ async function volDoneDialog(layerId, idxs, after) {
   const f0 = n === 1 ? _kaFeatures(l0)[first.idxs[0]] : null, p0 = (f0 && f0.properties) || {};
   const plan2 = m && m.second && f0 ? volPlan2Of(f0, m) : null;
   const machines = (pgkMachinery || []).slice().sort((a, b) => (DRILL_TYPES.includes(b.type) - DRILL_TYPES.includes(a.type)) || String(a.name).localeCompare(String(b.name), 'ru'));
-  const nm = f0 ? (p0.name || p0.Name || `Объект ${first.idxs[0] + 1}`) : `${n} объект(ов)`;
+  const nm = f0 ? (p0.name || p0.Name || `Объект ${first.idxs[0] + 1}`) : `${plObj(n)}`;
   // исполнители: у выполненного — как отмечено, иначе — текущие по умолчанию (бригада + люди)
   const def = p0._done ? { brigade: p0._brigade || '', workers: p0._workers || '', machine: p0._machine || '' } : volExecNow();
   showModal(`✅ Выполнить — ${nm}`, `<div class="vl-form">
@@ -493,7 +493,7 @@ function volCompleteAll(volId) {
     let gj; try { gj = JSON.parse(lay.geojson); } catch (e) { toast('Ошибка разбора слоя', 'err'); return; }
     (gj.features || []).forEach((f, i) => { const p = f.properties || {}; if (!p._done && !p._skip) idxs.push(i); });
     if (!idxs.length) { toast('Все объекты слоя уже выполнены (или исключены)', 'ok'); return; }
-    what = `Будут отмечены выполненными <b>${idxs.length}</b> объект(ов) слоя «${esc(lay.name)}» — сейчас ${_vlN(t.done)} / ${_vlN(v.amount)} ${esc(v.unit)}.`
+    what = `Будут отмечены выполненными <b>${idxs.length}</b> ${plRu(idxs.length,'объект','объекта','объектов').replace(/^\d+ /,'')} слоя «${esc(lay.name)}» — сейчас ${_vlN(t.done)} / ${_vlN(v.amount)} ${esc(v.unit)}.`
       + (m.second && m.second.source === 'fact' ? '<br>Факт второго показателя у них будет пустым — его можно вписать потом в таблице.' : '');
   } else {
     const left = Math.max(0, (+v.amount || 0) - t.done);

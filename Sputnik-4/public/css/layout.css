@@ -53,3 +53,17 @@ body.panel-open #gruz-page{right:var(--pw)}
 .mt:hover{background:var(--s2)}.mt.on{background:var(--acc);color:#fff}.mt.onb{background:var(--bpc);color:#fff}
 #bnr{position:fixed;top:calc(var(--th) + 6px);left:calc(var(--sw) + (100vw - var(--sw)) / 2);transform:translateX(-50%);max-width:calc(100vw - var(--sw) - 24px);flex-wrap:wrap;justify-content:center;z-index:1500;background:var(--acc);color:#fff;font-size:11px;font-weight:600;padding:5px 12px;border-radius:var(--r);display:none;gap:8px;align-items:center;box-shadow:var(--shm)}
 #bnr.show{display:flex}#bnr.base{background:var(--bpc)}#bnr.draw{background:var(--geo)}
+
+/* шапка в узком окне (tb-fit.js): без счётчиков и версии, лишние вкладки — в «Ещё ▾» */
+#tb.tb-compact .tstats,#tb.tb-compact #app-ver{display:none}
+#tb.tb-compact #notif-btn{margin-left:auto}
+.nt.nt-ov{display:none!important}
+.nt-more{color:var(--tx2)}
+.nt-more-menu{position:fixed;z-index:2600;min-width:180px;background:var(--s);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:4px}
+.nt-more-it{padding:7px 10px;border-radius:5px;font-size:12px;font-weight:600;cursor:pointer;color:var(--tx);white-space:nowrap}
+.nt-more-it:hover{background:var(--s2)}
+#tb>*{flex-shrink:0}#tb #gsearch-wrap{flex-shrink:1;min-width:140px}#tb #unm{flex-shrink:1;min-width:70px}
+body.coords-up #coord-widget{bottom:66px}
+/* панель режимов — по центру ВИДИМОЙ части карты (между списком объектов и карточкой) */
+#mtb{left:calc(50vw + var(--sw) / 2)}
+body.panel-open #mtb{left:calc(50vw + (var(--sw) - var(--pw)) / 2);max-width:calc(100vw - var(--sw) - var(--pw) - 24px)}

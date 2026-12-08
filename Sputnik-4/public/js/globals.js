@@ -1,4 +1,7 @@
 // Местная дата ГГГГ-ММ-ДД (toISOString даёт UTC: на Ямале до 05:00 «сегодня» было вчера)
+// «1 объект», «3 объекта», «5 объектов» (вместо «объект(ов)»)
+window.plRu = function (n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return n + ' ' + (a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many); };
+window.plObj = n => plRu(n, 'объект', 'объекта', 'объектов');
 window.localDay = function (d) { d = d || new Date(); const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
 // ═══════════════════════════════════════════════════════════
 // CONSTANTS

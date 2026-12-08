@@ -22,7 +22,7 @@ async function kmlTrashOpen() {
     <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">Удалённые слои хранятся <b>7 дней</b>, потом удаляются сами. «Вернуть» — слой появится как был: объекты, стиль, группа${list.length ? '' : ''}.</div>
     ${list.length ? `<div class="lh-list">${list.map(t => `<div class="lh-row">
         <span class="lh-dot" style="background:${escAttr(t.color || '#888')}"></span>
-        <div class="lh-main"><b>${esc(t.name || 'без названия')}</b><span>${t.n_features} объект(ов) · ${_lhSize(t.bytes || 0)} · удалён ${_lhDate(t.deleted_at)}${t.deleted_by ? ' — ' + esc(t.deleted_by) : ''}</span></div>
+        <div class="lh-main"><b>${esc(t.name || 'без названия')}</b><span>${plObj(t.n_features)} · ${_lhSize(t.bytes || 0)} · удалён ${_lhDate(t.deleted_at)}${t.deleted_by ? ' — ' + esc(t.deleted_by) : ''}</span></div>
         <span class="lh-left${t.days_left <= 1 ? ' red' : ''}" title="Сколько дней ещё хранится">${t.days_left} дн.</span>
         <button class="btn bp bxs" onclick="kmlTrashRestore(${jsq(t.id)})">↩ Вернуть</button>
         <button class="btn bd bxs" onclick="kmlTrashPurge(${jsq(t.id)},${jsq(t.name || '')})" title="Удалить навсегда">✕</button>
@@ -61,10 +61,10 @@ async function kmlVersionsOpen(lid) {
       «👁» — показать версию на карте оранжевым пунктиром, «↩ Вернуть» — сделать слой таким, как в версии (текущее тоже сохранится версией).</div>
     <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><input id="lhv-note" placeholder="Подпись, например «до полевых», «сдано заказчику»" style="flex:1;min-width:180px">
       <button class="btn bp bsm" onclick="kmlVersionSave(${jsq(lid)})">📌 Сохранить версию сейчас</button></div>
-    <div class="lh-list"><div class="lh-row lh-cur"><span class="lh-k">●</span><div class="lh-main"><b>Сейчас</b><span>${_kmlFeatureCount(l)} объект(ов) · ${_lhSize((l.geojson || '').length)}</span></div></div>
+    <div class="lh-list"><div class="lh-row lh-cur"><span class="lh-k">●</span><div class="lh-main"><b>Сейчас</b><span>${plObj(_kmlFeatureCount(l))} · ${_lhSize((l.geojson || '').length)}</span></div></div>
     ${vs.length ? vs.map(v => `<div class="lh-row${LHV.prevId === v.id ? ' on' : ''}" title="${escAttr(kindT(v))}">
         <span class="lh-k">${kind(v)}</span>
-        <div class="lh-main"><b>${_lhDate(v.created_at)}${v.note ? ' — ' + esc(v.note) : ''}</b><span>${v.n_features} объект(ов) · ${_lhSize(v.bytes || 0)}${v.user_name ? ' · ' + esc(v.user_name) : ''}${v.name && v.name !== l.name ? ' · называлась «' + esc(v.name) + '»' : ''}</span></div>
+        <div class="lh-main"><b>${_lhDate(v.created_at)}${v.note ? ' — ' + esc(v.note) : ''}</b><span>${plObj(v.n_features)} · ${_lhSize(v.bytes || 0)}${v.user_name ? ' · ' + esc(v.user_name) : ''}${v.name && v.name !== l.name ? ' · называлась «' + esc(v.name) + '»' : ''}</span></div>
         <button class="btn bs bxs" onclick="kmlVersionPreview(${jsq(lid)},${jsq(v.id)})" title="Показать на карте">${LHV.prevId === v.id ? '🙈' : '👁'}</button>
         <button class="btn bp bxs" onclick="kmlVersionRestore(${jsq(lid)},${jsq(v.id)},${jsq(_lhDate(v.created_at))})">↩ Вернуть</button>
         <button class="btn bd bxs" onclick="kmlVersionDel(${jsq(lid)},${jsq(v.id)})" title="Удалить версию">✕</button>

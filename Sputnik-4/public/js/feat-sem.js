@@ -76,7 +76,7 @@ function featSemDialog(layerId, idx) {
   const f0 = n === 1 ? _kaFeatures(l0)[targets[0].idxs[0]] : null, p0 = (f0 && f0.properties) || {};
   const multi = n > 1;
   const cur = _fsemTypeKey(p0) || (multi ? '' : _fsemDefType(v, p0));
-  const nm = f0 ? (p0.name || p0.Name || `Объект ${targets[0].idxs[0] + 1}`) : `${n} объект(ов)`;
+  const nm = f0 ? (p0.name || p0.Name || `Объект ${targets[0].idxs[0] + 1}`) : plObj(n);
   // поле «глубина» служит планом второго показателя объёма — подсказать
   const depthIsPlan = m && m.second && m.second.source === 'field' && m.second.field === 'глубина';
   const val = k => p0[k] != null ? String(p0[k]) : k === 'дата бурения' && p0._done_date ? String(p0._done_date).slice(0, 10) : '';   // дата бурения — по умолчанию дата выполнения

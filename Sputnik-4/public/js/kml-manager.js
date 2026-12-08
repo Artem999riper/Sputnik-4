@@ -1084,7 +1084,7 @@ function _ksMenu(cx,cy,extra){
   const s=_ksSel;if(!s)return;
   window._ctxKeepUntil=Date.now()+400; // не дать «хвосту» клика закрыть меню
   const items=[
-    {i:'⬚',l:`<b>Выделено: ${s.total} объект(ов)</b>`,f:null,html:true},
+    {i:'⬚',l:`<b>Выделено: ${plObj(s.total)}</b>`,f:null,html:true},
     {sep:true},
     ...(extra&&extra.length?[...extra,{sep:true}]:[]),   // пункты таблицы атрибутов
     {i:'✅',l:'Перевести в выполненные (сегодня)',f:()=>_ksApply('Выполнено',f=>{_vlSetDone(f.properties,volExecNow());delete f.properties._skip;}).then(()=>_ksVolRefresh(s))},
@@ -1139,7 +1139,7 @@ async function _ksApply(label,mutator){
   });
   await Promise.all(saves);
   renderLayerGroups();
-  toast(label+': '+s.total+' объект(ов)','ok');
+  toast(label+': '+plObj(s.total),'ok');
   _ksCleanup();
 }
 // Перерисовать слой объекта на месте (глобальные перерисует renderLayerGroups)
@@ -1177,7 +1177,7 @@ function _ksColorModal(){
 }
 function _ksRenameModal(){
   const s=_ksSel;if(!s)return;
-  showModal('🏷 Переименовать '+s.total+' объект(ов)',
+  showModal('🏷 Переименовать '+plObj(s.total),
     `<div class="fg"><label>Шаблон имени</label>
       <input id="ks-name" placeholder="Скв-{n}" autocomplete="off">
     </div>
@@ -1207,7 +1207,7 @@ function _ksRenameModal(){
 }
 async function _ksDelete(){
   const s=_ksSel;if(!s)return;
-  if(!await confirmDlg('Удалить '+s.total+' объект(ов) из слоёв KML? Действие необратимо.'))
+  if(!await confirmDlg('Удалить '+plObj(s.total)+' из слоёв KML? Действие необратимо.'))
     {_ksCleanup();return;}
   const saves=[];
   s.entries.forEach(en=>{
@@ -1219,7 +1219,7 @@ async function _ksDelete(){
   Promise.all(saves).then(()=>{
     renderLayerGroups();
     if(typeof katLayerChanged==='function')s.entries.forEach(en=>en.rec&&katLayerChanged(en.rec.id,true));
-    toast('🗑 Удалено: '+s.total+' объект(ов)','ok');
+    toast('🗑 Удалено: '+plObj(s.total),'ok');
     _ksCleanup();
   });
 }

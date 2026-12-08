@@ -355,7 +355,7 @@ function _dwSummaryHtml() {
   const projName = projSel ? projSel.label : String(pid).replace('mskfull:', 'МСК-').replace('utmauto', 'UTM (авто зона)');
   const row = (k, v) => `<tr><td style="color:var(--tx3);padding:3px 10px 3px 0;white-space:nowrap">${k}</td><td style="padding:3px 0">${v}</td></tr>`;
   return `<table style="font-size:12px;border-collapse:collapse">
-    ${row('Область', DW.area === 'kml' ? `по KML: ${DW.kml.length} контур(ов)${DW.kml.some(k => k.line) ? `, линии — коридор ±${DW.buffer} м` : ''} (каждый — своя папка в архиве)` : `${({ rect: 'прямоугольник', polygon: 'полигон', line: 'линия + буфер ' + DW.buffer + ' м', last: 'предыдущая' })[DW.area] || ''}, ≈ ${km2.toFixed(km2 < 1 ? 3 : 1)} км²`)}
+    ${row('Область', DW.area === 'kml' ? `по KML: ${plRu(DW.kml.length,'контур','контура','контуров')}${DW.kml.some(k => k.line) ? `, линии — коридор ±${DW.buffer} м` : ''} (каждый — своя папка в архиве)` : `${({ rect: 'прямоугольник', polygon: 'полигон', line: 'линия + буфер ' + DW.buffer + ' м', last: 'предыдущая' })[DW.area] || ''}, ≈ ${km2.toFixed(km2 < 1 ? 3 : 1)} км²`)}
     ${row('Выгрузить', ({ both: 'рельеф + подложка', relief: 'только рельеф', sat: 'только подложка', cache: 'только кэш ArcticDEM' })[DW.what])}
     ${DW.what !== 'cache' ? row('Система координат', esc(projName) + (projSel && projSel.local ? '' : DW.zone ? `, зона ${DW.zone}` : ', зона — авто') + _dwLocalWarn(projSel, b)) : ''}
     ${_dwHasRelief() ? row('Рельеф', `горизонтали через ${DW.interval} м, ${DW.grid ? 'отметки через ' + DW.grid + ' м' : 'без отметок'}, высоты БСВ-77`) : ''}

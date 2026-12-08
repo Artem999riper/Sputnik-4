@@ -337,13 +337,13 @@ function _katRender() {
   };
   const nFlt = Object.keys(KAT.flt).length;
   p.innerHTML = `<div class="kat-grip" onpointerdown="_katResize(event)" ondblclick="_katResizeToggle()" title="Потяните — выше / ниже · двойной щелчок — развернуть / как было"></div><div class="kat-hd">
-      <b>📋 ${esc(l.name)}</b><span style="color:var(--tx3)">${q || nFlt ? `${total} из ${feats.length}` : feats.length} объект(ов)</span>
+      <b>📋 ${esc(l.name)}</b><span style="color:var(--tx3)">${q || nFlt ? `${total} из ${plObj(feats.length)}` : plObj(feats.length)}</span>
       <input id="kat-q" placeholder="🔍 Поиск по всем полям…" value="${escAttr(KAT.q)}" oninput="KAT.q=this.value;_katRender();setTimeout(()=>{const e=document.getElementById('kat-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},0)">
       ${nFlt ? `<button class="btn bs bxs kat-fltb" onclick="KAT.flt={};_katRender()" title="Сбросить фильтры по столбцам">⏷ Фильтр: ${nFlt} ✕</button>` : ''}
       <button class="btn bs bxs" onclick="_katAddField()">＋ Поле</button>
       <button class="btn bs bxs" onclick="katToolsMenu(event)" title="Формула, нумерация, найти и заменить, шаблон полей — для выделенных строк, а без выделения — для всех показанных">🛠 Инструменты ▾</button>
       <span id="kat-selbox" class="kat-selbox">${_katSelBoxHtml(nSel)}</span>
-      <span style="color:var(--tx3);font-size:10px" title="Щелчок по строке — к объекту; Ctrl/Shift + щелчок — выделить; двойной щелчок по ячейке — изменить; ▾ в заголовке — фильтр по значениям; край заголовка — ширина столбца; Ctrl+V — вставить из Excel с выбранной ячейки; Ctrl+C — копировать; ПКМ — действия">Ctrl/Shift — выделить · ▾ — фильтр · Ctrl+V — из Excel · ПКМ — действия ⓘ</span>
+      <span style="color:var(--tx3);cursor:help;font-size:13px;margin-left:auto" title="Щелчок по строке — к объекту; Ctrl/Shift + щелчок — выделить; двойной щелчок по ячейке — изменить; ▾ в заголовке — фильтр по значениям; край заголовка — ширина столбца; Ctrl+V — вставить из Excel с выбранной ячейки; Ctrl+C — копировать; ПКМ — действия">ⓘ</span>
       <button class="kml-panel-close" onclick="kmlAttrTableClose()" title="Закрыть">✕</button></div>
     <div class="kat-body"><table class="kat-tbl" style="width:${tw}px" oncontextmenu="_katCtx(event)" onmouseleave="kmlHoverOff&&kmlHoverOff()">
       <colgroup>${cols.map(c => `<col data-c="${escAttr(c.id)}" style="width:${c.w}px">`).join('')}</colgroup>
@@ -586,7 +586,7 @@ async function _katSetField(idxs, k) {
   const l = _katLayer(); if (!l || !idxs.length) return;
   if (k == null) { k = (prompt('Название нового поля:') || '').trim(); if (!k) return; if (k.startsWith('_')) { toast('Название не может начинаться с «_»', 'err'); return; } }
   const feats = _kaFeatures(l), vals = [...new Set(idxs.map(i => ((feats[i] || {}).properties || {})[k]).map(v => v == null ? '' : String(v)))];
-  const nv = prompt(`«${k}» для ${idxs.length} объект(ов):`, vals.length === 1 ? vals[0] : ''); if (nv == null) return;
+  const nv = prompt(`«${k}» для ${plObj(idxs.length)}:`, vals.length === 1 ? vals[0] : ''); if (nv == null) return;
   const val = _katTyped(nv, idxs.map(i => ((feats[i] || {}).properties || {})[k]));
   await _katSave(l, fs => { idxs.forEach(i => { if (!fs[i]) return; fs[i].properties = fs[i].properties || {}; fs[i].properties[k] = val; }); }, `«${k}» = «${nv}» задано: ${idxs.length}`);
 }
