@@ -593,7 +593,7 @@ function _srHtml(d, opt, imgs) {
       ${rows.length > R.length ? `<p class="cap">Показаны последние ${R.length} строк из ${rows.length}.</p>` : ''}` : '<p>За период записей нет.</p>');
     // простои — только за период отчёта (дата простоя — в начале записи «дд.мм.гггг · …»), по дате
     const dIso = x => { const m = String(x.details || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(x.created_at || '').slice(0, 10); };
-    const dt = (o.log || []).filter(x => x.action === 'Простой из-за погоды').filter(x => { const v = dIso(x); return (!opt.from || v >= opt.from) && (!opt.to || v <= opt.to); }).sort((a, b) => dIso(a) < dIso(b) ? -1 : 1);
+    const dt = (o.downtime || (o.log || []).filter(x => x.action === 'Простой из-за погоды')).filter(x => { const v = dIso(x); return (!opt.from || v >= opt.from) && (!opt.to || v <= opt.to); }).sort((a, b) => dIso(a) < dIso(b) ? -1 : 1);
     if (dt.length) h += `<h3>Простои из-за погоды — ${new Set(dt.map(dIso)).size} дн.</h3><table class="t"><tr><th>Запись</th><th style="width:30%">Кто отметил</th></tr>${dt.map(x => `<tr><td>${esc(x.details || '')}</td><td>${esc(x.user_name || '')}</td></tr>`).join('')}</table>`;
   }
   // персонал и техника — только базы, где кто-то есть

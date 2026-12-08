@@ -46,6 +46,7 @@ module.exports = (app, getDb, L) => {
       kameral,
       tasks:        all(d, 'SELECT * FROM site_tasks WHERE site_id=? ORDER BY due_date ASC, created_at DESC', [req.params.id]),
       vol_progress: all(d, 'SELECT * FROM vol_progress WHERE site_id=? ORDER BY work_date', [req.params.id]),
+      downtime:     all(d, "SELECT * FROM activity_log WHERE site_id=? AND action='Простой из-за погоды' ORDER BY created_at DESC", [req.params.id]),
     });
   }));
 
@@ -68,6 +69,24 @@ module.exports = (app, getDb, L) => {
       [name, client || '', contract_number || '', start_date || '', end_date || '', estimated_end || '', status, completion_percent || 0, notes || '', address || '', req.params.id]);
     L(req.params.id, null, 'Обновлён объект', name, user_name);
     res.json({ success: true });
+  }));
+
+  // Удалить запись о простое; если других простоев за этот день не осталось — снять и актировку
+  // этого дня, которую поставил простой (строки СМГ row_type='act' с примечанием «Простой: …»)
+  app.delete('/api/sites/:id/downtime/:logId', wrap((req, res) => {
+    const d = db();
+    const r = get(d, "SELECT * FROM activity_log WHERE id=? AND site_id=? AND action='Простой из-за погоды'", [req.params.logId, req.params.id]);
+    if (!r) return res.status(404).json({ error: 'Запись о простое не найдена' });
+    const m = String(r.details || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/), day = m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+    let acts = 0;
+    d.transaction(() => {
+      run(d, 'DELETE FROM activity_log WHERE id=?', [r.id]);
+      if (day && !all(d, "SELECT details FROM activity_log WHERE site_id=? AND action='Простой из-за погоды'", [req.params.id]).some(x => String(x.details || '').startsWith(r.details.slice(0, 10)))) {
+        acts = d.prepare("DELETE FROM vol_progress WHERE site_id=? AND row_type='act' AND work_date=? AND notes LIKE 'Простой:%'").run(req.params.id, day).changes;
+      }
+    })();
+    L(req.params.id, null, 'Простой удалён', `${r.details || ''}${acts ? ` · снята актировка в СМГ (${acts})` : ''}`, req.get('X-User-Name') ? decodeURIComponent(req.get('X-User-Name')) : '');
+    res.json({ ok: true, day, acts });
   }));
 
   // Запись в журнал объекта (напр. «Простой из-за погоды»)

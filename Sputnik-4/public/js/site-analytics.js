@@ -202,3 +202,31 @@ function _sfcTable(f) {
         <td class="n" style="${f.end && v.finish && v.finish > f.end ? 'color:#dc2626;font-weight:700' : ''}">${v.complete ? '✅' : v.finish ? _sfFmt(v.finish) : '—'}</td></tr>`; }).join('')}
   </tbody></table>${left ? `<div style="font-size:11px;color:var(--tx3);margin-top:4px">До срока ${left} дн. «Нужно» — сколько делать в день с сегодняшнего (каждый день, без простоев), чтобы закончить к сроку; красным — где темп ниже. Прогноз считает, что дальше работают каждый день с таким же темпом.</div>` : ''}`;
 }
+
+// ═══ 📋 Простои объекта: список по датам, удаление (вместе с актировкой этого дня в СМГ) ═══
+async function siteDowntimeList(siteId) {
+  let o; try { o = await fetch(`${API}/sites/${siteId}`).then(r => r.json()); } catch (e) { return; }
+  const iso = x => { const m = String(x.details || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(x.created_at || '').slice(0, 10); };
+  const list = (o.downtime || []).slice().sort((a, b) => iso(a) < iso(b) ? 1 : -1);
+  const acts = new Set((o.vol_progress || []).filter(p => p.row_type === 'act' && /^Простой:/.test(p.notes || '')).map(p => p.work_date));
+  const days = new Set(list.map(iso)).size;
+  showModal(`📋 Простои — ${esc(o.name || '')}`, `<div style="min-width:min(560px,88vw)">
+    <div class="vl-hint">Всего: <b>${days} дн.</b> (${list.length} запис.). 🗑 — удалить ошибочную запись; если за этот день других простоев нет, актировка в СМГ тоже снимется.</div>
+    ${list.length ? `<table class="ccat-t"><thead><tr><th>Дата</th><th>Причина, часы, примечание</th><th>Кто записал</th><th>СМГ</th><th></th></tr></thead><tbody>
+      ${list.map(x => { const d = iso(x), rest = String(x.details || '').replace(/^\d{2}\.\d{2}\.\d{4}\s*·\s*/, '');
+        return `<tr><td style="white-space:nowrap"><b>${_sfFmt(d)}</b></td><td>${esc(rest)}</td><td>${esc(x.user_name || '')}</td>
+          <td style="text-align:center" title="${acts.has(d) ? 'В СМГ этот день актирован' : 'В СМГ не актирован'}">${acts.has(d) ? '🟠' : '—'}</td>
+          <td><button class="kml-icon-btn" title="Удалить запись о простое" onclick="siteDowntimeDel('${escAttr(siteId)}','${escAttr(x.id)}','${escAttr(_sfFmt(d))}')">🗑</button></td></tr>`; }).join('')}
+    </tbody></table>` : '<div class="vl-hint">Простоев нет.</div>'}</div>`,
+    [{ label: 'Закрыть', cls: 'bs', fn: closeModal }, { label: '⛔ Добавить простой…', cls: 'bp', fn: () => { closeModal(); siteDowntime(siteId); } }]);
+}
+async function siteDowntimeDel(siteId, logId, when) {
+  if (!await confirmDlg(`Удалить простой за ${when}?\nЕсли других простоев за этот день нет — актировка этого дня в СМГ тоже снимется.`)) return;
+  const r = await fetch(`${API}/sites/${siteId}/downtime/${logId}`, { method: 'DELETE' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { toast(j.error || 'Не удалось удалить', 'err'); return; }
+  toast(`Простой за ${when} удалён${j.acts ? ` · актировка в СМГ снята (${j.acts})` : ''}`, 'ok');
+  try { if (typeof refreshCurrent === 'function') refreshCurrent(); } catch (e) {}
+  try { if (typeof smgSiteId !== 'undefined' && smgSiteId === siteId && typeof smgLoadAndRender === 'function') smgLoadAndRender(); } catch (e) {}
+  siteDowntimeList(siteId);
+}

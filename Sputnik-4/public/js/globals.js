@@ -2,6 +2,32 @@
 // CONSTANTS
 // ═══════════════════════════════════════════════════════════
 const API='/api';
+// ── Буфер обмена по http://192.168… ──────────────────────────
+// navigator.clipboard браузер даёт только на https и localhost: у всех, кто открывает Спутник
+// по сети, кнопки «скопировать» молча не работали. Подменяем writeText запасным способом
+// (скрытое поле + document.execCommand('copy')) — работает в обработчике щелчка, в любом браузере.
+(function(){
+  const legacy=txt=>new Promise((ok,fail)=>{
+    const a=document.activeElement, sel=document.getSelection(), rng=sel&&sel.rangeCount?sel.getRangeAt(0):null;
+    const ta=document.createElement('textarea');
+    ta.value=String(txt==null?'':txt); ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0,ta.value.length);
+    let done=false; try{done=document.execCommand('copy');}catch(e){}
+    ta.remove();
+    try{if(rng){sel.removeAllRanges();sel.addRange(rng);} if(a&&a.focus)a.focus({preventScroll:true});}catch(e){}
+    done?ok():fail(new Error('Копирование недоступно в этом браузере'));
+  });
+  const real=navigator.clipboard&&window.isSecureContext&&typeof navigator.clipboard.writeText==='function'?navigator.clipboard:null;
+  if(real){
+    // даже на https браузер может отказать (нет фокуса окна) — тогда запасной способ
+    const w=real.writeText.bind(real);
+    try{real.writeText=t=>w(t).catch(()=>legacy(t));}catch(e){}
+  }else{
+    try{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:legacy,readText:()=>Promise.reject(new Error('Чтение буфера недоступно по http'))}});}catch(e){}
+  }
+  window.copyText=(t,msg)=>navigator.clipboard.writeText(t).then(()=>{if(msg!==false&&typeof toast==='function')toast(msg||'Скопировано','ok');},()=>{if(typeof toast==='function')toast('Не удалось скопировать','err');});
+})();
 const TRANSPORT_TYPES=['ТРЭКОЛ','БУРЛАК','БЕРКУТ','ТАНК','ТРОМ','ЛЕГКОВАЯ','ГРУЗОВАЯ','СНЕГОХОД'];
 const MICONS={ТРЭКОЛ:'🚙',БУРЛАК:'🚛',БЕРКУТ:'🚙',ТАНК:'🚜',ТРОМ:'🚐',ЛЕГКОВАЯ:'🚗',ГРУЗОВАЯ:'🚚',СНЕГОХОД:'🏂'};
 const MTYPES=[...TRANSPORT_TYPES];

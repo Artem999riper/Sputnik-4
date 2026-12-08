@@ -31,6 +31,7 @@ function tabSiteOv(pb){
     <button class="btn bs bsm" onclick="openHtmlExportModal('${s.id}')">📄 HTML</button>
     <button class="btn bs bsm" onclick="exportVolumesDXF('${s.id}')">📐 DXF</button>
     <button class="btn bs bsm" onclick="siteDowntime('${s.id}')" title="Записать простой из-за погоды в журнал объекта">⛔ Простой</button>
+    ${(s.downtime||[]).length?`<button class="btn bs bsm" onclick="siteDowntimeList('${s.id}')" title="Все записанные простои — посмотреть, удалить ошибочный (актировка в СМГ снимется)">📋 Простои (${new Set(s.downtime.map(x=>String(x.details||'').slice(0,10))).size} дн.)</button>`:''}
     <button class="btn bd bsm" onclick="deleteSite('${s.id}')">🗑</button>
   </div>`;
 }
