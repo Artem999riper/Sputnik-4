@@ -30,7 +30,7 @@ async function _snapRun(fmt) {
   try {
     st('⏳ Рисую карту…');
     const url = await mapSnapshotImage(o, st);
-    const name = `Карта_${(o.title || 'снимок').replace(/[\\/:*?"<>|]+/g, '_')}_${new Date().toISOString().slice(0, 10)}`;
+    const name = `Карта_${(o.title || 'снимок').replace(/[\\/:*?"<>|]+/g, '_')}_${localDay()}`;
     if (fmt === 'png') {
       const a = document.createElement('a'); a.href = url; a.download = name + '.png'; document.body.appendChild(a); a.click(); a.remove();
       st('✅ PNG сохранён'); toast('🖼 Снимок сохранён: ' + name + '.png', 'ok');

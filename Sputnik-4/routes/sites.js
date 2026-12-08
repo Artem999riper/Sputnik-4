@@ -118,11 +118,15 @@ module.exports = (app, getDb, L) => {
     // Всё удаление объекта — одной транзакцией: падение посередине
     // не оставит объект без замечаний/журнала, но с объёмами
     const _restore = d.transaction(() => {
-      // remarks → удаляем без сохранения (зависят от уже удалённых reports)
-      all(d, 'SELECT id FROM kameral_reports WHERE site_id=?', [req.params.id])
-        .forEach(r => run(d, 'DELETE FROM kameral_remarks WHERE report_id=?', [r.id]));
+      // замечания камеральной группы и журнал объекта тоже сохраняются для отмены:
+      // замечания — после отчётов (ссылаются на них), журнал — в конце
+      const remarks = [], logs = all(d, 'SELECT * FROM activity_log WHERE site_id=?', [req.params.id]);
+      all(d, 'SELECT id FROM kameral_reports WHERE site_id=?', [req.params.id]).forEach(r => {
+        all(d, 'SELECT * FROM kameral_remarks WHERE report_id=?', [r.id]).forEach(x => remarks.push(x));
+        run(d, 'DELETE FROM kameral_remarks WHERE report_id=?', [r.id]);
+      });
       run(d, 'DELETE FROM activity_log WHERE site_id=?', [req.params.id]);
-      return trashAndDelete(d, 'sites', req.params.id, {
+      const rs = trashAndDelete(d, 'sites', req.params.id, {
         children: [
           { table: 'site_bases',      fkColumn: 'site_id' },
           { table: 'progress_items',  fkColumn: 'site_id' },
@@ -134,6 +138,8 @@ module.exports = (app, getDb, L) => {
           { table: 'photos',          fkColumn: 'entity_id' },
         ],
       });
+      if (rs) { remarks.forEach(row => rs.children.push({ table: 'kameral_remarks', row })); logs.forEach(row => rs.children.push({ table: 'activity_log', row })); }
+      return rs;
     })();
     if (!_restore) return res.status(404).json({ error: 'Not found' });
     res.json({ success: true, _restore });

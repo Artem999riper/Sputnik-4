@@ -340,7 +340,7 @@ function _featSemReportRun(layerIds, title, crs) {
     const a = ws[XLSX.utils.encode_cell({ r, c: 16 })]; if (a) a.s = { alignment: { wrapText: true, vertical: 'top' } };
   }
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ведомость');
-  XLSX.writeFile(wb, `Ведомость выработок — ${String(title || '').replace(/[\\/:*?"<>|]/g, '_')} ${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.writeFile(wb, `Ведомость выработок — ${String(title || '').replace(/[\\/:*?"<>|]/g, '_')} ${localDay()}.xlsx`);
   toast(`Ведомость: ${src.length} выработок`, 'ok');
 }
 // все слои-объёмы объекта, где есть выработки (геология или заданный тип)

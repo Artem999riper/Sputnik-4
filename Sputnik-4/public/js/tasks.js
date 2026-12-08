@@ -29,7 +29,7 @@ async function loadGTasks(){
 
 function renderGTasks(){
   // Always update nav badges regardless of whether page is visible
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const me=un();
   const open=gtasks.filter(t=>t.status!=='done').length;
   const myOpen=gtasks.filter(t=>t.status!=='done'&&(t.responsibles||[]).includes(me)).length;
@@ -100,7 +100,7 @@ function renderGTasks(){
     const conf=t.confirmations||[];
     const pct=resp.length?Math.round(conf.length/resp.length*100):0;
     const overdue=t.due_date&&t.due_date<today&&t.status!=='done';
-    const soon=t.due_date&&t.due_date>=today&&t.due_date<=new Date(Date.now()+3*86400000).toISOString().split('T')[0]&&t.status!=='done';
+    const soon=t.due_date&&t.due_date>=today&&t.due_date<=localDay(new Date(Date.now()+3*86400000))&&t.status!=='done';
     const meIsResp=resp.includes(me);
     const meConfirmed=conf.includes(me);
     const site=t.site_id?sites.find(s=>s.id===t.site_id):null;
@@ -173,7 +173,7 @@ function renderGTasks(){
 }
 
 function gtTaskForm(t){
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const allWorkers=pgkWorkers.map(w=>w.name).sort();
   const selectedResp=t?.responsibles||[];
   return `<div class="fgr" style="min-width:min(560px,92vw)">
@@ -324,7 +324,7 @@ async function gtCloseTask(id){
     const data=await r.json();
     if(data.error){toast(data.error,'err');return;}
     const idx=gtasks.findIndex(x=>x.id===id);
-    if(idx>=0){gtasks[idx].status='done';gtasks[idx].closed_at=new Date().toISOString().split('T')[0];}
+    if(idx>=0){gtasks[idx].status='done';gtasks[idx].closed_at=localDay();}
     renderGTasks();
     toast('✅ Задача завершена!','ok');
   }catch(e){toast('Ошибка','err');}
@@ -348,7 +348,7 @@ const GT_STATUS_LBL={open:'📌 Новая',inprog:'🔄 В работе',done:'
 if(typeof window._gtView==='undefined'){try{window._gtView=localStorage.getItem('gt_view')||'board';}catch(e){window._gtView='board';}}
 function gtSetView(v){window._gtView=v;try{localStorage.setItem('gt_view',v);}catch(e){}renderGTasks();}
 function _gtTableHtml(tasks){
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const _s=window._gtSort||'due',_a=window._gtAsc!==false;
   const hidden=TK.hidden('gtasks'),show=k=>!hidden.has(k);
   TK.rerender.gtasks=()=>renderGTasks();
@@ -430,5 +430,5 @@ function _gtExportList(list){
       _fmtDateRu(t.due_date),(t.responsibles||[]).join(', '),(t.confirmations||[]).join(', '),sn(t),t.created_by||'',t.notes||''])];
   const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[{wch:36},{wch:40},{wch:12},{wch:12},{wch:14},{wch:11},{wch:30},{wch:30},{wch:20},{wch:16},{wch:24}];
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:10}}];
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Задачи');XLSX.writeFile(wb,`Задачи_${new Date().toISOString().slice(0,10)}.xlsx`);toast('Excel сохранён','ok');
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Задачи');XLSX.writeFile(wb,`Задачи_${localDay()}.xlsx`);toast('Excel сохранён','ok');
 }

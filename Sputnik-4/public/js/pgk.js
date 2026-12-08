@@ -460,7 +460,7 @@ async function pgkSetWorkerStatus(ids,status){
     if(!await confirmDlg(`${who}.\nПока вахта открыта, статус показывается «В работе».\n\nЗавершить вахту сегодняшним числом и поставить «${lbl}»?`,
       {title:'Смена статуса',okLabel:'Завершить вахту и сменить',danger:false}))return;
   }
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const before=list.map(w=>({...w}));
   const shiftIds=[];
   try{
@@ -589,7 +589,7 @@ function wdcSwitch(el,tabId){
 }
 function openStartShiftModal(wid){
   const w=pgkWorkers.find(x=>x.id===wid);if(!w)return;
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   showModal('🏕 Начать вахту — '+esc(w.name),
     `<div class="fgr fone">
       <div class="fg"><label>База</label><select id="f-sb">${bases.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>
@@ -621,7 +621,7 @@ async function openEndShiftModal(wid){
   }catch(e){}
   if(!w)w=pgkWorkers.find(x=>x.id===wid);
   if(!w)return;
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const startDate=w.start_date||null;
   const days=startDate?calcDaysBetween(startDate,today):0;
   showModal('🏁 Завершить вахту — '+esc(w.name),
@@ -699,7 +699,7 @@ function _mchExportList(list){
   ws['!cols']=[{wch:5},{wch:30},{wch:16},{wch:14},{wch:12},{wch:20},{wch:24},{wch:30}];
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Техника');
-  XLSX.writeFile(wb,`Техника_список_${new Date().toISOString().slice(0,10)}.xlsx`);
+  XLSX.writeFile(wb,`Техника_список_${localDay()}.xlsx`);
   toast('Excel сохранён','ok');
 }
 function _setMchTab(t){window._mchTab=t;const pb=document.getElementById('machinery-page');if(pb)pgkPageMachinery(pb);}
@@ -910,7 +910,7 @@ async function techExportExcel(){
   XLSX.utils.book_append_sheet(wb, buildFuel(),    'Топливо');
   XLSX.utils.book_append_sheet(wb, buildSpares(),  'Запчасти');
   XLSX.utils.book_append_sheet(wb, buildDrivers(), 'Водители');
-  const today=new Date().toISOString().slice(0,10);
+  const today=localDay();
   XLSX.writeFile(wb, `Техника_${today}.xlsx`);
   toast('✓ Excel сохранён','ok');
 }
@@ -1078,7 +1078,7 @@ function _mchBuildFuel(){
 }
 function mchFuelQuick(baseId,fuelType){
   // Simplified modal: just op type + amount + date + comment
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const b=bases.find(x=>x.id===baseId);
   showModal(`⛽ ${b?esc(b.name):''} — ${fuelType}`,`<div class="fgr">
     <div class="fg"><label>Операция</label>
@@ -1098,7 +1098,7 @@ function mchFuelQuick(baseId,fuelType){
     const delta=opIn?amt:-amt;
     await fetch(`${API}/fuel_transactions`,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({base_id:baseId,fuel_type:fuelType,delta,notes:v('fq-notes'),op_date:v('fq-date')||today})});
-    pgkFuelReserves=await fetch(`${API}/fuel_reserves`).then(r=>r.json()).catch(()=>[]);
+    pgkFuelReserves=asArr(await fetch(`${API}/fuel_reserves`).then(r=>r.json()).catch(()=>null),pgkFuelReserves);
     closeModal();_setMchTab('fuel');toast(delta>0?`+${amt} л — приход`:`${amt} л — расход`,'ok');
   }}]);
 }
@@ -1201,7 +1201,7 @@ function mchFuelRecord(baseId,fuelType){
   const fuelTypes=['Дизельное топливо','Бензин','Масло моторное','Масло трансмиссионное','Антифриз'];
   const baseOpts=bases.map(b=>`<option value="${b.id}" ${b.id===baseId?'selected':''}>${esc(b.name)}</option>`).join('');
   const typeOpts=fuelTypes.map(t=>`<option value="${t}" ${t===fuelType?'selected':''}>${esc(t)}</option>`).join('');
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   showModal('⛽ Приход / Расход топлива',`<div class="fgr">
     <div class="fg s2"><label>База</label><select id="f-fb">${baseOpts}</select></div>
     <div class="fg s2"><label>Вид топлива</label><select id="f-ftype">${typeOpts}</select></div>
@@ -1223,7 +1223,7 @@ function mchFuelRecord(baseId,fuelType){
     const op_date=v('f-fdate')||today;
     await fetch(`${API}/fuel_transactions`,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({base_id:v('f-fb'),fuel_type:v('f-ftype'),delta,notes:v('f-fnotes'),op_date})});
-    pgkFuelReserves=await fetch(`${API}/fuel_reserves`).then(r=>r.json()).catch(()=>[]);
+    pgkFuelReserves=asArr(await fetch(`${API}/fuel_reserves`).then(r=>r.json()).catch(()=>null),pgkFuelReserves);
     closeModal();_setMchTab('fuel');toast(delta>0?`+${amt} л — приход записан`:`${amt} л — расход записан`,'ok');
   }}]);
 }
@@ -1280,7 +1280,7 @@ function mchSpareAdd(){
     const name=v('f-spn').trim();if(!name){toast('Введите название','err');return;}
     await fetch(`${API}/spare_parts`,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name,quantity:parseFloat(v('f-spq'))||0,unit:v('f-spu')||'шт',location:v('f-spl'),group_id:v('f-spg')||null,notes:v('f-spnote')})});
-    pgkSpares=await fetch(`${API}/spare_parts`).then(r=>r.json()).catch(()=>[]);
+    pgkSpares=asArr(await fetch(`${API}/spare_parts`).then(r=>r.json()).catch(()=>null),pgkSpares);
     closeModal();_setMchTab('spares');toast('Добавлено','ok');
   }}]);
 }
@@ -1299,7 +1299,7 @@ function mchSpareEdit(id){
     const name=v('f-spn').trim();if(!name){toast('Введите название','err');return;}
     await fetch(`${API}/spare_parts/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name,quantity:parseFloat(v('f-spq'))||0,unit:v('f-spu')||'шт',location:v('f-spl'),group_id:v('f-spg')||null,notes:v('f-spnote')})});
-    pgkSpares=await fetch(`${API}/spare_parts`).then(r=>r.json()).catch(()=>[]);
+    pgkSpares=asArr(await fetch(`${API}/spare_parts`).then(r=>r.json()).catch(()=>null),pgkSpares);
     closeModal();_setMchTab('spares');toast('Сохранено','ok');
   }}]);
 }
@@ -1313,7 +1313,7 @@ function mchSpareAddGroup(){
   [{label:'Отмена',cls:'bs',fn:closeModal},{label:'Добавить',cls:'bp',fn:async()=>{
     const name=v('f-sgn').trim();if(!name){toast('Введите название','err');return;}
     await fetch(`${API}/spare_groups`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
-    pgkSpareGroups=await fetch(`${API}/spare_groups`).then(r=>r.json()).catch(()=>[]);
+    pgkSpareGroups=asArr(await fetch(`${API}/spare_groups`).then(r=>r.json()).catch(()=>null),pgkSpareGroups);
     closeModal();_setMchTab('spares');toast('Группа добавлена','ok');
   }}]);
 }
@@ -1323,7 +1323,7 @@ function mchSpareEditGroup(id){
   [{label:'Отмена',cls:'bs',fn:closeModal},{label:'Сохранить',cls:'bp',fn:async()=>{
     const name=v('f-sgn').trim();if(!name){toast('Введите название','err');return;}
     await fetch(`${API}/spare_groups/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
-    pgkSpareGroups=await fetch(`${API}/spare_groups`).then(r=>r.json()).catch(()=>[]);
+    pgkSpareGroups=asArr(await fetch(`${API}/spare_groups`).then(r=>r.json()).catch(()=>null),pgkSpareGroups);
     closeModal();_setMchTab('spares');toast('Переименовано','ok');
   }}]);
 }
@@ -2356,7 +2356,7 @@ async function _equipDownloadAct(resp,ids){
     const blob=await r.blob();
     const a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
-    a.download=`Акт_${resp.replace(/\s+/g,'_')}_${new Date().toISOString().split('T')[0]}.docx`;
+    a.download=`Акт_${resp.replace(/\s+/g,'_')}_${localDay()}.docx`;
     a.click();
     URL.revokeObjectURL(a.href);
     toast('Акт сформирован','ok');
@@ -3367,7 +3367,7 @@ async function savePGKWorker(id){
   let status=existing?existing.status||'home':'home';
   if(base_id&&!existing?.base_id) status='working';
   if(!base_id&&existing?.base_id) status='home';
-  const data={name,role:v('f-r'),phone:'',start_date:v('f-sd')||null,base_id,status,notes:v('f-nt'),user_name:un()};
+  const data={name,role:v('f-r'),start_date:v('f-sd')||null,base_id,status,notes:v('f-nt'),user_name:un()};if(!id)data.phone='';  // правка — без телефона/техники: сервер их сохранит
   if(id)await fetch(`${API}/pgk/workers/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   else  await fetch(`${API}/pgk/workers`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   closeModal();await loadPGK();await loadAll();toast(id?'Обновлено':'Добавлено','ok');
@@ -3469,7 +3469,7 @@ function exportMaterialsExcel(list){
   if(!allMats.length){toast('Нет материалов для экспорта','warn');return;}
   const wb=XLSX.utils.book_new();
   const todayDate=new Date();
-  const todayStr=todayDate.toISOString().split('T')[0];
+  const todayStr=localDay(todayDate);
   const todayFmt=todayDate.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
 
   const COLS=9;
@@ -3562,7 +3562,7 @@ function exportEquipmentExcel(list){
   if(!list||!list.length){toast('Нет оборудования для экспорта','warn');return;}
   const wb=XLSX.utils.book_new();
   const todayDate=new Date();
-  const todayStr=todayDate.toISOString().split('T')[0];
+  const todayStr=localDay(todayDate);
   const todayFmt=todayDate.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
 
   const COLS=11;
@@ -3675,7 +3675,7 @@ function openAddWorkerModal(){
   showModal('Новый сотрудник',`<div class="fgr">
     <div class="fg s2"><label>ФИО *</label><input id="f-n"></div>
     <div class="fg"><label>Должность</label><input id="f-r"></div>
-    <div class="fg"><label>Дата заезда</label><input id="f-sd" type="date" value="${new Date().toISOString().split('T')[0]}"></div>
+    <div class="fg"><label>Дата заезда</label><input id="f-sd" type="date" value="${localDay()}"></div>
     <div class="fg s2"><label>Машина</label><select id="f-m">${machOpts}</select></div>
     <div class="fg s2"><label>Примечания</label><textarea id="f-nt"></textarea></div>
   </div>`,[{label:'Отмена',cls:'bs',fn:closeModal},{label:'Добавить',cls:'bp',fn:saveWorker}]);
@@ -3693,7 +3693,7 @@ function openEditWorkerModal(id){
 }
 async function saveWorker(id){
   const name=v('f-n').trim();if(!name){toast('Введите имя','err');return;}
-  const data={name,role:v('f-r'),phone:'',start_date:v('f-sd')||null,machine_id:v('f-m')||null,base_id:currentObj.id,notes:v('f-nt'),user_name:un()};
+  const data={name,role:v('f-r'),start_date:v('f-sd')||null,machine_id:v('f-m')||null,base_id:currentObj.id,notes:v('f-nt'),user_name:un()};if(!id)data.phone='';
   if(id)await fetch(`${API}/pgk/workers/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   else  await fetch(`${API}/pgk/workers`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   closeModal();await refreshCurrent();toast(id?'Обновлено':'Добавлено','ok');
@@ -3859,7 +3859,7 @@ async function doTransfer(type, itemId, targetBaseId, sourceBaseId){
       await fetch(`${API}/materials/${existing.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({...existing,amount:existing.amount+m.amount,user_name:un()})});
       await fetch(`${API}/materials/${existing.id}/actualize`,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({new_amount:existing.amount+m.amount,act_date:new Date().toISOString().split('T')[0],
+        body:JSON.stringify({new_amount:existing.amount+m.amount,act_date:localDay(),
           notes:'Приход при переводе с базы '+esc(sourceBase.name||'')+': +'+m.amount+' '+m.unit,user_name:un()})});
     } else {
       await fetch(`${API}/bases/${targetBaseId}/materials`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...m,user_name:un()})});
@@ -4042,10 +4042,10 @@ function tabTasks(pb){
   const tasks=currentObj?.tasks||[];
   const open=tasks.filter(t=>t.status!=='done');
   const done=tasks.filter(t=>t.status==='done');
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const taskRow=t=>{
     const overdue=t.due_date&&t.due_date<today&&t.status!=='done';
-    const soon=t.due_date&&t.due_date>=today&&t.due_date<=new Date(Date.now()+3*86400000).toISOString().split('T')[0]&&t.status!=='done';
+    const soon=t.due_date&&t.due_date>=today&&t.due_date<=localDay(new Date(Date.now()+3*86400000))&&t.status!=='done';
     const doneStyle=t.status==='done'?'opacity:.55;text-decoration:line-through;':'';
     return`<div class="li" style="${doneStyle}${overdue?'border-left:3px solid var(--red);':''}">
       <button onclick="toggleTask('${t.id}')" style="font-size:18px;background:none;border:none;cursor:pointer;flex-shrink:0;padding:0">${t.status==='done'?'✅':'⬜'}</button>
@@ -4134,7 +4134,7 @@ async function toggleTask(id){
   const t=(currentObj?.tasks||[]).find(x=>x.id===id);if(!t)return;
   const newStatus=t.status==='done'?'open':'done';
   const siteId=currentObj.id;
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const me=un();
 
   // If closing (marking done) someone else's task — ask for confirmation
@@ -4214,7 +4214,7 @@ function pgkWorkersReset(){
 const _wdN=x=>(Math.round((+x||0)*10)/10).toLocaleString('ru-RU');
 const _wdDays=(a,b)=>Math.max(0,Math.round((new Date(b)-new Date(a))/864e5)+1);
 function _wdcDossier(w,shifts,vp,docs,brigs){
-  const today=new Date().toISOString().slice(0,10), year=today.slice(0,4);
+  const today=localDay(), year=today.slice(0,4);
   const real=shifts.filter(s=>!s.planned&&s.start_date);
   // вахты: текущая (открытая) + завершённые; по годам — дни и число вахт
   const all=real.map(s=>({s:s.start_date,e:s.end_date||today,base:s.base_name||''}));
@@ -4229,7 +4229,7 @@ function _wdcDossier(w,shifts,vp,docs,brigs){
   // выработка: суммы по единицам — всего, за год, за 30 дней; по месяцам
   const sum=(rows)=>{const o={};rows.forEach(p=>{o[p.unit||'шт']=(o[p.unit||'шт']||0)+(+p.completed||0);const u2=((typeof volMeasure==='function'?volMeasure(p):{}).second||{}).unit;if(u2&&p.amount2!=null)o[u2]=(o[u2]||0)+(+p.amount2||0);});return o;};
   const fmtS=o=>Object.entries(o).filter(([,v])=>v).map(([u,v])=>`<b>${_wdN(v)}</b> ${esc(u)}`).join(' · ')||'—';
-  const d30=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
+  const d30=localDay(new Date(Date.now()-30*864e5));
   const byM={};vp.forEach(p=>{const k=String(p.work_date).slice(0,7);(byM[k]=byM[k]||[]).push(p);});
   const months=Object.keys(byM).sort().reverse().slice(0,12);
   const MON=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];

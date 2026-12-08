@@ -156,7 +156,7 @@ function _ccatPreview() {
 }
 async function _ccatOut(kind) {
   const T = _ccatTable(); if (T.err || !T.body.length) { toast(T.err || 'Каталог пуст', 'warn'); return; }
-  const date = new Date().toISOString().slice(0, 10), fn = `Каталог координат — ${String(CCAT.src.file || '').replace(/[\\/:*?"<>|]/g, '_')}`;
+  const date = localDay(), fn = `Каталог координат — ${String(CCAT.src.file || '').replace(/[\\/:*?"<>|]/g, '_')}`;
   const dec = v => typeof v === 'number' ? String(v).replace('.', ',') : String(v);
   const lines = [CCAT.src.title, 'Система координат: ' + T.sys, 'Дата: ' + new Date().toLocaleDateString('ru-RU')];
   if (kind === 'xlsx') {

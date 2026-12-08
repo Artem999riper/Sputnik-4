@@ -13,6 +13,7 @@
 // Ручные объёмы (без слоя) и ручные строки (source='manual') работают как прежде.
 // ═══════════════════════════════════════════════════════════
 const { v4: uuid } = require('uuid');
+const localDay = (d = new Date()) => { const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };   // местная дата сервера
 const { all, get, run } = require('../database');
 
 // ── геометрия (WGS-84, сфера) ───────────────────────────────
@@ -99,7 +100,7 @@ function secondFactOf(f, m) {
   if (!m.second) return null;
   const x = num((f.properties || {})._fact2); return x != null ? x : secondPlanOf(f, m);
 }
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay();
 
 // ── пересчёт % объекта ─────────────────────────────────────
 function recalcSite(db, siteId) {

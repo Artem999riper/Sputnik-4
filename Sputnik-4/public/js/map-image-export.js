@@ -156,7 +156,7 @@ async function _imgExRender(bounds) {
     out.toBlob(function(blob) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'map_' + new Date().toISOString().slice(0, 10) + '.png';
+      a.download = 'map_' + localDay() + '.png';
       a.click();
       setTimeout(function() { URL.revokeObjectURL(a.href); }, 3000);
       toast('PNG сохранён', 'ok');

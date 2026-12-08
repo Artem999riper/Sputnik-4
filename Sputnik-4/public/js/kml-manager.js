@@ -763,7 +763,7 @@ async function kmlDeleteLayer(id) {
   layers=layers.filter(l=>l.id!==id);renderKmlPanel();
   await apiDelUndo(`/layers/${id}`,'Слой удалён — 7 дней лежит в «🗑 Корзине»',async()=>{
     const fresh=await fetch(`${API}/layers`).then(r=>r.json()).catch(()=>[]);
-    layers=fresh;renderKmlPanel();try{renderLayerGroups();}catch(e){}
+    layers=asArr(fresh,layers);renderKmlPanel();try{renderLayerGroups();}catch(e){}
   });
 }
 
@@ -1227,11 +1227,16 @@ async function _ksDelete(){
 // ── Преобразование линия ↔ полигон ──────────────────────────
 // Сохраняет geojson слоя на сервере (все поля стиля передаём, чтобы ничего не сбросить)
 async function _kmlSaveGeojson(l, gj){
-  await fetch(`${API}/layers/${l.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name:l.name,color:l.color,visible:l.visible?1:0,symbol:l.symbol||'',
-      group_id:l.group_id||'',line_dash:l.line_dash||'solid',min_zoom:l.min_zoom,max_zoom:l.max_zoom,
-      size:l.size,show_labels:l.show_labels?1:0,fill_opacity:l.fill_opacity,geojson:JSON.stringify(gj)})});
-  l.geojson=JSON.stringify(gj);
+  // местная копия — сразу, ДО отправки: следующая быстрая отметка строится уже на ней
+  const str0=JSON.stringify(gj);l.geojson=str0;
+  {const c0=(typeof layers!=='undefined'&&layers||[]).find(x=>x.id===l.id);if(c0&&c0!==l)c0.geojson=str0;}
+  // только геометрия: остальные поля слоя сервер не трогает (сохранение частичное)
+  const r=await fetch(`${API}/layers/${l.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({geojson:str0})});
+  if(!r.ok){const j=await r.json().catch(()=>({}));try{toast('Не сохранилось: '+(j.error||('ошибка сервера '+r.status)),'err');}catch(e){}throw new Error(j.error||('HTTP '+r.status));}
+  // сервер мог вернуть объединённую / дополненную (_uid) версию — берём её
+  let back=null;try{back=(await r.clone().json()).geojson||null;}catch(e){}
+  l.geojson=back||JSON.stringify(gj);
   // список слоёв мог перечитаться с сервера, пока шло сохранение, — l тогда старая копия
   const cur=(typeof layers!=='undefined'&&layers||[]).find(x=>x.id===l.id);if(cur&&cur!==l)cur.geojson=l.geojson;
   if(typeof katLayerChanged==='function')katLayerChanged(l.id);   // открытая таблица атрибутов

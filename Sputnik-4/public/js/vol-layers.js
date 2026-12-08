@@ -50,7 +50,7 @@ function volFact2Of(f, m) {
 // подпись второго показателя: «глубина», «по 10 на объект», «вписывают при выполнении»
 const volSecondLabel = m => !m || !m.second ? '' : m.second.source === 'fixed' ? `по ${_vlN(m.second.value)} на объект` : m.second.source === 'fact' ? 'факт при выполнении' : m.second.field;
 const _vlN = x => (Math.round((+x || 0) * 1000) / 1000).toLocaleString('ru-RU');
-const _vlToday = () => new Date().toISOString().slice(0, 10);
+const _vlToday = () => localDay();
 const _vlFact = p => (p.row_type || 'fact') !== 'plan' && p.row_type !== 'act';
 // Итоги объёма по строкам выполнения объекта
 function volTotals(v, prog) {

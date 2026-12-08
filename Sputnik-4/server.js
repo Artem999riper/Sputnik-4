@@ -100,6 +100,15 @@ app.use(cors({ origin: (o, cb) => cb(null, false) }));   // CORS-разреше�
 }
 // Глобальный лимит — 8 MB для обычных JSON запросов.
 // Для KML/GeoJSON слоёв отдельный лимит 50 MB (применяется до глобального).
+// Пока подложено восстановление базы из копии («<база>.restore»), всё записанное будет потеряно
+// при перезапуске — поэтому записи не принимаем (кроме отмены восстановления и входа админа)
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  if (/^\/(backups\/restore|admin\/login|usage)/.test(req.path)) return next();
+  if (!fs.existsSync((process.env.PGK_DB || path.join(__dirname, 'survey.db')) + '.restore')) return next();
+  res.status(503).json({ error: 'Запланировано восстановление базы из резервной копии — изменения сейчас не сохраняются. Перезапустите сервер (или отмените восстановление в «Обновление»).', restore_pending: true });
+});
+app.use('/api/restore', express.json({ limit: '200mb' }));   // отмена удаления большого слоя/объекта
 app.use('/api/layers', express.json({ limit: '200mb' }));   // слои ситуации по снимку бывают десятки МБ
 app.use('/api/sites', express.json({ limit: '50mb' }));
 app.use('/api/dem', express.json({ limit: '50mb' }));   // выгрузка с ситуацией: объекты слоя «Ситуация»

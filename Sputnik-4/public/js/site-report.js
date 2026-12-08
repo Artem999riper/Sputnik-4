@@ -14,7 +14,7 @@ async function openSiteReport(siteId) {
   if (!siteId) { toast('Нет объектов', 'warn'); return; }
   SREP.photos = [];
   const s = sites.find(x => x.id === siteId) || {};
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   let last = {}; try { last = JSON.parse(localStorage.getItem('srep_opts') || '{}'); } catch (e) {}
   const ck = (id, lbl, def) => `<label style="display:flex;gap:6px;align-items:center;font-size:12px;text-transform:none;font-weight:500;margin:0;padding:2px 0"><input type="checkbox" id="sr-${id}" ${(last[id] ?? def) ? 'checked' : ''} style="width:auto;margin:0"> ${lbl}</label>`;
   showModal('📄 Отчёт для заказчика', `<div style="min-width:min(520px,88vw);display:flex;flex-direction:column;gap:10px">
@@ -633,7 +633,7 @@ const _SR_CSS = `body{font-family:'Times New Roman',serif;font-size:12pt;color:#
 async function _srRun(fmt) {
   const st = t => { const e = document.getElementById('sr-status'); if (e) e.textContent = t; };
   const siteId = document.getElementById('sr-site').value;
-  const opt = { from: document.getElementById('sr-from').value, to: document.getElementById('sr-to').value || new Date().toISOString().slice(0, 10), note: document.getElementById('sr-note').value.trim() };
+  const opt = { from: document.getElementById('sr-from').value, to: document.getElementById('sr-to').value || localDay(), note: document.getElementById('sr-note').value.trim() };
   ['map', 'sat', 'vol', 'chart', 'pace', 'brig', 'log', 'team', 'tasks', 'photo'].forEach(k => { opt[k] = !!document.getElementById('sr-' + k)?.checked; });
   opt.mapmode = document.getElementById('sr-mapmode').value; opt.scale = document.getElementById('sr-scale').value;
   try { const { from, to, ...keep } = opt; localStorage.setItem('srep_opts', JSON.stringify(keep)); } catch (e) {}

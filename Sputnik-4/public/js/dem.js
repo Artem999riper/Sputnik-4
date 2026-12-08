@@ -988,7 +988,7 @@ async function demExport() {
     const a    = document.createElement('a');
 
     // Формируем имя файла
-    const date    = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const date    = localDay().replace(/-/g, '');
     const projLbl = proj.name || proj.id.toUpperCase();
     a.href     = url;
     a.download = satelliteOnly
@@ -1323,7 +1323,7 @@ async function _demRunBatch(layer, polys) {
     ac.done = true;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `ArcticDEM_пакет_${String(layer.name).replace(/[\\/:*?"<>|]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.zip`;
+    a.download = `ArcticDEM_пакет_${String(layer.name).replace(/[\\/:*?"<>|]+/g, '_')}_${localDay()}.zip`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     const t = document.getElementById('demb-txt'); if (t) t.textContent = '✅ Готово — архив скачан (в нём «Отчёт.txt» по участкам)';
     const b = document.getElementById('demb-bar'); if (b) b.style.width = '100%';

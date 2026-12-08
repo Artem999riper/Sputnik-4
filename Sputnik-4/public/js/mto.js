@@ -401,7 +401,7 @@ function mtoExportXlsx(list){
   ws['!cols']=[{wch:6},{wch:60},{wch:12},{wch:14},{wch:16},{wch:24},{wch:20}];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'МТО');
-  XLSX.writeFile(wb,`МТО_ПурГеоКом_${new Date().toISOString().slice(0,10)}.xlsx`);
+  XLSX.writeFile(wb,`МТО_ПурГеоКом_${localDay()}.xlsx`);
   toast('Excel сохранён','ok');
 }
 
@@ -478,7 +478,7 @@ ${xmlRows}
   const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
-  a.download=`МТО_ПурГеоКом_${new Date().toISOString().slice(0,10)}.docx`;
+  a.download=`МТО_ПурГеоКом_${localDay()}.docx`;
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
   toast('Word сохранён','ok');

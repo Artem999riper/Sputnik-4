@@ -25,7 +25,7 @@ function renderGruz(){
   const filterStatus=document.getElementById('gruz-filter-status')?.value||'';
   const filterBase=document.getElementById('gruz-filter-base')?.value||'';
   const search=(document.getElementById('gruz-search')?.value||'').toLowerCase();
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
 
   let orders=[...gruzOrders].filter(o=>{
     if(filterStatus&&o.status!==filterStatus)return false;
@@ -296,7 +296,7 @@ function gruzReadItems(){
 }
 
 function gruzModalBody(o){
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   return `<div class="fgr">
     <div class="fg"><label>Номер заявки</label><input id="g-num" value="${esc(o.num||gruzNextNum())}"></div>
     <div class="fg"><label>Статус</label><select id="g-st">
@@ -465,7 +465,7 @@ async function gruzConfirm(orderId, workerName, checked){
 
 async function gruzArrived(id){
   const o=gruzOrders.find(x=>x.id===id);if(!o)return;
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const me=un();
   const norm=s=>(s||'').trim().toLowerCase();
   const isForeign = o.created_by && norm(o.created_by) !== norm(me);
@@ -637,7 +637,7 @@ const GRUZ_COLS=[['num','№'],['status','Статус'],['base','База'],['f
 function gruzSetView(v){window._gruzView=v;try{localStorage.setItem('gruz_view',v);}catch(e){}renderGruz();}
 if(typeof window._gruzView==='undefined'){try{window._gruzView=localStorage.getItem('gruz_view')||'board';}catch(e){window._gruzView='board';}}
 function _gruzTableHtml(orders){
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const _s=window._gruzSort||'depart', _a=window._gruzAsc===true;
   const hidden=TK.hidden('gruz'), show=k=>!hidden.has(k);
   TK.rerender.gruz=()=>renderGruz();
@@ -730,5 +730,5 @@ function _gruzExportList(list){
   ws['!cols']=[{wch:7},{wch:11},{wch:18},{wch:18},{wch:11},{wch:12},{wch:11},{wch:8},{wch:50},{wch:18},{wch:16},{wch:24}];
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:11}}];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Груз');
-  XLSX.writeFile(wb,`Груз_${new Date().toISOString().slice(0,10)}.xlsx`);toast('Excel сохранён','ok');
+  XLSX.writeFile(wb,`Груз_${localDay()}.xlsx`);toast('Excel сохранён','ok');
 }

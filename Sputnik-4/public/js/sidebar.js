@@ -341,7 +341,7 @@ async function deleteLayer(id){
   layers=layers.filter(l=>l.id!==id);renderLP();
   await apiDelUndo(`/layers/${id}`,'Слой удалён',async()=>{
     const fresh=await fetch(`${API}/layers`).then(r=>r.json()).catch(()=>[]);
-    layers=fresh;renderLP();try{renderLayerGroups();}catch(e){}
+    layers=asArr(fresh,layers);renderLP();try{renderLayerGroups();}catch(e){}
   });
 }
 async function _readFileText(file) {
@@ -514,7 +514,7 @@ async function _tabUploadRequest(files, opt){
   }
   if(j.groups){ await importDestination((files.find(f=>/\.(tab|zip)$/i.test(f.name))||files[0]).name, j.groups); return; }
   const fresh=await fetch(`${API}/layers`).then(x=>x.json()).catch(()=>layers);
-  layers=fresh;renderLP();renderLayerGroups();
+  layers=asArr(fresh,layers);renderLP();renderLayerGroups();
   try{if(kmlPanelOpen)renderKmlPanel();}catch(e){}
   toast(`TAB импортирован: ${j.layer?j.layer.features:0} объектов`,'ok');
 }
@@ -563,7 +563,7 @@ async function _importDxf(file,text){
   await importDestination(file.name,j.groups,{defaultName:merge?mergeName:undefined});
   return;
   const fresh=await fetch(`${API}/layers`).then(r=>r.json()).catch(()=>layers);
-  layers=fresh;renderLP();renderLayerGroups();
+  layers=asArr(fresh,layers);renderLP();renderLayerGroups();
   try{if(kmlPanelOpen)renderKmlPanel();}catch(e){}
   const total=j.layers.reduce((s,l)=>s+l.features,0);
   toast(`DXF импортирован: ${j.layers.length} сл., ${total} объектов`,'ok');

@@ -6,7 +6,7 @@ async function openAssignWorkerModal(){
   const assigned=new Set((currentObj.workers||[]).map(w=>w.id));
   const avail=allWorkers.filter(w=>!assigned.has(w.id));
   if(!avail.length){toast('Все сотрудники уже назначены на эту базу или других нет','err');return;}
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   showModal('📋 Назначить сотрудника на базу',
     `<div class="fgr fone">
       <div class="fg"><label>Сотрудник</label><select id="f-aw" style="width:100%">

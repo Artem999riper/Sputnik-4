@@ -427,7 +427,7 @@ async function _dwExport() {
     setP(95, '⏳ Получение файла...');
     const blob = await res.blob();
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const date = localDay().replace(/-/g, '');
     a.download = P.satelliteOnly ? `Satellite_${date}_${proj.name || proj.id}_z${P.satZoom || 'auto'}.zip` : `ArcticDEM_${date}_${proj.name || proj.id}_${P.interval}m.zip`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     setP(100, '✅ Файл готов'); toast('✅ Выгружено: ' + a.download, 'ok');
@@ -460,7 +460,7 @@ function demWizardKml(layerId) {
 let _djActive = 0;
 function _dwRequest() {
   const projId = DW.projId || _dwSuggestProj(), forcedZone = parseInt(DW.zone) || 0;
-  const P = _dwParams(), date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const P = _dwParams(), date = localDay().replace(/-/g, '');
   const projOf = () => DEM_PROJECTIONS.find(p => p.id === projId) || _demBuildMskProj(projId, forcedZone) || _demBuildUtmProj(projId, forcedZone);
   const what = ({ both: 'рельеф + подложка', relief: 'рельеф', sat: 'подложка' })[DW.what] || '';
   if (DW.area === 'kml' && !_dwKmlOne()) {

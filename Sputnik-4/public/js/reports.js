@@ -5,7 +5,7 @@ async function openPersonnelReport(){
   try{summaryWorkers=await fetch(`${API}/pgk/workers/summary`).then(r=>r.json());}catch(e){}
   if(summaryWorkers.length)pgkWorkers=summaryWorkers;
 
-  const todayStr=today.toISOString().split('T')[0];
+  const todayStr=localDay(today);
   const allWorkers=summaryWorkers.map(w=>{
     const shiftDays=w.last_shift_start
       ? Math.max(0,Math.floor((new Date(w.last_shift_end||todayStr)-new Date(w.last_shift_start))/86400000))
@@ -69,7 +69,7 @@ async function openPersonnelReport(){
 function exportPersonnelExcel(workers){
   const wb=XLSX.utils.book_new();
   const todayDate=new Date();
-  const todayStr=todayDate.toISOString().split('T')[0];
+  const todayStr=localDay(todayDate);
   const todayFmt=todayDate.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
 
   // Theme colors from Office 2007 scheme used in the example file
@@ -372,9 +372,13 @@ let _sseSrc = null;
 let _sseTimer = null;
 let _sseGruzTimer = null;
 let _sseOpened = false;
+let _sseRetry = null;   // таймер переподключения (один на вкладку)
 function startSseListener(){
   if(typeof EventSource==='undefined')return;
   function connect(){
+    // одно соединение на вкладку: снять отложенное переподключение и закрыть старое
+    if(_sseRetry){clearTimeout(_sseRetry);_sseRetry=null;}
+    if(_sseSrc){try{_sseSrc.close();}catch(_){} _sseSrc=null;}
     try{
       // cid+name в query — EventSource не умеет заголовки, а серверу они нужны для присутствия
       let q='';try{q=`?cid=${encodeURIComponent(CLIENT_ID)}&name=${encodeURIComponent(myName())}`;}catch(e){}
@@ -402,9 +406,9 @@ function startSseListener(){
         try{_sseSrc.close();}catch(_){}
         _sseSrc=null;
         if(window._pgkKicked)return;   // отключён админом — не переподключаться
-        setTimeout(connect,5000);
+        if(!_sseRetry)_sseRetry=setTimeout(connect,5000);
       };
-    }catch(e){setTimeout(connect,5000);}
+    }catch(e){if(!_sseRetry)_sseRetry=setTimeout(connect,5000);}
   }
   connect();
 }
@@ -682,7 +686,7 @@ function toggleSiteLayerBtn(btn){
   if(siteLayerCache[lid]) siteLayerCache[lid].visible=newVis?1:0;
   const cached=siteLayerCache[lid]||{};
   fetch(`${API}/layers/${lid}`,{method:'PUT',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name:cached.name||lid,color:cached.color||'#1a56db',visible:newVis?1:0})
+    body:JSON.stringify({visible:newVis?1:0})   // только видимость (сохранение частичное)
   }).catch(function(){ toast('Ошибка сохранения видимости слоя','err'); });
 }
 

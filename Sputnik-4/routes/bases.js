@@ -1,4 +1,5 @@
 const { v4: uuid } = require('uuid');
+const localDay = (d = new Date()) => { const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };   // местная дата сервера
 const { all, get, run } = require('../database');
 const { required, wrap } = require('./validate');
 const { trashAndDelete } = require('./realtime');
@@ -141,7 +142,7 @@ module.exports = (app, getDb, L) => {
     const prev = mat.amount || 0;
     const change = parseFloat(new_amount) - prev;
     const logId = uuid();
-    const today = act_date || new Date().toISOString().split('T')[0];
+    const today = act_date || localDay();
     // Лог + обновление остатка — атомарно: либо оба, либо ничего
     d.transaction(() => {
       run(d, 'INSERT INTO materials_log(id,material_id,base_id,prev_amount,new_amount,change_amount,act_date,notes,user_name)VALUES(?,?,?,?,?,?,?,?,?)',
@@ -168,7 +169,7 @@ module.exports = (app, getDb, L) => {
     const key = s => String(s || '').trim().toLowerCase();
     const twin = all(d, 'SELECT * FROM materials WHERE base_id=?', [base_id])
       .find(x => key(x.name) === key(mat.name) && key(x.unit || 'шт') === key(mat.unit || 'шт'));
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDay();
     const total = mat.amount || 0;
     // Частичный перевод: уменьшаем остаток здесь, приход — на целевой базе
     if (qty != null && isFinite(qty) && qty > 0 && qty < total) {

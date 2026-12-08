@@ -1,3 +1,5 @@
+// Местная дата ГГГГ-ММ-ДД (toISOString даёт UTC: на Ямале до 05:00 «сегодня» было вчера)
+window.localDay = function (d) { d = d || new Date(); const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
 // ═══════════════════════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════════════════════
@@ -337,7 +339,88 @@ function showKicked(info){
     [...C.keys()].forEach(k => { if (!ids.has(k)) C.delete(k); });
     return fake(lite.map(l => { const c = C.get(l.id), o = { ...l, geojson: c ? c.geojson : '{"type":"FeatureCollection","features":[]}' }; delete o.glen; return o; }));
   }
+  // ── Сохранение геометрии слоя (PUT /api/layers/:id с geojson) ──
+  // • по очереди для каждого слоя: быстрые отметки не перебивают друг друга;
+  // • местная копия слоя обновляется сразу (следующая правка строится уже на ней);
+  // • base_rev — версия, от которой шла правка; сервер ответит 409, если слой успел
+  //   изменить другой человек, — тогда правки объединяются ПО ОБЪЕКТАМ (_uid): мои
+  //   изменённые / добавленные / удалённые объекты + всё остальное — как у сервера;
+  // • у объектов без _uid он появляется (по нему объединение и адресация правок).
+  const Q = new Map(), N = new Map(), OWN = new Map();   // очередь, сколько в ней, итог моего последнего сохранения
+  const uidOf = f => f && f.properties && f.properties._uid;
+  const mkUid = () => 'c' + Math.random().toString(36).slice(2, 12);
+  function ensureUids(str) {
+    let gj; try { gj = JSON.parse(str); } catch (e) { return str; }
+    if (!gj || gj.type !== 'FeatureCollection' || !Array.isArray(gj.features)) return str;
+    let ch = false; gj.features.forEach(f => { if (f && !uidOf(f)) { f.properties = f.properties || {}; f.properties._uid = mkUid(); ch = true; } });
+    return ch ? JSON.stringify(gj) : str;
+  }
+  // три копии: base — с сервера до моей правки, mine — моя, theirs — сейчас на сервере
+  function mergeLayer(baseStr, mineStr, theirsStr) {
+    let B, M, T; try { B = JSON.parse(baseStr); M = JSON.parse(mineStr); T = JSON.parse(theirsStr); } catch (e) { return null; }
+    const fs = g => g && g.type === 'FeatureCollection' && Array.isArray(g.features) ? g.features : null;
+    const b = fs(B), m = fs(M), t = fs(T);
+    if (!b || !m || !t || [b, m, t].some(a => a.some(f => !uidOf(f)))) return null;
+    const bm = new Map(b.map(f => [uidOf(f), JSON.stringify(f)])), mm = new Map(m.map(f => [uidOf(f), f])), tm = new Set(t.map(uidOf));
+    const changedByMe = k => mm.has(k) && (!bm.has(k) || JSON.stringify(mm.get(k)) !== bm.get(k));
+    const out = [];
+    t.forEach(f => { const k = uidOf(f);
+      if (mm.has(k)) out.push(changedByMe(k) ? mm.get(k) : f);
+      else if (!bm.has(k)) out.push(f);          // добавил другой — оставляем; удалил я (было в base) — не берём
+    });
+    m.forEach(f => { const k = uidOf(f); if (!tm.has(k) && (!bm.has(k) || changedByMe(k))) out.push(f); });   // добавил я / изменил то, что удалил другой
+    T.features = out; return JSON.stringify(T);
+  }
+  window._layerServerCopy = id => C.get(id) || null;
+  window._layerServerSet = (id, rev, geojson) => { if (id && rev != null && typeof geojson === 'string') C.set(id, { rev: +rev, geojson }); };
+  function savePut(u, o, id) {
+    let body; try { body = JSON.parse(o.body); } catch (e) { return of(u, o); }
+    if (typeof body.geojson !== 'string') return of(u, o);
+    body.geojson = ensureUids(body.geojson);
+    const L = ((typeof layers !== 'undefined' && Array.isArray(layers)) ? layers : []).find(x => x.id === id);
+    // на чём построена правка — местная копия слоя до неё (обновление по SSE до отправки её не подменит)
+    const built = L && typeof L.geojson === 'string' ? L.geojson : null;
+    if (L) L.geojson = body.geojson;                   // правка видна следующей сразу
+    const queued = (N.get(id) || 0) > 0, snap = C.get(id);
+    N.set(id, (N.get(id) || 0) + 1);
+    const runSave = async () => {
+      let base = snap ? { rev: snap.rev, geojson: built != null ? built : snap.geojson } : null;
+      // перед ней в очереди было моё сохранение: если оно объединилось с чужими правками,
+      // эта правка (построенная ещё до объединения) переносится на его итог
+      const own = queued ? OWN.get(id) : null;
+      if (own) {
+        if (built != null && own.geojson !== built) { const g = mergeLayer(built, body.geojson, own.geojson); if (g != null) body.geojson = g; }
+        base = { rev: own.rev, geojson: own.geojson };
+      }
+      if (base) body.base_rev = base.rev; else if (L && L.rev != null) body.base_rev = L.rev;
+      const send = () => of(u, Object.assign({}, o, { body: JSON.stringify(body) }));
+      let r = await send(), merged = false;
+      if (r.status === 409) {
+        const j = await r.json().catch(() => ({}));
+        let g = base ? mergeLayer(base.geojson, body.geojson, j.geojson || '') : null;
+        if (g == null) g = body.geojson;                 // объединить нельзя (старый слой без _uid) — сохраняем свою версию
+        body.geojson = g; body.base_rev = j.rev; merged = true;
+        if (L) L.geojson = g;
+        r = await send();
+        try { if (typeof toast === 'function') toast('Слой одновременно изменил другой пользователь — правки объединены', 'ok'); } catch (e) {}
+      }
+      if (!r.ok) return r;
+      const j = await r.clone().json().catch(() => ({}));
+      const g = j.geojson || body.geojson;
+      if (j.rev != null) { C.set(id, { rev: +j.rev, geojson: g }); OWN.set(id, { rev: +j.rev, geojson: g }); if (L) L.rev = +j.rev; }
+      if (L) L.geojson = g;
+      // объединённую версию отдаём вызывающему коду как «сервер вернул слой» (он её примет)
+      if (merged && !j.geojson) return new Response(JSON.stringify(Object.assign({}, j, { geojson: g })), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return r;
+    };
+    const p = (Q.get(id) || Promise.resolve()).then(runSave, runSave)
+      .finally(() => { const n = (N.get(id) || 1) - 1; if (n > 0) N.set(id, n); else { N.delete(id); OWN.delete(id); } });
+    Q.set(id, p.catch(() => {}));
+    return p;
+  }
   window.fetch = function (u, o) {
+    const pm = typeof u === 'string' && o && /^put$/i.test(o.method || '') && typeof o.body === 'string' && o.body.includes('"geojson"') ? u.match(/\/api\/layers\/([^/?]+)$/) : null;
+    if (pm) return savePut(u, o, decodeURIComponent(pm[1]));
     const isList = typeof u === 'string' && /\/api\/layers$/.test(u) && (!o || !o.method || /^get$/i.test(o.method));
     if (!isList) return of.apply(this, arguments);
     // одновременные запросы списка (SSE + таймер + вкладка) — один на всех

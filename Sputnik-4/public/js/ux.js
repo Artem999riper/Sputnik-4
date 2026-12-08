@@ -224,22 +224,38 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 // Любое сохранение геометрии/атрибутов слоя (PUT /api/layers/:id с geojson) запоминает
 // прежнее состояние в общем стеке отмены (undoStack, Ctrl+Z → undoLast). Охватывает
 // правку вершин, таблицу атрибутов, удаление/перенос объектов, «выполнено», заметки…
-const _luBase = {};          // id слоя → последний известный серверный geojson
+const _luBase = {};          // id слоя → последний известный серверный geojson (запасной вариант)
+// Отмена — ПО ОБЪЕКТАМ (_uid): возвращаются только объекты, которые изменило это сохранение,
+// поверх ТЕКУЩЕГО слоя. Раньше слой возвращался целиком к старой копии и мог затереть то,
+// что за это время сделали другие пользователи.
+const _luUid = f => f && f.properties && f.properties._uid;
+function _luFeats(str) { try { const g = JSON.parse(str); return g && g.type === 'FeatureCollection' && Array.isArray(g.features) ? g : null; } catch (e) { return null; } }
 (function () {
   const of = window.fetch;
   window.fetch = async function (u, o) {
     const m = typeof u === 'string' && o && o.method === 'PUT' && typeof o.body === 'string' ? u.match(/\/api\/layers\/([^/?]+)$/) : null;
     if (!m || !o.body.includes('"geojson"') || (o.headers && o.headers['X-No-Undo'])) return of.apply(this, arguments);
     const id = decodeURIComponent(m[1]);
-    let prev = _luBase[id];
+    // «до» — серверная копия перед этим сохранением (она же база для объединения правок)
+    const sc = typeof window._layerServerCopy === 'function' ? window._layerServerCopy(id) : null;
+    let prev = sc ? sc.geojson : _luBase[id];
     if (prev == null) { try { const r = await of(`${API}/layers/${encodeURIComponent(id)}`); if (r.ok) prev = (await r.json()).geojson; } catch (e) {} }
     const res = await of.apply(this, arguments);
     if (res.ok) {
       let body = null; try { body = JSON.parse(o.body); } catch (e) {}
-      if (body && typeof body.geojson === 'string') {
-        _luBase[id] = body.geojson;
-        if (prev != null && prev !== body.geojson && typeof undoStack !== 'undefined') {
-          undoStack.push({ label: `изменение слоя «${body.name || ''}»`, fn: () => _luRestore(id, { ...body, geojson: prev }) });
+      const L = (typeof layers !== 'undefined' ? layers : []).find(x => x.id === id);
+      const now = (L && L.geojson) || (body && body.geojson);
+      if (typeof now === 'string') {
+        _luBase[id] = now;
+        if (prev != null && prev !== now && typeof undoStack !== 'undefined') {
+          const P = _luFeats(prev), N = _luFeats(now);
+          let fn;
+          if (P && N && P.features.every(_luUid) && N.features.every(_luUid)) {
+            const pm = new Map(P.features.map(f => [_luUid(f), f])), nm = new Map(N.features.map(f => [_luUid(f), JSON.stringify(f)]));
+            const changed = new Set([...pm.keys(), ...nm.keys()].filter(k => !pm.has(k) || !nm.has(k) || JSON.stringify(pm.get(k)) !== nm.get(k)));
+            fn = () => _luRestoreDiff(id, pm, changed, body && body.name);
+          } else fn = () => _luRestore(id, { geojson: prev });           // старый слой без _uid — как раньше
+          undoStack.push({ label: `изменение слоя «${(L && L.name) || (body && body.name) || ''}»`, fn });
           if (undoStack.length > 50) undoStack.shift();
         }
       }
@@ -247,11 +263,25 @@ const _luBase = {};          // id слоя → последний извест�
     return res;
   };
 })();
+// вернуть изменённые объекты поверх текущего слоя: были до правки — прежними, добавленные — убрать
+async function _luRestoreDiff(id, prevMap, changed) {
+  const L = (layers || []).find(x => x.id === id); if (!L) throw new Error('слой не найден');
+  const G = _luFeats(L.geojson); if (!G) throw new Error('слой повреждён');
+  const out = [], seen = new Set();
+  G.features.forEach(f => { const k = _luUid(f);
+    if (!changed.has(k)) { out.push(f); return; }
+    if (prevMap.has(k)) { out.push(prevMap.get(k)); seen.add(k); }         // изменённый — прежний вид; добавленный — выкинуть
+  });
+  changed.forEach(k => { if (prevMap.has(k) && !seen.has(k)) out.push(prevMap.get(k)); });   // удалённый — вернуть
+  G.features = out;
+  await _luRestore(id, { geojson: JSON.stringify(G) });
+}
 async function _luRestore(id, body) {
-  const r = await fetch(`${API}/layers/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-No-Undo': '1' }, body: JSON.stringify(body) });
+  const r = await fetch(`${API}/layers/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-No-Undo': '1' }, body: JSON.stringify({ geojson: body.geojson }) });
   if (!r.ok) throw new Error('save');
-  _luBase[id] = body.geojson;
-  const l = (layers || []).find(x => x.id === id); if (l) l.geojson = body.geojson;
+  let back = null; try { back = (await r.clone().json()).geojson || null; } catch (e) {}
+  const l = (layers || []).find(x => x.id === id); if (l) l.geojson = back || body.geojson;
+  _luBase[id] = back || body.geojson;
   if (typeof kmlInvalidateLayerCache === 'function') kmlInvalidateLayerCache(id);
   try { renderLayerGroups(); if (typeof kmlPanelOpen !== 'undefined' && kmlPanelOpen) renderKmlPanel(); } catch (e) {}
   try { if (typeof KAT !== 'undefined' && KAT.layerId === id) _katRender(); } catch (e) {}

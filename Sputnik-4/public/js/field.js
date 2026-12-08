@@ -851,7 +851,7 @@ async function fieldExportExcel() {
   XLSX.utils.book_append_sheet(wb, buildSheet(`История импортов — ${today}`, importCols, importRows,
     [5, 18, 32, 18, 10, 10, 14, 10]), 'Импорты');
 
-  const fname = `Полевые_материалы_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const fname = `Полевые_материалы_${localDay()}.xlsx`;
   XLSX.writeFile(wb, fname);
   toast(`✓ ${fname}`, 'ok');
 }
@@ -932,7 +932,7 @@ async function fieldExportRefs() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `refs_${new Date().toISOString().slice(0,10)}.json`;
+          a.download = `refs_${localDay()}.json`;
           a.click();
           URL.revokeObjectURL(url);
           toast('Справочники сохранены — передайте полевику', 'ok');

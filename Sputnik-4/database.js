@@ -67,7 +67,9 @@ async function getDb() {
     try { _db.pragma('journal_mode = DELETE'); } catch (e) {}
     mode = 'delete';
   }
-  _db.pragma('synchronous = NORMAL');
+  // В режиме DELETE «NORMAL» при отключении питания может потерять последние записи —
+  // для журнала DELETE берём FULL (WAL с NORMAL и так безопасен)
+  _db.pragma(mode === 'wal' ? 'synchronous = NORMAL' : 'synchronous = FULL');
   // кэш страниц базы в памяти 32 МБ (по умолчанию ~2 МБ) и временные таблицы в памяти —
   // меньше чтений с диска на частых запросах (слои, объёмы, дашборд)
   try { _db.pragma('cache_size = -32000'); _db.pragma('temp_store = MEMORY'); } catch (e) {}
@@ -151,7 +153,8 @@ async function getDb() {
     );
   `);
 
-  const ta = (sql) => { try { _db.exec(sql); } catch (e) {} };
+  // «уже есть такой столбец/индекс» — норма при каждом запуске; прочие ошибки — в журнал
+  const ta = (sql) => { try { _db.exec(sql); } catch (e) { if (!/duplicate column|already exists/i.test(e.message)) console.warn('[DB] миграция:', sql.slice(0, 80), '—', e.message); } };
 
   ta('ALTER TABLE sites ADD COLUMN crs_json TEXT');   // система координат объекта (состояние выбора crs-picker), общая для всех
   ta('ALTER TABLE pgk_workers ADD COLUMN machine_id TEXT');

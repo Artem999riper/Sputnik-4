@@ -615,32 +615,47 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     res.json(l);
   }));
 
+  // Сохранение слоя. Частичное: поля, которых нет в запросе, остаются как были (раньше
+  // «переименовать» сбрасывало группу, подписи и знак). base_rev — версия геометрии, от
+  // которой шла правка: если слой уже изменил кто-то другой, ответ 409 с текущей копией —
+  // браузер объединяет правки по объектам (_uid) и сохраняет снова (globals.js).
   app.put('/api/layers/:id', wrap((req, res) => {
-    const err = required(['name'], req.body);
-    if (err) return res.status(400).json({ error: err });
-    const { name, color, visible, symbol, group_id, line_dash, geojson, min_zoom, max_zoom, size, show_labels, fill_opacity } = req.body;
-    const vis  = visible === false ? 0 : (visible ? 1 : 0);
-    // Поля, которых нет в запросе, не сбрасываем (напр. «показать подписи» шлёт не всё)
-    const existing = get(db(), 'SELECT fill_opacity,min_zoom,max_zoom,size FROM kml_layers WHERE id=?', [req.params.id]);
-    const minZ = min_zoom != null ? parseInt(min_zoom) : (existing && existing.min_zoom != null ? existing.min_zoom : 0);
-    const maxZ = max_zoom != null ? parseInt(max_zoom) : (existing && existing.max_zoom != null ? existing.max_zoom : 20);
-    const sz   = size != null ? parseFloat(size) : (existing && existing.size != null ? existing.size : 1);
-    const lbl  = show_labels ? 1 : 0;
-    const fillOp = fill_opacity != null ? Math.max(0, Math.min(1, parseFloat(fill_opacity)))
-      : (existing && existing.fill_opacity != null ? existing.fill_opacity : 0.2);
-    if (geojson !== undefined) {
-      // прежнее состояние — в версии слоя (не чаще раза в 15 минут)
-      try { const old = get(db(), 'SELECT geojson FROM kml_layers WHERE id=?', [req.params.id]); if (old && old.geojson !== geojson) LH.snapshot(db(), req.params.id, req); } catch (e) {}
-      run(db(), 'UPDATE kml_layers SET name=?,color=?,visible=?,symbol=?,group_id=?,line_dash=?,min_zoom=?,max_zoom=?,size=?,geojson=?,show_labels=?,fill_opacity=? WHERE id=?',
-        [name, safeColor(color), vis, safeWord(symbol, ''), group_id || '', safeWord(line_dash, 'solid'), minZ, maxZ, sz, geojson, lbl, fillOp, req.params.id]);
-      // слой — объём объекта: пересчитать план и выполнение; если объектам раздали _uid — вернуть слой
-      const synced = VS.syncLayer(db(), req.params.id);
-      if (synced) return res.json({ success: true, geojson: synced });
-    } else {
-      run(db(), 'UPDATE kml_layers SET name=?,color=?,visible=?,symbol=?,group_id=?,line_dash=?,min_zoom=?,max_zoom=?,size=?,show_labels=?,fill_opacity=? WHERE id=?',
-        [name, safeColor(color), vis, safeWord(symbol, ''), group_id || '', safeWord(line_dash, 'solid'), minZ, maxZ, sz, lbl, fillOp, req.params.id]);
-    }
-    res.json({ success: true });
+    const d = db(), b = req.body || {};
+    const cur = get(d, 'SELECT * FROM kml_layers WHERE id=?', [req.params.id]);
+    if (!cur) return res.status(404).json({ error: 'Слой не найден' });
+    if (b.name !== undefined && !String(b.name || '').trim()) return res.status(400).json({ error: 'Укажите название слоя' });
+    const has = k => b[k] !== undefined && b[k] !== null;
+    const name = has('name') ? String(b.name) : cur.name;
+    const color = has('color') ? safeColor(b.color) : cur.color;
+    const vis = has('visible') ? (b.visible === false || b.visible === 0 || b.visible === '0' ? 0 : (b.visible ? 1 : 0)) : cur.visible;
+    const symbol = has('symbol') ? safeWord(b.symbol, '') : cur.symbol;
+    const group_id = b.group_id !== undefined ? (b.group_id || '') : cur.group_id;
+    const line_dash = has('line_dash') ? safeWord(b.line_dash, 'solid') : cur.line_dash;
+    const minZ = has('min_zoom') ? parseInt(b.min_zoom) : (cur.min_zoom != null ? cur.min_zoom : 0);
+    const maxZ = has('max_zoom') ? parseInt(b.max_zoom) : (cur.max_zoom != null ? cur.max_zoom : 20);
+    const sz = has('size') ? parseFloat(b.size) : (cur.size != null ? cur.size : 1);
+    const lbl = has('show_labels') ? (b.show_labels ? 1 : 0) : (cur.show_labels ? 1 : 0);
+    const fillOp = has('fill_opacity') ? Math.max(0, Math.min(1, parseFloat(b.fill_opacity))) : (cur.fill_opacity != null ? cur.fill_opacity : 0.2);
+    const geojson = typeof b.geojson === 'string' ? b.geojson : undefined;
+    if (geojson !== undefined && b.base_rev != null && +b.base_rev !== +(cur.rev || 0) && geojson !== cur.geojson)
+      return res.status(409).json({ conflict: true, rev: cur.rev || 0, geojson: cur.geojson, error: 'Слой уже изменил другой пользователь' });
+    let synced = null;
+    // запись слоя и пересчёт объёмов — одной транзакцией: ошибка посередине ничего не меняет
+    d.transaction(() => {
+      if (geojson !== undefined) {
+        // прежнее состояние — в версии слоя (не чаще раза в 15 минут)
+        try { if (cur.geojson !== geojson) LH.snapshot(d, req.params.id, req); } catch (e) {}
+        run(d, 'UPDATE kml_layers SET name=?,color=?,visible=?,symbol=?,group_id=?,line_dash=?,min_zoom=?,max_zoom=?,size=?,geojson=?,show_labels=?,fill_opacity=? WHERE id=?',
+          [name, color, vis, symbol, group_id, line_dash, minZ, maxZ, sz, geojson, lbl, fillOp, req.params.id]);
+        // слой — объём объекта: пересчитать план и выполнение; если объектам раздали _uid — вернуть слой
+        synced = VS.syncLayer(d, req.params.id) || null;
+      } else {
+        run(d, 'UPDATE kml_layers SET name=?,color=?,visible=?,symbol=?,group_id=?,line_dash=?,min_zoom=?,max_zoom=?,size=?,show_labels=?,fill_opacity=? WHERE id=?',
+          [name, color, vis, symbol, group_id, line_dash, minZ, maxZ, sz, lbl, fillOp, req.params.id]);
+      }
+    })();
+    const rev = (get(d, 'SELECT rev FROM kml_layers WHERE id=?', [req.params.id]) || {}).rev || 0;
+    res.json(synced ? { success: true, rev, geojson: synced } : { success: true, rev });
   }));
 
   // Стиль слоя по атрибутам: { colorBy, mode, colors, classes, labelField, labelSize }
@@ -679,7 +694,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
       LEFT JOIN sites s ON l.site_id=s.id LEFT JOIN bases b ON l.base_id=b.id`;
     const p = [], where = [];
     if (user) { where.push('l.user_name=?'); p.push(user); }
-    if (today === '1') { where.push("date(l.created_at)=date('now')"); }
+    if (today === '1') { where.push("date(l.created_at,'localtime')=date('now','localtime')"); }
     if (where.length) sql += ' WHERE ' + where.join(' AND ');
     sql += ' ORDER BY l.created_at DESC LIMIT 200';
     res.json(all(db(), sql, p));

@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════
 
 const path = require('path');
+const localDay = (d = new Date()) => { const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };   // местная дата сервера
 const fs   = require('fs');
 const AdmZip = require('adm-zip');
 const multer = require('multer');
@@ -578,7 +579,7 @@ module.exports = (app, getDb, L, opts = {}) => {
         const lat = safeNum(bh.lat ?? bh.manual_lat, -90, 90);
         const lng = safeNum(bh.lng ?? bh.manual_lng, -180, 180);
         const depth = safeNum(bh.planned_depth_m, 0, 10000);
-        const drillDate = clipStr(bh.drill_date, 30) || new Date().toISOString().slice(0, 10);
+        const drillDate = clipStr(bh.drill_date, 30) || localDay();
         const name = clipStr(bh.name, 200) || `Скв-${bh.uuid.slice(0, 6)}`;
 
         // GeoJSON для vol_progress (точка с богатой семантикой)

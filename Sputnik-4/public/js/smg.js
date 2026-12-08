@@ -78,7 +78,7 @@ function smgAllPlanDateStrs(vol){
   const cycleStart=new Date(vol.plan_start);
   while(cur<=end){
     const diff=Math.round((cur-cycleStart)/86400000);
-    if(diff%5!==4)res.push(cur.toISOString().split('T')[0]);
+    if(diff%5!==4)res.push(localDay(cur));
     cur.setDate(cur.getDate()+1);
   }
   return res;
@@ -137,7 +137,7 @@ function smgPlanToDate(vol, prog) {
   if (!vol.plan_start || !vol.plan_end) return 0;
   const allDates = smgAllPlanDateStrs(vol);
   if (!allDates.length) return 0;
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDay();
   const datesUpToToday = allDates.filter(ds => ds <= todayStr);
   if (!datesUpToToday.length) return 0;
   const allManual = {};
@@ -216,7 +216,8 @@ async function smgLoadAndRender(){
   document.getElementById('smg-body').innerHTML='<div class="empty"><div class="empty-i">⏳</div>Загрузка...</div>';
   try{
     const r=await fetch(API+'/sites/'+smgSiteId);
-    smgSiteData=await r.json();
+    const j=await r.json(); if(!r.ok||!j||j.error)throw new Error(j&&j.error||r.status);
+    smgSiteData=j;
   }catch(e){document.getElementById('smg-body').innerHTML='<div class="empty">Ошибка загрузки</div>';return;}
   smgRender();
 }
@@ -249,7 +250,7 @@ function smgRender(){
   const days=smgDaysInMonth();
   const vols=smgSiteData.volumes||[];
   const prog=smgSiteData.vol_progress||[];
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const todayDayNum=new Date().getFullYear()===smgYear&&new Date().getMonth()===smgMonth?new Date().getDate():null;
 
   if(!vols.length){
@@ -1418,7 +1419,7 @@ function smgExportExcel(){
   const site=smgSiteData;
   const vols=site.volumes||[];
   const prog=site.vol_progress||[];
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const wb=XLSX.utils.book_new();
 
   // Determine month range: from earliest plan_start to latest plan_end across all volumes
@@ -1636,8 +1637,8 @@ function smgToolbarInit(){
 // ═══════════════════════════════════════════════════════════
 let _alertsDismissed=false;
 function buildAlerts(){
-  const today=new Date().toISOString().split('T')[0];
-  const in3=new Date(Date.now()+3*86400000).toISOString().split('T')[0];
+  const today=localDay();
+  const in3=localDay(new Date(Date.now()+3*86400000));
   const alerts=[];
   sites.forEach(s=>{
     const tasks=s.tasks||[];
@@ -1911,7 +1912,7 @@ async function handlePhotoUpload(ev,refType,refId){
 
 async function showDailyDigest(){
   // Only show once per day per browser
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   const lastShown=localStorage.getItem('digest_shown');
   if(lastShown===today)return;
   try{

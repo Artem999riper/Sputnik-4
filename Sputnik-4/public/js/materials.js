@@ -3,7 +3,7 @@ async function openActualizeModal(matId){
   for(const b of bases){const m=(b.materials||[]).find(m=>m.id===matId);if(m){mat=m;break;}}
   if(!mat&&currentObj)mat=(currentObj.materials||[]).find(m=>m.id===matId);
   if(!mat)return;
-  const today=new Date().toISOString().split('T')[0];
+  const today=localDay();
   showModal('📝 Движение материала — '+esc(mat.name),
     '<div class="fgr fone">'
     +'<div style="background:var(--s2);border-radius:var(--rs);padding:8px 12px;margin-bottom:10px;text-align:center">'

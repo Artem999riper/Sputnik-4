@@ -1,4 +1,5 @@
 const { v4: uuid } = require('uuid');
+const localDay = (d = new Date()) => { const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };   // местная дата сервера
 const { all, get, run } = require('../database');
 const { required, wrap } = require('./validate');
 const { trashAndDelete } = require('./realtime');
@@ -24,9 +25,13 @@ module.exports = (app, getDb, L) => {
   }));
 
   app.put('/api/pgk/workers/:id', wrap((req, res) => {
-    const err = required(['name'], req.body);
-    if (err) return res.status(400).json({ error: err });
-    const { name, role, phone, base_id, machine_id, start_date, notes, status } = req.body;
+    // Частичное сохранение: поля, которых нет в запросе, остаются как были
+    // (раньше редактирование из другого окна сбрасывало статус, технику и телефон)
+    const cur = get(db(), 'SELECT * FROM pgk_workers WHERE id=?', [req.params.id]);
+    if (!cur) return res.status(404).json({ error: 'Сотрудник не найден' });
+    const b = Object.assign({}, cur, ...Object.keys(req.body || {}).filter(k => req.body[k] !== undefined).map(k => ({ [k]: req.body[k] })));
+    if (!String(b.name || '').trim()) return res.status(400).json({ error: 'Не указано имя' });
+    const { name, role, phone, base_id, machine_id, start_date, notes, status } = b;
     run(db(), 'UPDATE pgk_workers SET name=?,role=?,phone=?,base_id=?,machine_id=?,start_date=?,notes=?,status=? WHERE id=?',
       [name, role || '', phone || '', base_id || null, machine_id || null, start_date || null, notes || '', status || 'home', req.params.id]);
     res.json({ success: true });
@@ -63,7 +68,7 @@ module.exports = (app, getDb, L) => {
          ORDER BY COALESCE(ws.start_date,'') DESC LIMIT 1) as last_shift_end
       FROM pgk_workers w LEFT JOIN bases b ON w.base_id=b.id ORDER BY w.name`);
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDay();
     for (const w of workers) {
       w.rest_days = w.last_shift_end
         ? Math.max(0, Math.floor((Date.now() - new Date(w.last_shift_end)) / 86400000))
@@ -122,7 +127,7 @@ module.exports = (app, getDb, L) => {
   // Документы, у которых срок кончается в ближайшие N дней (или уже истёк) — для значков и уведомлений
   app.get('/api/pgk/worker-docs/expiring', wrap((req, res) => {
     const days = Math.max(1, Math.min(365, parseInt(req.query.days) || 30));
-    const lim = new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+    const lim = localDay(new Date(Date.now() + days * 864e5));
     res.json(all(db(), `SELECT d.*, w.name AS worker_name FROM worker_docs d JOIN pgk_workers w ON w.id=d.worker_id
       WHERE d.expires IS NOT NULL AND d.expires<>'' AND d.expires<=? AND COALESCE(w.status,'')<>'fired' ORDER BY d.expires`, [lim]));
   }));
@@ -427,7 +432,7 @@ module.exports = (app, getDb, L) => {
     const d = db();
     const id = uuid();
     run(d, 'INSERT INTO fuel_transactions(id,base_id,fuel_type,delta,notes,op_date)VALUES(?,?,?,?,?,?)',
-      [id, base_id, fuel_type, delta, notes || '', op_date || new Date().toISOString().split('T')[0]]);
+      [id, base_id, fuel_type, delta, notes || '', op_date || localDay()]);
     // Update reserve
     const existing = get(d, 'SELECT * FROM fuel_reserves WHERE base_id=? AND fuel_type=?', [base_id, fuel_type]);
     if (existing) {
@@ -518,7 +523,7 @@ module.exports = (app, getDb, L) => {
     const rows = all(d, `SELECT vp.work_date, vp.completed, vp.amount2, vp.worker_ids, v.unit, v.measure_json, v.name AS vol, s.name AS site
       FROM vol_progress vp JOIN volumes v ON v.id=vp.volume_id LEFT JOIN sites s ON s.id=vp.site_id
       WHERE COALESCE(vp.row_type,'fact')='fact' AND COALESCE(vp.worker_ids,'')<>''`);
-    const day = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    const day = n => localDay(new Date(Date.now() - n * 864e5));
     const d7 = day(7), d30 = day(30), today = day(0);
     const out = {};
     for (const b of brs) {
@@ -614,7 +619,7 @@ module.exports = (app, getDb, L) => {
       : all(d, "SELECT * FROM pgk_equipment WHERE responsible=? ORDER BY name", [responsible]);
     if (!items.length) return res.status(404).json({ error: 'У этого сотрудника нет закреплённого оборудования' });
     const buf = await generateEquipActDocx(responsible, items);
-    const fname = `Акт_${responsible.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.docx`;
+    const fname = `Акт_${responsible.replace(/\s+/g, '_')}_${localDay()}.docx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fname)}`);
     res.send(buf);

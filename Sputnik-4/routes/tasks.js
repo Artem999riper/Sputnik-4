@@ -1,4 +1,5 @@
 const { v4: uuid } = require('uuid');
+const localDay = (d = new Date()) => { const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };   // местная дата сервера
 const { all, get, run } = require('../database');
 const { required, wrap } = require('./validate');
 const { trashAndDelete } = require('./realtime');
@@ -82,7 +83,7 @@ module.exports = (app, getDb, L) => {
     const confirmations = gtJSON(task.confirmations, []);
     const allConfirmed = responsibles.length === 0 || responsibles.every(r => confirmations.includes(r));
     if (!allConfirmed) return res.status(400).json({ error: 'Не все ответственные подтвердили' });
-    const closedAt = new Date().toISOString().split('T')[0];
+    const closedAt = localDay();
     run(d, 'UPDATE global_tasks SET status=?,closed_at=? WHERE id=?', ['done', closedAt, req.params.id]);
     L(task.site_id, task.base_id, 'Задача завершена', task.title, user_name || 'Система');
     res.json({ ok: true });

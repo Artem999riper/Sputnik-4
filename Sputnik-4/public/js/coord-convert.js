@@ -564,7 +564,7 @@ function cvCopyBatch() { cvCopy(_cvRows(false).map(r => r.join('\t')).join('\n')
 function cvExport(fmt) {
   const ok = (CV.results || []).filter(r => !r.err);
   if (!ok.length) { toast('Нет пересчитанных точек', 'warn'); return; }
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDay();
   const sysName = (ok[0].dstName || '').replace(/[^\wА-Яа-яЁё\-]+/g, '_');
   const dl = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); };
   if (fmt === 'xlsx') {

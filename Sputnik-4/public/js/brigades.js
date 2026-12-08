@@ -340,5 +340,5 @@ function _brExportList(list){
   });
   const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[{wch:18},{wch:20},{wch:12},{wch:20},{wch:26},{wch:18},{wch:10},{wch:24},{wch:24},{wch:24}];
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:9}}];
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Бригады');XLSX.writeFile(wb,`Бригады_${new Date().toISOString().slice(0,10)}.xlsx`);toast('Excel сохранён','ok');
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Бригады');XLSX.writeFile(wb,`Бригады_${localDay()}.xlsx`);toast('Excel сохранён','ok');
 }

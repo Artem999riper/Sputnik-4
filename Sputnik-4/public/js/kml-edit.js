@@ -15,7 +15,7 @@ function kmlEditGeometry(layerId, fIdx) {
   if (!/^(Point|LineString|Polygon|MultiLineString|MultiPolygon)$/.test(f.geometry.type)) { toast('Этот тип геометрии не редактируется', 'warn'); return; }
   if (_kgeActive) _kgeStop(false);
   if (typeof switchView === 'function') switchView('map');
-  _kge = { layerId, fIdx, geom: JSON.parse(JSON.stringify(f.geometry)), orig: JSON.stringify(f.geometry), undo: [], markers: [], preview: null, hidden: [] };
+  _kge = { layerId, fIdx, uid: (f.properties || {})._uid || null, geom: JSON.parse(JSON.stringify(f.geometry)), orig: JSON.stringify(f.geometry), undo: [], markers: [], preview: null, hidden: [] };
   _kgeActive = true;
   // Приглушить исходный объект на карте, чтобы не мешал
   try {
@@ -221,20 +221,25 @@ async function _kgeStop(save) {
     try {
       const gj = JSON.parse(l.geojson);
       const feats = gj.type === 'FeatureCollection' ? gj.features : [gj];
+      // объект — по _uid (пока правили вершины, другой мог добавить/удалить объекты и номера сдвинулись)
+      const at = (fs, i) => { if (k.uid) { const j = fs.findIndex(x => x && x.properties && x.properties._uid === k.uid); if (j >= 0) return j; } return i; };
+      k.fIdx = at(feats, k.fIdx);
+      if (!feats[k.fIdx]) throw new Error('объект удалён другим пользователем');
       const before = JSON.stringify(feats[k.fIdx].geometry);
       feats[k.fIdx].geometry = _kgeClosed();
       const save1 = async str => {
-        await fetch(`${API}/layers/${k.layerId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: l.name, color: l.color, visible: l.visible ? 1 : 0, symbol: l.symbol || '', group_id: l.group_id || '',
-            line_dash: l.line_dash || 'solid', min_zoom: l.min_zoom, max_zoom: l.max_zoom, size: l.size, show_labels: !!l.show_labels, geojson: str }) });
-        l.geojson = str;
+        const r = await fetch(`${API}/layers/${k.layerId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ geojson: str }) });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ('HTTP ' + r.status)); }
+        let back = null; try { back = (await r.clone().json()).geojson || null; } catch (e) {}
+        l.geojson = back || str;
         if (typeof renderLayerGroups === 'function') renderLayerGroups();
       };
       await save1(JSON.stringify(gj));
       // ↩ Отменить — вернуть прежнюю геометрию объекта
       TK.undoBar('Геометрия сохранена', async () => {
         const g2 = JSON.parse(l.geojson); const f2 = g2.type === 'FeatureCollection' ? g2.features : [g2];
-        if (f2[k.fIdx]) f2[k.fIdx].geometry = JSON.parse(before);
+        const i2 = k.uid ? f2.findIndex(x => x && x.properties && x.properties._uid === k.uid) : k.fIdx;
+        if (f2[i2]) f2[i2].geometry = JSON.parse(before);
         await save1(JSON.stringify(g2));
       });
     } catch (e) { toast('Не удалось сохранить: ' + e.message, 'err'); }

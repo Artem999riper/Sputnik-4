@@ -1,4 +1,5 @@
 const { v4: uuid } = require('uuid');
+const localDay = (d = new Date()) => { const z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };   // местная дата сервера
 const { all, get, run } = require('../database');
 const { wrap } = require('./validate');
 const { trashAndDelete } = require('./realtime');
@@ -66,7 +67,7 @@ module.exports = (app, getDb, L) => {
     const order = get(d, 'SELECT * FROM cargo_orders WHERE id=?', [req.params.id]);
     if (!order) return res.status(404).json({ error: 'Not found' });
     if (!order.base_id) return res.status(400).json({ error: 'Нет базы назначения' });
-    const today = actual_arrive || new Date().toISOString().split('T')[0];
+    const today = actual_arrive || localDay();
     let items = tryJSON(order.items, []);
 
     const pushed = [];
