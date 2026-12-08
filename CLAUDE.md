@@ -54,6 +54,10 @@ Chromium). Also available as Admin → Обновление → «🧪 Само�
 
 No framework, no bundler — raw DOM manipulation via `getElementById`/`innerHTML`.
 
+- `public/js/lazy-libs.js` — XLSX, Chart, html2canvas are NOT in index.html: loaded in the background after start, or synchronously on first access to `window.XLSX`/`Chart`/`html2canvas` (code using them needs no changes)
+- `server.js` serves index.html with `?v=<size+mtime>` on every local js/css/vendor URL; such URLs get `Cache-Control: immutable` (1 year), unversioned ones stay `no-cache`
+- `public/js/tb-fit.js` — header overflow («Ещё ▾»), coordinate bar vs map toolbar overlap
+
 **Real-time updates**
 
 SSE endpoint `/api/events` broadcasts changes to all connected clients. After any write operation, the server calls `broadcast()` from `realtime.js` so all tabs stay in sync.
