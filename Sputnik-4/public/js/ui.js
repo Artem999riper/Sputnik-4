@@ -316,7 +316,7 @@ function renderNotifPanel(){
   list.innerHTML=_notifs.map(n=>{
     const isCargo = n.ref_type==='cargo' || n.type==='cargo_assigned';
     const icon = isCargo ? '🚛' : '📋';
-    return `<div class="np-item${n.is_read?'':' unread'}" onclick="notifClick('${escAttr(n.id)}','${escAttr(n.ref_id||'')}')">
+    return `<div class="np-item${n.is_read?'':' unread'}" onclick="notifClick(${jsq(n.id)},${jsq(n.ref_id||'')})">
       <div class="np-icon">${icon}</div>
       <div class="np-body">
         <div class="np-title">${esc(n.title)}</div>
@@ -425,15 +425,15 @@ function doGlobalSearch(q){
     const r=await fetch(`${API}/search?q=${encodeURIComponent(q)}`).then(r=>r.json());
     let html='';
     const section=(label,icon,items,render)=>items.length?`<div class="gsr-section">${icon} ${label}</div>${items.map(render).join('')}`:'';
-    html+=section('Объекты','📍',r.sites||[],s=>`<div class="gsr-item" onclick="closeGlobalSearch();selectSite('${escAttr(s.id)}');switchView('map')">
+    html+=section('Объекты','📍',r.sites||[],s=>`<div class="gsr-item" onclick="closeGlobalSearch();selectSite(${jsq(s.id)});switchView('map')">
       <span class="gsr-item-icon">📍</span><div><div class="gsr-item-main">${esc(s.name)}</div><div class="gsr-item-sub">${esc(s.client||'')} · ${s.completion_percent}%</div></div></div>`);
-    html+=section('Базы','🏕',r.bases||[],b=>`<div class="gsr-item" onclick="closeGlobalSearch();selectBase('${escAttr(b.id)}');switchView('map')">
+    html+=section('Базы','🏕',r.bases||[],b=>`<div class="gsr-item" onclick="closeGlobalSearch();selectBase(${jsq(b.id)});switchView('map')">
       <span class="gsr-item-icon">🏕</span><div><div class="gsr-item-main">${esc(b.name)}</div></div></div>`);
-    html+=section('Сотрудники','👤',r.workers||[],w=>`<div class="gsr-item" onclick="closeGlobalSearch();${w.base_id?`switchView('map');selectBase('${escAttr(w.base_id)}')`:`switchView('workers')`}">
+    html+=section('Сотрудники','👤',r.workers||[],w=>`<div class="gsr-item" onclick="closeGlobalSearch();${w.base_id?`switchView('map');selectBase(${jsq(w.base_id)})`:`switchView('workers')`}">
       <span class="gsr-item-icon">👤</span><div><div class="gsr-item-main">${esc(w.name)}</div><div class="gsr-item-sub">${esc(w.role||'')}${w.phone?' · '+esc(w.phone):''}</div></div></div>`);
-    html+=section('Техника','🚛',r.machinery||[],m=>`<div class="gsr-item" onclick="closeGlobalSearch();flyToMach('${escAttr(m.id)}');switchView('map')">
+    html+=section('Техника','🚛',r.machinery||[],m=>`<div class="gsr-item" onclick="closeGlobalSearch();flyToMach(${jsq(m.id)});switchView('map')">
       <span class="gsr-item-icon">🚛</span><div><div class="gsr-item-main">${esc(m.name)}</div><div class="gsr-item-sub">${esc(m.type||'')} ${esc(m.plate_number||'')}</div></div></div>`);
-    html+=section('Задачи','✅',r.tasks||[],t=>`<div class="gsr-item" onclick="closeGlobalSearch();selectSite('${escAttr(t.site_id)}');switchView('map')">
+    html+=section('Задачи','✅',r.tasks||[],t=>`<div class="gsr-item" onclick="closeGlobalSearch();selectSite(${jsq(t.site_id)});switchView('map')">
       <span class="gsr-item-icon">✅</span><div><div class="gsr-item-main">${esc(t.title)}</div><div class="gsr-item-sub">${esc(t.site_name||'')} · ${t.status==='done'?'Выполнено':'Открыта'}</div></div></div>`);
     if(!html) html='<div style="padding:20px;text-align:center;color:var(--tx3);font-size:12px">Ничего не найдено</div>';
     document.getElementById('gsearch-results').innerHTML=html;

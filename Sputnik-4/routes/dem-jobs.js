@@ -163,6 +163,7 @@ module.exports = (app, getDb, { demProcessor, broadcast }) => {
     const p = b.params || {};
     if (kind === 'dem' && !(p.bbox && p.bbox.minLat != null)) return res.status(400).json({ error: 'Не указана область (bbox)' });
     if (kind === 'batch' && !(Array.isArray(p.items) && p.items.length)) return res.status(400).json({ error: 'Нет участков для выгрузки' });
+    const tileErr = require('./tile-hosts').checkTileUrl(p.satSourceUrl); if (tileErr) return res.status(400).json({ error: tileErr });
     const id = uuid();
     const fname = String(b.file_name || (kind === 'batch' ? 'ArcticDEM_пакет.zip' : 'ArcticDEM.zip')).replace(/[\\/:*?"<>|]+/g, '_');
     run(db(), 'INSERT INTO dem_jobs(id,kind,title,params_json,file_name,user_name) VALUES(?,?,?,?,?,?)',

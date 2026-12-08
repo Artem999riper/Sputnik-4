@@ -101,7 +101,7 @@ function tabVolumes(pb) {
         ${v.layer_id ? `<button class="btn bp bxs" onclick="volShowLayer('${v.id}');volMarkStart('${v.layer_id}')" title="Щелчками по объектам на карте отмечать выполнение (с текущими исполнителями)">✅ Отмечать</button>
           <button class="btn bs bxs" onclick="volShowLayer('${v.id}')" title="Показать слой и приблизить">🗺 На карте</button>
           <button class="btn bs bxs" onclick="volShowLayer('${v.id}',true)" title="Таблица атрибутов: выполнено, дата, факт">📋 Таблица</button>
-          ${layer && typeof featSemReport === 'function' ? `<button class="btn bs bxs" onclick="featSemReport(['${escAttr(layer.id)}'],'${escAttr(v.name + ' — ' + (o.name || ''))}')" title="Ведомость выработок в Excel: координаты, глубина план/факт, УГВ, ММГ, разрез…">📑 Ведомость</button>` : ''}`
+          ${layer && typeof featSemReport === 'function' ? `<button class="btn bs bxs" onclick="featSemReport([${jsq(layer.id)}],${jsq(v.name + ' — ' + (o.name || ''))})" title="Ведомость выработок в Excel: координаты, глубина план/факт, УГВ, ММГ, разрез…">📑 Ведомость</button>` : ''}`
         : `<button class="btn bp bxs" onclick="volAddProgress('${v.id}')">＋ Выполнение</button>`}
         ${t.pct < 100 && (v.layer_id ? layer : (+v.amount || 0) > 0) ? `<button class="btn bs bxs vl-close" onclick="volCompleteAll('${v.id}')" title="Отметить объём выполненным целиком — закрыть недостающее">☑ Выполнен</button>` : ''}
         <button class="btn bs bxs" onclick="volEditModal('${v.id}')" title="Изменить объём">✏️</button>
@@ -111,7 +111,7 @@ function tabVolumes(pb) {
           <span class="vl-d">${fmt(p.work_date)}</span>
           <span class="vl-a">+${_vlN(p.completed)}${p.amount2 ? ` · ${_vlN(p.amount2)} ${esc((m.second || {}).unit || '')}` : ''}</span>
           <span class="vl-n" title="${escAttr(p.notes || '')}">${esc(p.notes || '')}</span>
-          ${p.source === 'kml' ? `<button class="btn bg bxs" title="Показать объект на карте" onclick="volZoomFeature('${v.layer_id}','${escAttr(p.feature_uid || '')}')">🔍</button>`
+          ${p.source === 'kml' ? `<button class="btn bg bxs" title="Показать объект на карте" onclick="volZoomFeature('${v.layer_id}',${jsq(p.feature_uid || '')})">🔍</button>`
             : `<button class="btn bg bxs" onclick="volEditProgress('${p.id}')">✏️</button><button class="btn bg bxs" onclick="volDelProgress('${p.id}')">🗑</button>`}
         </div>`).join('') : '<div class="vl-empty">Пока ничего не выполнено</div>'}</div>` : ''}
     </div>`;
@@ -133,7 +133,7 @@ function tabVolumes(pb) {
         ${vols.length ? `<label class="vl-hide" title="Выполненные на 100% — вниз, в свёрнутый блок (и в плашке «Объёмы» на карте)"><input type="checkbox" ${volHideDone() ? 'checked' : ''} onchange="volSetHideDone(this.checked)"> Скрыть выполненные</label>` : ''}
         <button class="btn bg bsm" onclick="volEditModal()">＋ Объём</button>
         <button class="btn bs bsm" onclick="openDailyProgressModal()" title="Выполнение за день">📆 За день</button>
-        ${vols.some(v => v.layer_id) && typeof featSemSiteReport === 'function' ? `<button class="btn bs bsm" onclick="featSemSiteReport('${escAttr(o.id)}')" title="Ведомость выработок по всем объёмам объекта (Excel)">📑 Ведомость</button>` : ''}
+        ${vols.some(v => v.layer_id) && typeof featSemSiteReport === 'function' ? `<button class="btn bs bsm" onclick="featSemSiteReport(${jsq(o.id)})" title="Ведомость выработок по всем объёмам объекта (Excel)">📑 Ведомость</button>` : ''}
       </div></div>
     <div class="vl-exec" onclick="volExecEdit()" title="Кто выполняет: подставляется при отметках на карте">Исполнители: <b>${esc(volExecLabel())}</b> ✏️</div>
     ${vols.length ? secs : `<div class="empty"><div class="empty-i">📋</div>Нет объёмов<div style="font-size:11px;margin-top:6px;color:var(--tx3)">Объём — это слой KML (скважины, профили, площадки) или ручной объём без карты.<br>Выполнение отмечается прямо на объектах слоя: ПКМ → «✅ Выполнить».</div></div>`}`;
@@ -597,13 +597,13 @@ function volKmlRenderCats() {
   const el = document.getElementById('kml-cats'); if (!el) return;
   const ss = _vlpSites(), all = _vlpLayers();
   if (VLP.site !== 'ALL' && !ss.some(s => s.id === VLP.site)) VLP.site = 'ALL';
-  const row = (id, label, ls, n) => `<div class="kml-cat-row ${VLP.site === id ? 'active' : ''}" onclick="VLP.site='${escAttr(id)}';renderKmlPanel()">
-    <input type="checkbox" ${ls.some(l => lvis(l)) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="volKmlBulkVis('${escAttr(id)}',this.checked)" style="cursor:pointer;flex-shrink:0">
+  const row = (id, label, ls, n) => `<div class="kml-cat-row ${VLP.site === id ? 'active' : ''}" onclick="VLP.site=${jsq(id)};renderKmlPanel()">
+    <input type="checkbox" ${ls.some(l => lvis(l)) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="volKmlBulkVis(${jsq(id)},this.checked)" style="cursor:pointer;flex-shrink:0">
     <span class="kml-cat-label" title="${escAttr(label)}">${label}</span><span class="kml-cat-count">${n}</span></div>`;
   const lsOf = s => s.vols.map(v => (layers || []).find(l => l.id === v.layer_id)).filter(Boolean);
   el.innerHTML = row('ALL', '📦 Все объекты', all, all.length)
     + ss.map(s => { const o = (sites || []).find(x => x.id === s.id); return row(s.id, `🏗 ${esc(s.name)}${o ? ` <small style="color:var(--tx3)">${o.completion_percent || 0}%</small>` : ''}`, lsOf(s), s.vols.length); }).join('')
-    + `<div class="kml-cat-actions"><button class="btn bs bxs" onclick="volEditModal(null${VLP.site !== 'ALL' ? `,{draft:{site_id:'${escAttr(VLP.site)}'}}` : ''})">＋ Объём</button></div>
+    + `<div class="kml-cat-actions"><button class="btn bs bxs" onclick="volEditModal(null${VLP.site !== 'ALL' ? `,{draft:{site_id:${jsq(VLP.site)}}}` : ''})">＋ Объём</button></div>
       <div class="vl-hint" style="padding:6px 8px">Слой попадает сюда, когда он — объём объекта (ПКМ по слою → «📦 Сделать объёмом объекта…»).</div>`;
 }
 function volKmlRenderPane() {
@@ -621,7 +621,7 @@ function volKmlRenderPane() {
   ss.forEach(s => {
     if (_kmlQ && !s.vols.some(v => vm(s, v))) return;
     const o = (sites || []).find(x => x.id === s.id);
-    html += `<div class="vlp-site" onclick="selectSite('${escAttr(s.id)}')" title="Открыть объект">🏗 ${esc(s.name)}<span><a href="#" class="fsem-rep" onclick="event.preventDefault();event.stopPropagation();featSemSiteReport('${escAttr(s.id)}')" title="Ведомость выработок по всем объёмам объекта (Excel)">📑 ведомость</a> ${o ? `готовность ${o.completion_percent || 0}%` : ''}</span></div>`;
+    html += `<div class="vlp-site" onclick="selectSite(${jsq(s.id)})" title="Открыть объект">🏗 ${esc(s.name)}<span><a href="#" class="fsem-rep" onclick="event.preventDefault();event.stopPropagation();featSemSiteReport(${jsq(s.id)})" title="Ведомость выработок по всем объёмам объекта (Excel)">📑 ведомость</a> ${o ? `готовность ${o.completion_percent || 0}%` : ''}</span></div>`;
     const cats = [...new Set(s.vols.map(v => v.category || 'geology'))].sort((a, b) => Object.keys(secs).indexOf(a) - Object.keys(secs).indexOf(b));
     cats.forEach(c => {
       if (_kmlQ && !s.vols.some(v => (v.category || 'geology') === c && vm(s, v))) return;
@@ -635,10 +635,10 @@ function volKmlRenderPane() {
           name: `<b>${esc(v.name)}</b>`, cls: 'vlp-row', noPin: true,
           sub: `<div class="vlp-prog"><div class="pbt"><div class="pbf" style="width:${t.pct}%;background:${t.pct >= 100 ? 'var(--grn)' : 'var(--acc)'}"></div></div>
             <b style="color:${t.pct >= 100 ? 'var(--grn)' : 'var(--acc)'}">${t.pct}%</b></div>${volLine(v, t)}${l.name !== v.name ? ` · <span title="Слой">🗂 ${esc(l.name)}</span>` : ''}${typeof featSemBadges === 'function' ? featSemBadges(l, v) : ''}`,
-          btns: `<button class="kml-icon-btn" onclick="volMarkStart('${escAttr(l.id)}')" title="Отмечать выполнение щелчками на карте">✅</button>
-            <button class="kml-icon-btn" onclick="kmlAttrTable('${escAttr(l.id)}')" title="Таблица: выполнено, дата, факт">📋</button>
-            <button class="kml-icon-btn" onclick="featSemReport(['${escAttr(l.id)}'],'${escAttr(v.name + (v.site_name ? ' — ' + v.site_name : ''))}')" title="Ведомость выработок в Excel">📑</button>
-            <button class="kml-icon-btn" onclick="volOpenEdit('${escAttr(v.id)}')" title="Изменить объём">✏️</button>`,
+          btns: `<button class="kml-icon-btn" onclick="volMarkStart(${jsq(l.id)})" title="Отмечать выполнение щелчками на карте">✅</button>
+            <button class="kml-icon-btn" onclick="kmlAttrTable(${jsq(l.id)})" title="Таблица: выполнено, дата, факт">📋</button>
+            <button class="kml-icon-btn" onclick="featSemReport([${jsq(l.id)}],${jsq(v.name + (v.site_name ? ' — ' + v.site_name : ''))})" title="Ведомость выработок в Excel">📑</button>
+            <button class="kml-icon-btn" onclick="volOpenEdit(${jsq(v.id)})" title="Изменить объём">✏️</button>`,
         });
       });
     });

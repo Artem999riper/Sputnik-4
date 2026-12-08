@@ -120,7 +120,7 @@ function renderSiteStatsOverlay(site){
          <tbody>${rows}${!vols.length?'<tr><td colspan="7" style="padding:4px 0;color:#16a34a">🎉 Все объёмы выполнены</td></tr>':''}</tbody>
        </table>
        ${nDone?`<div style="margin-top:4px;font-size:11px;color:#16a34a" title="Скрыты галочкой «Скрыть выполненные» во вкладке «Объёмы»">✅ выполнено полностью и скрыто: ${nDone}</div>`:''}
-       ${vols.some(v=>v.layer_id)&&typeof featSemSiteReport==='function'?`<div style="margin-top:6px;text-align:right"><button class="btn bs bxs" onclick="event.stopPropagation();featSemSiteReport('${escAttr(site.id)}')" title="Ведомость выработок по всем объёмам объекта (Excel)">📑 Ведомость выработок</button></div>`:''}
+       ${vols.some(v=>v.layer_id)&&typeof featSemSiteReport==='function'?`<div style="margin-top:6px;text-align:right"><button class="btn bs bxs" onclick="event.stopPropagation();featSemSiteReport(${jsq(site.id)})" title="Ведомость выработок по всем объёмам объекта (Excel)">📑 Ведомость выработок</button></div>`:''}
      </div>`;
   el.style.display='block';
   setTimeout(_ssoReposition, 240);

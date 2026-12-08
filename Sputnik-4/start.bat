@@ -44,7 +44,7 @@ echo    1.  Start server
 echo    2.  Open in browser
 echo    3.  Reinstall dependencies
 echo    4.  Exit
-echo    5.  Show admin password
+echo    5.  Admin password status
 echo    6.  Reset admin password
 echo    7.  Self-test
 echo    ----------------------------------------

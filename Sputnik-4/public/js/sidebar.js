@@ -232,7 +232,7 @@ function renderLP(){
     return `<div class="lpi">
       <button class="lp-v ${vis?'on':''}" onclick="toggleLV('${l.id}',${vis?0:1})" title="${vis?'Скрыть слой':'Показать слой'}">${vis?'👁':'🚫'}</button>
       <button class="lp-v ${lblOn?'on':''}" onclick="toggleLayerLabels('${l.id}')" title="${lblOn?'Скрыть надписи':'Показать надписи'}" style="font-size:10px;min-width:22px">🏷</button>
-      <div class="lp-dot" style="background:${l.color}" title="Изм. цвет" onclick="editLayer('${l.id}')"></div>
+      <div class="lp-dot" style="background:${escAttr(l.color)}" title="Изм. цвет" onclick="editLayer(${jsq(l.id)})"></div>
       <div style="flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name)}</div>
       <button class="lp-del" onclick="deleteLayer('${l.id}')">✕</button>
     </div>`;

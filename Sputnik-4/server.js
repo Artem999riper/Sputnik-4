@@ -53,13 +53,28 @@ try {
       },
     }),
     limits: { fileSize: 15 * 1024 * 1024 },
+    // только картинки: .html/.svg из загрузок открылись бы от имени программы (чужой скрипт)
+    fileFilter: (req, file, cb) => {
+      const ok = /^\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(path.extname(file.originalname || '')) && /^image\/(jpeg|png|gif|webp|bmp|heic|heif)$/i.test(file.mimetype || '');
+      cb(ok ? null : Object.assign(new Error('Можно загружать только фото (JPG, PNG, GIF, WEBP, HEIC)'), { status: 400 }), ok);
+    },
   });
 } catch(e) { console.warn('multer не установлен — загрузка фото отключена.'); }
 
 // ── EXPRESS SETUP ──────────────────────────────────────────────────────────────
 const app  = express();
 const PORT = process.env.PORT || 3000;
-app.use(cors());
+// Только свои страницы: запрос к API со страницы ДРУГОГО сайта (Origin ≠ адрес сервера)
+// отклоняется. Иначе любой сайт, открытый в браузере на ПК-сервере, получил бы права
+// администратора (запросы с localhost — админские).
+app.use('/api', (req, res, next) => {
+  const o = req.headers.origin;
+  if (!o || o === 'null' && !/^(POST|PUT|PATCH|DELETE)$/.test(req.method)) return next();
+  let host = ''; try { host = new URL(o).host; } catch (e) {}
+  if (host && host === req.headers.host) return next();
+  res.status(403).json({ error: 'Запрос со стороннего сайта отклонён' });
+});
+app.use(cors({ origin: (o, cb) => cb(null, false) }));   // CORS-разрешения чужим сайтам не выдаём
 // Сжатие JSON-ответов (gzip): геометрия слоёв жмётся в 5–10 раз — по медленной сети
 // (Wi-Fi, 10 Мбит) сервер не забивает канал. Маленькие ответы — как есть.
 {
@@ -89,6 +104,19 @@ app.use('/api/layers', express.json({ limit: '200mb' }));   // слои ситу
 app.use('/api/sites', express.json({ limit: '50mb' }));
 app.use('/api/dem', express.json({ limit: '50mb' }));   // выгрузка с ситуацией: объекты слоя «Ситуация»
 app.use(express.json({ limit: '8mb' }));
+// Загруженные файлы — только как картинки: браузер не угадывает тип (nosniff), а всё,
+// что не картинка (html, svg, js…), отдаётся файлом для скачивания и в «песочнице» —
+// иначе загруженная страница выполнилась бы от имени программы.
+app.use('/uploads', (req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(req.path)) {
+    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    return express.static(path.join(__dirname, 'public', 'uploads'), { setHeaders: r => { r.setHeader('Content-Type', 'application/octet-stream'); r.setHeader('Content-Disposition', 'attachment'); } })(req, res, next);
+  }
+  next();
+});
 // Сжатые копии файлов страницы (js, css, html, json, svg): первая загрузка по медленной
 // сети в 3–4 раза меньше. Копия в памяти пересоздаётся, только когда файл изменился;
 // ETag — по размеру и времени файла (повторные заходы получают «304, не изменился»).
@@ -276,7 +304,7 @@ getDb().then(database => {
   routePgk  (app, getDbInstance, L);
   routeCargo(app, getDbInstance, L);
   routeTasks(app, getDbInstance, L);
-  routeField(app, getDbInstance, L);
+  routeField(app, getDbInstance, L, { isAdmin: adminApi.isAdmin });
   routeMto  (app, getDbInstance, L);
   require('./routes/inventory')(app, getDbInstance);
   require('./routes/dem-jobs')(app, getDbInstance, { demProcessor, broadcast: realtime.broadcast });

@@ -42,7 +42,7 @@ function siteForecastHtml(o) {
   else if (f.lateDays != null) head = `📈 При текущем темпе окончание <b>${_sfFmt(f.finish)}</b> — в срок (${_sfFmt(f.end)}), запас ${-f.lateDays} дн.`;
   else head = `📈 При текущем темпе окончание <b>${_sfFmt(f.finish)}</b>`;
   const n = (v, d = 1) => (+v).toLocaleString('ru-RU', { maximumFractionDigits: d });
-  head += ` <a href="#" onclick="event.preventDefault();siteForecastChart('${escAttr(o.id)}')" style="white-space:nowrap;font-weight:700" title="График: факт, план до срока и прогноз по текущему темпу">📈 график</a>`;
+  head += ` <a href="#" onclick="event.preventDefault();siteForecastChart(${jsq(o.id)})" style="white-space:nowrap;font-weight:700" title="График: факт, план до срока и прогноз по текущему темпу">📈 график</a>`;
   return `<div class="ic full ${cls}" style="margin-bottom:8px"><div style="font-size:11px">${head}</div>
     <details style="margin-top:4px"><summary style="cursor:pointer;font-size:10px;color:var(--acc)">по видам работ (темп — в среднем за рабочий день)</summary>
     <table style="width:100%;font-size:10px;margin-top:4px;border-collapse:collapse">${f.vols.map(v => `<tr style="border-top:1px solid var(--bd)">
@@ -114,7 +114,7 @@ async function siteForecastChart(siteId, volId) {
   const sel = volId || '';
   showModal(`📈 Темп и прогноз — ${esc(o.name || '')}`, `<div style="width:100%">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
-      <select id="sfc-v" onchange="siteForecastChart('${escAttr(siteId)}',this.value)" style="max-width:360px"><option value="">Все работы (среднее, %)</option>${vols.map(v => `<option value="${escAttr(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+      <select id="sfc-v" onchange="siteForecastChart(${jsq(siteId)},this.value)" style="max-width:360px"><option value="">Все работы (среднее, %)</option>${vols.map(v => `<option value="${escAttr(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
       <span style="font-size:11px;color:var(--tx3)">темп — в среднем за рабочий день (дни, когда было выполнение); выходные и простои его не занижают</span></div>
     <div id="sfc-svg">${_sfcSvg(o, f, sel)}</div>
     ${_sfcTable(f)}</div>`, [{ label: 'Закрыть', cls: 'bs', fn: closeModal }]);
@@ -216,7 +216,7 @@ async function siteDowntimeList(siteId) {
       ${list.map(x => { const d = iso(x), rest = String(x.details || '').replace(/^\d{2}\.\d{2}\.\d{4}\s*·\s*/, '');
         return `<tr><td style="white-space:nowrap"><b>${_sfFmt(d)}</b></td><td>${esc(rest)}</td><td>${esc(x.user_name || '')}</td>
           <td style="text-align:center" title="${acts.has(d) ? 'В СМГ этот день актирован' : 'В СМГ не актирован'}">${acts.has(d) ? '🟠' : '—'}</td>
-          <td><button class="kml-icon-btn" title="Удалить запись о простое" onclick="siteDowntimeDel('${escAttr(siteId)}','${escAttr(x.id)}','${escAttr(_sfFmt(d))}')">🗑</button></td></tr>`; }).join('')}
+          <td><button class="kml-icon-btn" title="Удалить запись о простое" onclick="siteDowntimeDel(${jsq(siteId)},${jsq(x.id)},${jsq(_sfFmt(d))})">🗑</button></td></tr>`; }).join('')}
     </tbody></table>` : '<div class="vl-hint">Простоев нет.</div>'}</div>`,
     [{ label: 'Закрыть', cls: 'bs', fn: closeModal }, { label: '⛔ Добавить простой…', cls: 'bp', fn: () => { closeModal(); siteDowntime(siteId); } }]);
 }

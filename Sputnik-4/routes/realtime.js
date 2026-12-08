@@ -149,10 +149,27 @@ function trashAndDelete(db, table, id, opts) {
 }
 
 // Восстановить запись (и дочерние) из данных, переданных клиентом.
+// столбцы таблицы (из схемы) — только они попадают в INSERT: имена от клиента в SQL не подставляем
+const _colCache = new Map();
+function _tableCols(db, table) {
+  if (!_colCache.has(table)) { try { _colCache.set(table, new Set(all(db, `PRAGMA table_info(${table})`).map(c => c.name))); } catch (e) { _colCache.set(table, new Set()); } }
+  return _colCache.get(table);
+}
+// фото: только имя файла, без пути — иначе удаление фото дотянется до любого файла на диске
+function _safeRow(table, row) {
+  const r = Object.assign({}, row);
+  if (table === 'photos' && r.filename != null) r.filename = require('path').basename(String(r.filename));
+  return r;
+}
 function restoreFromData(db, data) {
-  const { table, row, children } = data;
+  const { table, children } = data;
   if (!RESTORABLE_TABLES.has(table)) return { ok: false, reason: 'invalid_table' };
-  const cols = Object.keys(row).filter(c => row[c] !== undefined);
+  if (!data.row || typeof data.row !== 'object') return { ok: false, reason: 'no_row' };
+  const row = _safeRow(table, data.row), known = _tableCols(db, table);
+  // id попадает в разметку страниц (onclick="…('id')") — только безопасные символы
+  if (row.id != null && !/^[\w:.-]{1,100}$/.test(String(row.id))) return { ok: false, reason: 'bad_id' };
+  const cols = Object.keys(row).filter(c => row[c] !== undefined && known.has(c));
+  if (!cols.length) return { ok: false, reason: 'no_columns' };
   const ph = cols.map(() => '?').join(',');
   const vals = cols.map(c => row[c]);
   try {
@@ -162,8 +179,10 @@ function restoreFromData(db, data) {
   }
   if (Array.isArray(children)) {
     for (const child of children) {
-      if (!RESTORABLE_TABLES.has(child.table)) continue;
-      const ccols = Object.keys(child.row).filter(c => child.row[c] !== undefined);
+      if (!child || !RESTORABLE_TABLES.has(child.table) || !child.row || typeof child.row !== 'object') continue;
+      child.row = _safeRow(child.table, child.row);
+      const ck = _tableCols(db, child.table), ccols = Object.keys(child.row).filter(c => child.row[c] !== undefined && ck.has(c));
+      if (!ccols.length) continue;
       const cph = ccols.map(() => '?').join(',');
       const cvals = ccols.map(c => child.row[c]);
       try { run(db, `INSERT INTO ${child.table}(${ccols.join(',')}) VALUES(${cph})`, cvals); } catch (e) {}

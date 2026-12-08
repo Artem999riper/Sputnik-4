@@ -229,6 +229,9 @@ module.exports = (app, getDb, L, { broadcast, getPresence, kickClient, setSseGua
   }));
 
   // ── логин админа паролем ─────────────────────────────────
+  const _loginFails = new Map();
+  // пароль в открытом виде больше не храним (раньше — копия для start.bat); старую копию удаляем
+  try { getDb().prepare("DELETE FROM app_settings WHERE key='admin_pw_plain'").run(); } catch (e) {}
   app.post('/api/admin/login', wrap((req, res) => {
     const { password } = req.body || {};
     if (isLoopback(req)) {
@@ -238,7 +241,11 @@ module.exports = (app, getDb, L, { broadcast, getPresence, kickClient, setSseGua
       return res.json({ ok: true, token: tok });
     }
     if (!adminPwSet()) return res.status(400).json({ error: 'Пароль админа ещё не задан (задайте его с ПК-сервера)' });
-    if (!verifyPw(password, setting('admin_pw'))) return res.status(403).json({ error: 'Неверный пароль' });
+    // перебор пароля: не больше 8 неудачных попыток за 10 минут с одного адреса
+    const ip = String(req.ip || ''), now = Date.now(), f = (_loginFails.get(ip) || []).filter(t => now - t < 600000);
+    if (f.length >= 8) return res.status(429).json({ error: 'Слишком много неверных попыток — подождите 10 минут' });
+    if (!verifyPw(password, setting('admin_pw'))) { f.push(now); _loginFails.set(ip, f); return res.status(403).json({ error: 'Неверный пароль' }); }
+    _loginFails.delete(ip);
     const tok = setting('admin_token');
     res.json({ ok: true, token: tok });
   }));
@@ -247,12 +254,10 @@ module.exports = (app, getDb, L, { broadcast, getPresence, kickClient, setSseGua
   app.post('/api/admin/password', wrap((req, res) => {
     if (!isAdmin(req)) return res.status(403).json({ error: 'Только для админа' });
     const { password } = req.body || {};
-    if (!password || String(password).length < 4) return res.status(400).json({ error: 'Минимум 4 символа' });
+    if (!password || String(password).length < 6) return res.status(400).json({ error: 'Минимум 6 символов' });
     setSetting('admin_pw', hashPw(password));
-    // Копия в открытом виде — чтобы можно было посмотреть пароль в start.bat (LAN-инструмент)
-    setSetting('admin_pw_plain', String(password));
-    let tok = setting('admin_token');
-    if (!tok) { tok = crypto.randomBytes(24).toString('hex'); setSetting('admin_token', tok); }
+    // новый пароль — новый токен: прежние входы админа (на других ПК) больше не действуют
+    const tok = crypto.randomBytes(24).toString('hex'); setSetting('admin_token', tok);
     res.json({ ok: true, token: tok });
   }));
 

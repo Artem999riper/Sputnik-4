@@ -337,7 +337,7 @@ function _katTplRender() {
   const rows = KAT._tpl;
   showModal(`🧩 Шаблон полей — «${l.name}»`, `<div style="width:100%;font-size:12px">
     <div style="color:var(--tx3);margin-bottom:8px">Новые объекты этого слоя (нарисованные, поставленные метки) сразу получают эти поля. Значение по умолчанию можно оставить пустым.</div>
-    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">Готовые: ${Object.keys(KAT_TPL_PRESETS).map(k => `<button class="btn bs bxs" onclick="_katTplPreset('${escAttr(k)}')">${esc(k)}</button>`).join('')}
+    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">Готовые: ${Object.keys(KAT_TPL_PRESETS).map(k => `<button class="btn bs bxs" onclick="_katTplPreset(${jsq(k)})">${esc(k)}</button>`).join('')}
       <button class="btn bs bxs" onclick="_katTplPreset('')" title="Взять поля, которые уже есть у объектов слоя">Из полей слоя</button></div>
     <div id="ktp-rows">${rows.map((r, k) => `<div style="display:flex;gap:4px;margin-bottom:4px"><input value="${escAttr(r[0])}" placeholder="поле" style="flex:1" oninput="KAT._tpl[${k}][0]=this.value"><input value="${escAttr(r[1])}" placeholder="по умолчанию" style="flex:1" oninput="KAT._tpl[${k}][1]=this.value"><button class="btn bd bxs" onclick="KAT._tpl.splice(${k},1);_katTplRender()">✕</button></div>`).join('') || '<div style="color:var(--tx3);padding:6px 0">Полей нет</div>'}</div>
     <button class="btn bs bxs" onclick="KAT._tpl.push(['','']);_katTplRender();setTimeout(()=>{const r=document.querySelectorAll('#ktp-rows input');r[r.length-2]&&r[r.length-2].focus()},30)">＋ Поле</button>

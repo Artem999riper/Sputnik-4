@@ -57,7 +57,7 @@ async function openAuditUsers(date) {
         ${u.ips.length ? `<div style="font-size:10px;color:var(--tx3)">💻 ${esc(u.ips.join(', '))}</div>` : ''}</td>
       <td style="white-space:nowrap">${u.first ? t(u.first) : '—'}${u.last ? ' – ' + (u.online && isToday ? 'сейчас' : t(u.last)) : ''}
         ${u.sessions.length ? `<div style="font-size:10px;color:var(--tx3)">${u.sessions.map(s => `${t(s.start)}–${s.end ? t(s.end) : '…'}`).join(', ')}</div>` : ''}</td>
-      <td style="text-align:center">${u.changes ? `<a href="#" onclick="event.preventDefault();openAuditLog({user:'${escAttr(u.user_name)}',date:'${d}'})"><b>${u.changes}</b></a>` : '<span style="color:var(--tx3)">0</span>'}</td>
+      <td style="text-align:center">${u.changes ? `<a href="#" onclick="event.preventDefault();openAuditLog({user:${jsq(u.user_name)},date:'${d}'})"><b>${u.changes}</b></a>` : '<span style="color:var(--tx3)">0</span>'}</td>
       <td style="white-space:normal">${Object.entries(u.by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip" style="margin:1px;display:inline-block">${esc(k)}: ${n}</span>`).join(' ') || ''}</td></tr>`).join('');
   showModal('👥 Кто и что делал', `<div style="min-width:min(760px,90vw)">
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:12px">День:
@@ -91,7 +91,7 @@ async function _auLoad() {
       <div style="width:108px;flex-shrink:0;font-size:10px;color:var(--tx3)">${esc(String(r.at || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3.$2.$1 $4'))}<br>${esc(r.user_name || '—')}</div>
       <div style="flex:1;min-width:0">
         <div style="font-size:12px"><span style="color:var(--tx3)">${esc(r.label)}</span> <b>${esc(r.name || '')}</b> · ${AU_KIND[r.kind] || r.kind}${r.undone ? ' · <i>откачено</i>' : ''}</div>${det}</div>
-      ${canUndo ? `<button class="btn bs bxs" style="align-self:center;flex-shrink:0" onclick="_auRollback('${escAttr(r.id)}')">↩ Откатить</button>` : ''}
+      ${canUndo ? `<button class="btn bs bxs" style="align-self:center;flex-shrink:0" onclick="_auRollback(${jsq(r.id)})">↩ Откатить</button>` : ''}
     </div>`;
   }).join('') : '<div style="padding:16px;text-align:center;color:var(--tx3)">Записей нет</div>';
 }

@@ -102,7 +102,7 @@ function _brCardHtml(br) {
   const person = (w, isDrv) => { const e = _brEff(w), [lbl, col] = _BR_ST[e] || _BR_ST.home;
     const days = w.start_date ? Math.max(0, Math.floor((Date.now() - new Date(w.start_date)) / 864e5)) : null;
     const base = w.base_id ? ((window.bases || []).find(b => b.id === w.base_id) || {}).name : '';
-    return `<div class="brc-p${e === 'fired' ? ' off' : ''}" onclick="event.stopPropagation();if(typeof openWorkerDetail==='function')openWorkerDetail('${escAttr(w.id)}')" title="${escAttr(`${w.name}${w.role ? ' — ' + w.role : ''}\n${lbl}${days != null ? ', ' + days + ' дн.' : ''}${base ? '\n🏕 ' + base : ''}${isDrv ? '\nВодитель — объём не засчитывается' : ''}`)}">
+    return `<div class="brc-p${e === 'fired' ? ' off' : ''}" onclick="event.stopPropagation();if(typeof openWorkerDetail==='function')openWorkerDetail(${jsq(w.id)})" title="${escAttr(`${w.name}${w.role ? ' — ' + w.role : ''}\n${lbl}${days != null ? ', ' + days + ' дн.' : ''}${base ? '\n🏕 ' + base : ''}${isDrv ? '\nВодитель — объём не засчитывается' : ''}`)}">
       <i class="brc-av" style="--c:${col}">${esc(_brIni(w.name))}${isDrv ? '<em>🚗</em>' : ''}</i>
       <span class="brc-pn"><b>${esc(w.name)}</b><small>${esc(w.role || '')}${isDrv ? (/водит/i.test(w.role || '') ? ' · не в зачёт' : (w.role ? ' · ' : '') + 'водитель, не в зачёт') : ''}</small></span>
       <span class="brc-ps" style="color:${col}">${days != null ? days + ' дн.' : lbl}</span></div>`; };
@@ -111,7 +111,7 @@ function _brCardHtml(br) {
         <small>${esc(br.machine_type || (mach && mach.type) || '')}${mach && mach.status ? ` · <span style="color:${mach.status === 'working' ? '#16a34a' : mach.status === 'broken' ? '#dc2626' : '#d97706'}">${mach.status === 'working' ? 'в работе' : mach.status === 'broken' ? 'сломана' : 'простой'}</span>` : ''}</small></div>
       ${drv ? `<span class="brc-drv" title="Водитель — объём не засчитывается">🚗 ${esc(drv.name)}</span>` : '<span class="brc-mute">без водителя</span>'}</div>`
     : `<div class="brc-mach brc-mute">🚛 машина не назначена</div>`;
-  const chips = (ids, names, kind) => (ids || []).map((id, i) => `<span class="brc-chip" onclick="event.stopPropagation();switchView('map');${kind === 'base' ? 'selectBase' : 'selectSite'}('${escAttr(id)}')" title="Открыть на карте">${kind === 'base' ? '🏕' : '📍'} ${esc(names[i] || id)}</span>`).join('');
+  const chips = (ids, names, kind) => (ids || []).map((id, i) => `<span class="brc-chip" onclick="event.stopPropagation();switchView('map');${kind === 'base' ? 'selectBase' : 'selectSite'}(${jsq(id)})" title="Открыть на карте">${kind === 'base' ? '🏕' : '📍'} ${esc(names[i] || id)}</span>`).join('');
   return `<div class="br-card brc" oncontextmenu="event.preventDefault();if(typeof brCtxMenu==='function')brCtxMenu(event,'${bid}')">
     <div class="brc-hd">
       <div class="brc-logo" style="--c:${state[1]}">👥</div>

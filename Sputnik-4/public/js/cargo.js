@@ -96,13 +96,13 @@ function renderGruz(){
               <input type="checkbox" ${isConf?'checked':''} ${isConf?'disabled':''} onchange="gruzConfirm('${o.id}','${w.replace(/'/g,"\'")}',this.checked)" style="cursor:inherit"> ${isConf?'✅':'⬜'} ${esc(w)}${isMe?' (вы)':' ⚠️'}
             </label>`;
           }).join('')}</div>` : '';
-          return confHtml + `<button class="btn ${allConf?'bp':'bs'} bxs" ${allConf?'':'disabled title="Не все подтвердили"'} onclick="${allConf?`gruzSetStatus('${escAttr(o.id)}','transit')`:''}">▶ В путь${allConf?'':'🔒'}</button>`;
+          return confHtml + `<button class="btn ${allConf?'bp':'bs'} bxs" ${allConf?'':'disabled title="Не все подтвердили"'} onclick="${allConf?`gruzSetStatus(${jsq(o.id)},'transit')`:''}">▶ В путь${allConf?'':'🔒'}</button>`;
         })():''}
-        ${o.status==='transit'?`<button class="btn bg2 bxs" onclick="gruzArrived('${escAttr(o.id)}')">✅ Доставлено</button>`:''}
-        ${o.status!=='delivered'&&o.status!=='cancelled'?`<button class="btn bd bxs" onclick="gruzSetStatus('${escAttr(o.id)}','cancelled')">✕ Отмена</button>`:''}
-        <button class="btn bs bxs" onclick="gruzExportExcel('${escAttr(o.id)}')">📤</button>
-        <button class="btn bs bxs" onclick="gruzEditOrder('${escAttr(o.id)}')">✏️</button>
-        <button class="btn bd bxs" onclick="gruzDeleteOrder('${escAttr(o.id)}')">🗑</button>
+        ${o.status==='transit'?`<button class="btn bg2 bxs" onclick="gruzArrived(${jsq(o.id)})">✅ Доставлено</button>`:''}
+        ${o.status!=='delivered'&&o.status!=='cancelled'?`<button class="btn bd bxs" onclick="gruzSetStatus(${jsq(o.id)},'cancelled')">✕ Отмена</button>`:''}
+        <button class="btn bs bxs" onclick="gruzExportExcel(${jsq(o.id)})">📤</button>
+        <button class="btn bs bxs" onclick="gruzEditOrder(${jsq(o.id)})">✏️</button>
+        <button class="btn bd bxs" onclick="gruzDeleteOrder(${jsq(o.id)})">🗑</button>
       </div>
     </div>`;
   };
@@ -134,9 +134,9 @@ function renderGruz(){
         </div>`:''}
         ${o.notes?`<div style="font-size:10px;color:var(--tx2);margin-top:4px">📝 ${esc(o.notes)}</div>`:''}
         <div class="gruz-actions" style="margin-top:6px">
-          <button class="btn bs bxs" onclick="event.stopPropagation();gruzExportExcel('${escAttr(o.id)}')">📤</button>
-          <button class="btn bs bxs" onclick="event.stopPropagation();gruzEditOrder('${escAttr(o.id)}')">✏️</button>
-          <button class="btn bd bxs" onclick="event.stopPropagation();gruzDeleteOrder('${escAttr(o.id)}')">🗑</button>
+          <button class="btn bs bxs" onclick="event.stopPropagation();gruzExportExcel(${jsq(o.id)})">📤</button>
+          <button class="btn bs bxs" onclick="event.stopPropagation();gruzEditOrder(${jsq(o.id)})">✏️</button>
+          <button class="btn bd bxs" onclick="event.stopPropagation();gruzDeleteOrder(${jsq(o.id)})">🗑</button>
         </div>
       </div>
     </div>`;

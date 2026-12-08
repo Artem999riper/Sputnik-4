@@ -275,11 +275,11 @@ function featSemDevList(lid) {
   const rows = c.under.concat(c.over).map(i => ({ i, p: fs[i].properties, dv: featSemDev(l, fs[i].properties) })).sort((a, b) => a.dv.d - b.dv.d);
   showModal(`⚠ Недобур / перебур — ${esc(v ? v.name : l.name)}`, `<div style="min-width:min(520px,88vw)">
     <div class="vl-hint" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Допуск: ± <input id="fs-tol" type="number" min="1" max="100" step="1" value="${featSemTol()}" style="width:60px"> % от плана
-      <button class="btn bs bxs" onclick="localStorage.setItem('drill_tol',document.getElementById('fs-tol').value);kmlInvalidateLayerCache();renderLayerGroups();try{renderKmlPanel()}catch(e){};featSemDevList('${escAttr(lid)}')">Применить</button></div>
+      <button class="btn bs bxs" onclick="localStorage.setItem('drill_tol',document.getElementById('fs-tol').value);kmlInvalidateLayerCache();renderLayerGroups();try{renderKmlPanel()}catch(e){};featSemDevList(${jsq(lid)})">Применить</button></div>
     ${rows.length ? `<table class="ccat-t"><thead><tr><th>Объект</th><th>План, ${esc(u)}</th><th>Факт, ${esc(u)}</th><th>Откл.</th><th></th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${esc(r.p.name || r.p.Name || 'Объект ' + (r.i + 1))}</td><td class="n">${_vlN(r.dv.plan)}</td><td class="n">${_vlN(r.dv.fact)}</td>
         <td class="n" style="color:#dc2626;font-weight:700">${r.dv.d > 0 ? '+' : ''}${r.dv.d.toFixed(0)}% ${r.dv.d < 0 ? 'недобур' : 'перебур'}</td>
-        <td style="white-space:nowrap"><button class="kml-icon-btn" onclick="closeModal();kmlZoomToFeature('${escAttr(lid)}',${r.i})" title="Показать">🔍</button><button class="kml-icon-btn" onclick="closeModal();featSemDialog('${escAttr(lid)}',${r.i})" title="Характеристики и факт">🏷</button><button class="kml-icon-btn" onclick="closeModal();volDoneDialog('${escAttr(lid)}',[${r.i}])" title="Изменить выполнение">⚙️</button></td></tr>`).join('')}
+        <td style="white-space:nowrap"><button class="kml-icon-btn" onclick="closeModal();kmlZoomToFeature(${jsq(lid)},${r.i})" title="Показать">🔍</button><button class="kml-icon-btn" onclick="closeModal();featSemDialog(${jsq(lid)},${r.i})" title="Характеристики и факт">🏷</button><button class="kml-icon-btn" onclick="closeModal();volDoneDialog(${jsq(lid)},[${r.i}])" title="Изменить выполнение">⚙️</button></td></tr>`).join('')}
     </tbody></table>` : '<div class="vl-hint">При этом допуске отклонений нет.</div>'}</div>`,
     [{ label: 'Закрыть', cls: 'bs', fn: closeModal }, ...(rows.length ? [{ label: '⬚ Выделить на карте', cls: 'bp', fn: () => { closeModal(); featSemSelect(lid, 'dev', rows.map(r => r.i)); } }] : [])]);
 }

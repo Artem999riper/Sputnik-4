@@ -44,6 +44,9 @@ const REVISIONS=['Р0','Р1','Р2','Р3','Р4','Р5'];
 // ═══════════════════════════════════════════════════════════
 const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const escAttr=s=>esc(s).replace(/\\/g,'&#92;');
+// Значение как СТРОКА JavaScript внутри обработчика onclick="…": JSON-строка (кавычки и \ экранированы),
+// затем HTML-экранирование атрибута. escAttr внутри '…' не спасает: браузер раскодирует &#39; обратно в '.
+const jsq=s=>escAttr(JSON.stringify(String(s==null?'':s)));
 const v=id=>{const e=document.getElementById(id);return e?e.value:''};
 const un=()=>{const e=document.getElementById('unm');return e?e.value.trim()||'Пользователь':'Пользователь';};
 // Имя для сервера: поле в шапке или сохранённое при входе; пусто — человек ещё не представился

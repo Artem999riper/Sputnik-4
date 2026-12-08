@@ -117,7 +117,7 @@ async function _admRenderOnline(){
         return `<span style="font-size:10px;white-space:nowrap;width:150px;text-align:right;color:${hot?'#dc2626':'var(--tx2)'}" title="${warm?'Только что вошёл или перезагрузил страницу — идёт первая загрузка карты и данных. ':''}За последние минуты: запросов в минуту, трафик в минуту${u.last?'. Последнее действие: '+escAttr(u.last):''}">${warm?'загрузка… · ':''}${u.rpm} запр/мин · ${u.kbpm>=1024?(u.kbpm/1024).toFixed(1)+' МБ':u.kbpm+' КБ'}/мин</span>`;})()}
       <span style="font-size:10px;color:var(--tx3);white-space:nowrap" title="Вкладок: ${p.tabs}">${p.tabs>1?'🗔×'+p.tabs+' · ':''}${fmtSince(p.connectedAt)}</span>
       ${p.clientId===CLIENT_ID?'<span style="font-size:10px;color:var(--acc);white-space:nowrap">это вы</span>'
-        :`<button class="btn bs bxs" style="color:#dc2626;white-space:nowrap" onclick="_admKickMenu(event,'${escAttr(p.clientId)}')" title="Отключить от сервера">⏏ Отключить</button>`}
+        :`<button class="btn bs bxs" style="color:#dc2626;white-space:nowrap" onclick="_admKickMenu(event,${jsq(p.clientId)})" title="Отключить от сервера">⏏ Отключить</button>`}
     </div>`;}).join(''):'<div style="padding:16px;text-align:center;color:var(--tx3);font-size:12px">Никого нет</div>'}
     </div>
     ${blocks.length?`<div style="margin-top:10px;font-size:11px;font-weight:700;color:#b91c1c">🚫 Доступ закрыт (${blocks.length})</div>
@@ -200,7 +200,7 @@ async function _admRenderRights(){
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           ${capKeys.map(k=>`<label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer">
             <input type="checkbox" class="adm-cap" data-key="${key}" data-cap="${k}" ${c.caps&&c.caps[k]===false?'':'checked'}
-              onchange="_admSaveRow('${key}','${escAttr(c.name||'')}')"> ${esc(data.caps[k])}
+              onchange="_admSaveRow('${key}',${jsq(c.name||'')})"> ${esc(data.caps[k])}
           </label>`).join('')}
         </div>
         ${data.sections?(()=>{
@@ -212,8 +212,8 @@ async function _admRenderRights(){
               <th style="padding:2px 6px;color:var(--tx3)">только просмотр</th></tr>
             ${secs.map(sc=>`<tr style="border-top:1px solid var(--bd)"><td style="padding:2px 6px">${esc(data.sections[sc])}</td>
               ${acts.map(a=>`<td style="text-align:center"><input type="checkbox" class="adm-cap" data-key="${key}" data-cap="${sc}.${a}" ${c.caps&&c.caps[sc+'.'+a]===false?'':'checked'}
-                onchange="_admSaveRow('${key}','${escAttr(c.name||'')}')" style="width:auto;margin:0"></td>`).join('')}
-              <td style="text-align:center"><button class="btn bs bxs" title="Запретить создание, правку и удаление" onclick="document.querySelectorAll('.adm-cap[data-key=&quot;${key}&quot;][data-cap^=&quot;${sc}.&quot;]').forEach(x=>x.checked=false);_admSaveRow('${key}','${escAttr(c.name||'')}')">👁</button></td></tr>`).join('')}
+                onchange="_admSaveRow('${key}',${jsq(c.name||'')})" style="width:auto;margin:0"></td>`).join('')}
+              <td style="text-align:center"><button class="btn bs bxs" title="Запретить создание, правку и удаление" onclick="document.querySelectorAll('.adm-cap[data-key=&quot;${key}&quot;][data-cap^=&quot;${sc}.&quot;]').forEach(x=>x.checked=false);_admSaveRow('${key}',${jsq(c.name||'')})">👁</button></td></tr>`).join('')}
           </table></details>`;})():''}
       </div>`;
     }).join(''):'<div style="padding:16px;text-align:center;color:var(--tx3);font-size:12px">Пользователи ещё не заходили</div>'}
@@ -321,7 +321,7 @@ async function _admRenderUpdate(){
     ${snaps.length?`<div style="max-height:150px;overflow:auto;border:1.5px solid var(--bd);border-radius:var(--rs)">${snaps.map(s=>`
       <div style="display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--bd);font-size:11px">
         <span style="flex:1">${esc(s.name)}</span><span style="color:var(--tx3)">${(s.size/1048576).toFixed(1)} МБ</span>
-        <button class="btn bs bxs" onclick="_admUpdRollback('${escAttr(s.name)}')">↩ Откатить</button></div>`).join('')}</div>`
+        <button class="btn bs bxs" onclick="_admUpdRollback(${jsq(s.name)})">↩ Откатить</button></div>`).join('')}</div>`
       :'<div style="font-size:11px;color:var(--tx3)">Копий пока нет — они появятся при первом обновлении.</div>'}`;
 }
 async function _admSelftest(){
@@ -398,7 +398,7 @@ async function _admSaveBasemap(){
 }
 async function _admSavePw(){
   const pw=(document.getElementById('adm-newpw')||{}).value||'';
-  if(pw.length<4){toast('Минимум 4 символа','err');return;}
+  if(pw.length<6){toast('Минимум 6 символов','err');return;}
   try{
     const r=await fetch(`${API}/admin/password`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
     if(!r.ok){const j=await r.json().catch(()=>({}));toast(j.error||'Ошибка','err');return;}
@@ -520,7 +520,7 @@ async function _admRenderDbInfo() {
   _admDbiData = r;
   const totalRows = r.tables.reduce((s, t) => s + t.rows, 0), maxB = Math.max(1, ...r.tables.map(t => t.bytes || 0));
   const dt = v => { if (!v) return ''; const d = new Date(String(v).length <= 10 ? v + 'T12:00:00' : v); return isNaN(d) ? esc(String(v).slice(0, 16)) : d.toLocaleDateString('ru-RU'); };
-  const tblRow = t => `<div class="dbi-row" onclick="_admDbiToggle('${escAttr(t.name)}')">
+  const tblRow = t => `<div class="dbi-row" onclick="_admDbiToggle(${jsq(t.name)})">
       <div class="dbi-nm"><b>${esc(t.desc || t.name)}</b><small>${esc(t.name)}${t.last ? ' · изменено ' + dt(t.last) : ''}</small></div>
       <div class="dbi-n">${t.rows.toLocaleString('ru-RU')}<small>записей</small></div>
       <div class="dbi-b"><span>${t.bytes != null ? _admMB(t.bytes) : ''}</span>${t.bytes != null ? `<i style="width:${Math.max(2, Math.round(t.bytes / maxB * 100))}%"></i>` : ''}</div>
@@ -531,7 +531,7 @@ async function _admRenderDbInfo() {
     // с записями — по месту (больше сверху), пустые — одной строкой
     const full = ts.filter(t => t.rows).sort((a, c) => (c.bytes || 0) - (a.bytes || 0) || c.rows - a.rows), zero = ts.filter(t => !t.rows);
     return `<div class="dbi-sec">${esc(sec)}<span>${n.toLocaleString('ru-RU')} записей${r.sizesExact ? ' · ' + _admMB(bb) : ''}</span></div>${full.map(tblRow).join('')}`
-      + (zero.length ? `<div class="dbi-zero">Пока пусто: ${zero.map(t => `<span title="${escAttr(t.name)}" onclick="_admDbiToggle('${escAttr(t.name)}')">${esc(t.desc || t.name)}</span>`).join(' · ')}</div>${zero.map(t => `<div class="dbi-more" id="dbi-${escAttr(t.name)}"></div>`).join('')}` : '');
+      + (zero.length ? `<div class="dbi-zero">Пока пусто: ${zero.map(t => `<span title="${escAttr(t.name)}" onclick="_admDbiToggle(${jsq(t.name)})">${esc(t.desc || t.name)}</span>`).join(' · ')}</div>${zero.map(t => `<div class="dbi-more" id="dbi-${escAttr(t.name)}"></div>`).join('')}` : '');
   }).join('');
   b.innerHTML = `<div class="dbi">
     <div class="dbi-cards">
@@ -640,7 +640,7 @@ async function _admRenderUsage(){
       <span style="flex:1"></span><span style="color:var(--tx3)">всего: трафик ${_usSz(d.total.bytes)}, время сервера ${_usTime(d.total.ms)}</span></div>
     <div style="font-size:10.5px;color:var(--tx3);margin-bottom:6px">«Действия» — всё, кроме просмотра (правки, выгрузки, экспорт, отчёты…). Полоски — доля трафика и времени сервера. Щелчок по человеку — подробный профиль.</div>
     <div style="max-height:380px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--rs)">
-    ${U.length?U.map(u=>`<div onclick="_admUsUser('${escAttr(u.name)}')" style="padding:7px 10px;border-bottom:1px solid var(--bd);cursor:pointer;font-size:12px" onmouseover="this.style.background='var(--s2)'" onmouseout="this.style.background=''">
+    ${U.length?U.map(u=>`<div onclick="_admUsUser(${jsq(u.name)})" style="padding:7px 10px;border-bottom:1px solid var(--bd);cursor:pointer;font-size:12px" onmouseover="this.style.background='var(--s2)'" onmouseout="this.style.background=''">
       <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="flex:1;min-width:140px">${esc(u.name)}</b>
         <span style="color:var(--tx2)">действий <b>${u.actions}</b></span>
         ${u.jobs?`<span style="color:var(--tx2)">выгрузок рельефа/подложки <b>${u.jobs}</b>${u.jobSec?` (${_usTime(u.jobSec*1000)} обработки)`:''}</span>`:''}
@@ -684,7 +684,7 @@ function _admUsRenderFeatures(box,d){
     ${F.length?F.map(f=>`<div style="padding:7px 10px;border-bottom:1px solid var(--bd);font-size:12px">
       <div style="display:grid;grid-template-columns:minmax(160px,1.3fr) 1fr 50px;gap:8px;align-items:center">
         <b>${esc(f.f)}</b><span style="height:7px;background:var(--s2);border-radius:3px"><i style="display:block;height:100%;width:${f.n/maxN*100}%;background:var(--acc);border-radius:3px"></i></span><b style="text-align:right">${f.n}</b></div>
-      <div style="margin-top:3px;font-size:11px;color:var(--tx2);display:flex;flex-wrap:wrap;gap:4px 10px">${f.users.map(u=>`<a href="#" onclick="event.preventDefault();_admUsUser('${escAttr(u.name)}')" style="color:var(--tx2);text-decoration:none" title="Профиль">${esc(u.name)} — <b>${u.n}</b></a>`).join('')}</div>
+      <div style="margin-top:3px;font-size:11px;color:var(--tx2);display:flex;flex-wrap:wrap;gap:4px 10px">${f.users.map(u=>`<a href="#" onclick="event.preventDefault();_admUsUser(${jsq(u.name)})" style="color:var(--tx2);text-decoration:none" title="Профиль">${esc(u.name)} — <b>${u.n}</b></a>`).join('')}</div>
     </div>`).join(''):`<div style="padding:16px;text-align:center;color:var(--tx3);font-size:12px">${_admUsQ?'Таких функций за этот период не было':'За этот период данных нет — учёт начинается с обновления программы'}</div>`}
     </div>`;
 }

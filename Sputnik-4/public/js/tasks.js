@@ -119,7 +119,7 @@ function renderGTasks(){
 
     const allConfirmed=resp.length>0&&resp.every(r=>conf.includes(r));
     const closeBtn=allConfirmed&&t.status!=='done'
-      ?`<button onclick="gtCloseTask('${escAttr(t.id)}')" style="margin-top:7px;width:100%;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer">✅ Завершить задачу</button>`
+      ?`<button onclick="gtCloseTask(${jsq(t.id)})" style="margin-top:7px;width:100%;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer">✅ Завершить задачу</button>`
       :'';
 
     return `<div class="gt-card prio-${t.priority||'normal'}${overdue?' overdue':''}${t.status==='done'?' done-card':''}">
@@ -129,8 +129,8 @@ function renderGTasks(){
           ${t.description?`<div class="gt-card-desc">${esc(t.description)}</div>`:''}
         </div>
         <div style="display:flex;gap:3px;flex-shrink:0">
-          <button onclick="gtEditTask('${escAttr(t.id)}')" style="background:none;border:none;cursor:pointer;font-size:13px;opacity:.6;padding:0 2px" title="Редактировать">✏️</button>
-          <button onclick="gtDeleteTask('${escAttr(t.id)}')" style="background:none;border:none;cursor:pointer;font-size:13px;opacity:.6;padding:0 2px" title="Удалить">🗑</button>
+          <button onclick="gtEditTask(${jsq(t.id)})" style="background:none;border:none;cursor:pointer;font-size:13px;opacity:.6;padding:0 2px" title="Редактировать">✏️</button>
+          <button onclick="gtDeleteTask(${jsq(t.id)})" style="background:none;border:none;cursor:pointer;font-size:13px;opacity:.6;padding:0 2px" title="Удалить">🗑</button>
         </div>
       </div>
       <div class="gt-card-meta">

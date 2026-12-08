@@ -177,7 +177,7 @@ function crspRecall(key) { try { return JSON.parse(localStorage.getItem('crsp_' 
 // ── ★ Свои системы координат: СК-63 и местные ───────────────
 function crsLibOpen(backPrefix) {
   const rows = CRS_LIB.length ? CRS_LIB.map(l => `<div class="crsl-row"><div style="flex:1;min-width:0"><b>${esc(l.name)}</b>${l.note ? `<div class="crsl-note">${esc(l.note)}</div>` : ''}<code>${esc(l.proj)}</code></div>
-      <button class="btn bs bxs" onclick="crsLibEdit('${escAttr(l.id)}','${escAttr(backPrefix || '')}')">✏️</button><button class="btn bs bxs" onclick="crsLibDel('${escAttr(l.id)}','${escAttr(backPrefix || '')}')">🗑</button></div>`).join('')
+      <button class="btn bs bxs" onclick="crsLibEdit(${jsq(l.id)},${jsq(backPrefix || '')})">✏️</button><button class="btn bs bxs" onclick="crsLibDel(${jsq(l.id)},${jsq(backPrefix || '')})">🗑</button></div>`).join('')
     : '<div class="vl-hint">Пока пусто.</div>';
   showModal('★ Свои системы координат', `<div style="min-width:min(560px,90vw)">
     <div class="vl-hint">Общий справочник для всех пользователей: системы появляются в «Метке по координатам», импорте слоёв и «Пересчёте координат». Сюда вносят районы и зоны <b>СК-63</b> и другие местные системы — по параметрам (центральный меридиан, сдвиги X и Y) или готовой строкой proj4 (например, из .prj, Credo, MapInfo).</div>

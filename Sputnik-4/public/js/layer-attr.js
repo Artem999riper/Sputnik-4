@@ -310,8 +310,8 @@ function _katRender() {
   const lastFz = cols.filter(c => c.fz).pop();
   const tw = cols.reduce((a, c) => a + c.w, 0);
   const fz = c => c.fz ? ` kat-fz${c === lastFz ? ' kat-fzl' : ''}" style="left:${c.left}px` : '';
-  const fb = k => `<span class="kat-fb${KAT.flt[k] ? ' on' : ''}" onclick="event.stopPropagation();_katFilterMenu(event,'${escAttr(k)}')" title="Фильтр по значениям">${KAT.flt[k] ? '⏷' : '▾'}</span>`;
-  const rs = k => `<span class="kat-rs" onpointerdown="_katColResize(event,'${escAttr(k)}')" ondblclick="event.stopPropagation();_katColAuto('${escAttr(k)}')" onclick="event.stopPropagation()" title="Потяните — ширина · двойной щелчок — по содержимому"></span>`;
+  const fb = k => `<span class="kat-fb${KAT.flt[k] ? ' on' : ''}" onclick="event.stopPropagation();_katFilterMenu(event,${jsq(k)})" title="Фильтр по значениям">${KAT.flt[k] ? '⏷' : '▾'}</span>`;
+  const rs = k => `<span class="kat-rs" onpointerdown="_katColResize(event,${jsq(k)})" ondblclick="event.stopPropagation();_katColAuto(${jsq(k)})" onclick="event.stopPropagation()" title="Потяните — ширина · двойной щелчок — по содержимому"></span>`;
   const head = c => {
     const k = c.id;
     if (k === '#cb') return `<th class="kat-cb${fz(c)}" title="Выделить все показанные / снять"><input type="checkbox" onclick="event.stopPropagation();_katSelAll(this.checked)" ${rows.length && rows.every(r => kselHas(l.id, r.i)) ? 'checked' : ''}></th>`;
@@ -321,19 +321,19 @@ function _katRender() {
     if (k === '#date') return `<th class="${fz(c)}" onclick="_katSort('#date')">Дата${arrow('#date')}${fb(k)}${rs(k)}</th>`;
     if (k === '#f2') return `<th class="${fz(c)}" onclick="_katSort('#f2')" title="Факт (${esc(volSecondLabel(vm))}); двойной щелчок — изменить">Факт, ${esc(vm.second.unit || '')}${arrow('#f2')}${fb(k)}${rs(k)}</th>`;
     if (k === '#size') return `<th class="${fz(c)}" onclick="_katSort('#size')">Площадь / длина${arrow('#size')}${rs(k)}</th>`;
-    return `<th class="${fz(c)}" onclick="_katSort('${escAttr(k)}')" oncontextmenu="event.preventDefault();event.stopPropagation();_katFieldMenu(event,'${escAttr(k)}')" title="${esc(k)}"><span class="kat-thn">${esc(k)}${st.colorBy === k ? ' 🌈' : ''}${st.labelField === k ? ' 🏷' : ''}${arrow(k)}</span>${fb(k)}${rs(k)}</th>`;
+    return `<th class="${fz(c)}" onclick="_katSort(${jsq(k)})" oncontextmenu="event.preventDefault();event.stopPropagation();_katFieldMenu(event,${jsq(k)})" title="${esc(k)}"><span class="kat-thn">${esc(k)}${st.colorBy === k ? ' 🌈' : ''}${st.labelField === k ? ' 🏷' : ''}${arrow(k)}</span>${fb(k)}${rs(k)}</th>`;
   };
   const cell = (c, r) => {
     const k = c.id, pr = r.f.properties || {};
     if (k === '#cb') return `<td class="kat-cb${fz(c)}" onclick="event.stopPropagation();_katRowClick({ctrlKey:true},${r.i})"><input type="checkbox" tabindex="-1" ${kselHas(l.id, r.i) ? 'checked' : ''}></td>`;
     if (k === '#n') return `<td class="${fz(c)}">${r.i + 1}</td>`;
     if (k === '#ic') { const co = kmlAttrColor(l, pr); return `<td class="${fz(c)}">${co ? `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${co};margin-right:3px"></span>` : ''}${ic(r.f.geometry && r.f.geometry.type)}</td>`; }
-    if (k === '#done') return `<td class="kat-done${fz(c)}" onclick="event.stopPropagation();kmlToggleDone('${escAttr(l.id)}',${r.i})" title="${pr._skip ? 'Исключён из объёма' : pr._done ? 'Снять «выполнено»' : 'Выполнить'}">${pr._done ? '✅' : pr._skip ? '🚫' : '⬜'}</td>`;
-    if (k === '#date') return `<td class="${fz(c)}" style="color:var(--tx2)" ondblclick="event.stopPropagation();volDoneDialog('${escAttr(l.id)}',[${r.i}])">${pr._done && pr._done_date ? fmt(pr._done_date) : ''}</td>`;
-    if (k === '#f2') return `<td class="${fz(c)}" ondblclick="event.stopPropagation();volDoneDialog('${escAttr(l.id)}',[${r.i}])">${pr._done ? esc(String(volFact2Of(r.f, vm) ?? '')) : ''}</td>`;
+    if (k === '#done') return `<td class="kat-done${fz(c)}" onclick="event.stopPropagation();kmlToggleDone(${jsq(l.id)},${r.i})" title="${pr._skip ? 'Исключён из объёма' : pr._done ? 'Снять «выполнено»' : 'Выполнить'}">${pr._done ? '✅' : pr._skip ? '🚫' : '⬜'}</td>`;
+    if (k === '#date') return `<td class="${fz(c)}" style="color:var(--tx2)" ondblclick="event.stopPropagation();volDoneDialog(${jsq(l.id)},[${r.i}])">${pr._done && pr._done_date ? fmt(pr._done_date) : ''}</td>`;
+    if (k === '#f2') return `<td class="${fz(c)}" ondblclick="event.stopPropagation();volDoneDialog(${jsq(l.id)},[${r.i}])">${pr._done ? esc(String(volFact2Of(r.f, vm) ?? '')) : ''}</td>`;
     if (k === '#size') return `<td class="${fz(c)}" style="color:var(--tx2)">${r.sz.t}</td>`;
     const on = KAT.cell && KAT.cell.i === r.i && KAT.cell.k === k;
-    return `<td data-k="${escAttr(k)}" class="${on ? 'kat-cell' : ''}${fz(c)}" ondblclick="event.stopPropagation();_katEdit(this,${r.i},'${escAttr(k)}')" title="${escAttr(pr[k] == null ? '' : String(pr[k]).slice(0, 300))}">${esc(pr[k] == null ? '' : String(pr[k]))}</td>`;
+    return `<td data-k="${escAttr(k)}" class="${on ? 'kat-cell' : ''}${fz(c)}" ondblclick="event.stopPropagation();_katEdit(this,${r.i},${jsq(k)})" title="${escAttr(pr[k] == null ? '' : String(pr[k]).slice(0, 300))}">${esc(pr[k] == null ? '' : String(pr[k]))}</td>`;
   };
   const nFlt = Object.keys(KAT.flt).length;
   p.innerHTML = `<div class="kat-grip" onpointerdown="_katResize(event)" ondblclick="_katResizeToggle()" title="Потяните — выше / ниже · двойной щелчок — развернуть / как было"></div><div class="kat-hd">
@@ -350,7 +350,7 @@ function _katRender() {
       <thead><tr>${cols.map(head).join('')}</tr></thead><tbody>
       ${rows.map(r => {
         const pr = r.f.properties || {}, sl = kselHas(l.id, r.i);
-        return `<tr data-i="${r.i}" class="${r.i === KAT.sel ? 'on' : ''}${sl ? ' sel' : ''}${pr._hidden || pr._skip ? ' hid' : ''}" onclick="_katRowClick(event,${r.i})" onmouseenter="kmlHoverFeature&&kmlHoverFeature('${escAttr(l.id)}',${r.i})">${cols.map(c => cell(c, r)).join('')}</tr>`;
+        return `<tr data-i="${r.i}" class="${r.i === KAT.sel ? 'on' : ''}${sl ? ' sel' : ''}${pr._hidden || pr._skip ? ' hid' : ''}" onclick="_katRowClick(event,${r.i})" onmouseenter="kmlHoverFeature&&kmlHoverFeature(${jsq(l.id)},${r.i})">${cols.map(c => cell(c, r)).join('')}</tr>`;
       }).join('')}
       </tbody>${_katFootHtml(cols, statRows, nSel, fz)}</table>${!rows.length ? `<div style="padding:10px;color:var(--tx3);font-size:12px">Ничего не найдено${nFlt ? ' — <a href="#" onclick="event.preventDefault();KAT.flt={};_katRender()">сбросить фильтры</a>' : ''}</div>` : ''}${total > KAT.max ? `<div style="padding:6px;color:var(--tx3);font-size:11px">Показаны первые ${KAT.max} из ${total} — уточните поиск.</div>` : ''}</div>`;
   const nb = p.querySelector('.kat-body'); if (nb) { nb.scrollLeft = sx; nb.scrollTop = sy; }

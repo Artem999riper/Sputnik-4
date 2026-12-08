@@ -237,8 +237,8 @@ function _dwKmlListHtml() {
   if (!all.length) return '<div class="dw-info" style="color:var(--red)">Нет слоёв с полигонами или линиями — импортируйте или нарисуйте контуры.</div>';
   const isSel = (l, i) => DW.kml.some(k => k.layerId === l.id && k.idx === i);
   const item = c => `<details ${c.polys.some((p, i) => isSel(c.l, i)) ? 'open' : ''}><summary style="cursor:pointer;font-size:12px;font-weight:700;padding:3px 0">${esc(c.l.name)} <span style="color:var(--tx3);font-weight:400">— ${(() => { const nl = c.polys.filter(p => p.line).length, np = c.polys.length - nl; return [np ? np + ' полиг.' : '', nl ? nl + ' лин.' : ''].filter(Boolean).join(', '); })()}</span>
-          <button class="btn bs bxs" onclick="event.preventDefault();_dwKmlAllOf('${escAttr(c.l.id)}')">все</button></summary>
-        ${c.polys.map((p, i) => `<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 14px;font-size:12px;text-transform:none;font-weight:500;margin:0"><input type="checkbox" ${isSel(c.l, i) ? 'checked' : ''} onchange="_dwKmlToggle('${escAttr(c.l.id)}',${i},this.checked)" style="width:auto;margin:0"> ${p.line ? '〰 ' : '⬠ '}${esc(p.name)}${p.line ? ` <span style="color:var(--tx3)">(линия, буфер ${DW.buffer} м)</span>` : ''}${p.hidden ? ' <span style="color:var(--tx3)">(скрыт)</span>' : ''}</label>`).join('')}</details>`;
+          <button class="btn bs bxs" onclick="event.preventDefault();_dwKmlAllOf(${jsq(c.l.id)})">все</button></summary>
+        ${c.polys.map((p, i) => `<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 14px;font-size:12px;text-transform:none;font-weight:500;margin:0"><input type="checkbox" ${isSel(c.l, i) ? 'checked' : ''} onchange="_dwKmlToggle(${jsq(c.l.id)},${i},this.checked)" style="width:auto;margin:0"> ${p.line ? '〰 ' : '⬠ '}${esc(p.name)}${p.line ? ` <span style="color:var(--tx3)">(линия, буфер ${DW.buffer} м)</span>` : ''}${p.hidden ? ' <span style="color:var(--tx3)">(скрыт)</span>' : ''}</label>`).join('')}</details>`;
   const shown = all.filter(c => c.on), off = all.filter(c => !c.on);
   return `<div style="display:flex;gap:6px;align-items:center;margin:8px 0 4px">
       <button class="btn bp bsm" onclick="_dwKmlPick()">🗺 Указать на карте</button>
@@ -507,7 +507,7 @@ async function demJobsOpen(all) {
           <b style="flex:1">${esc(j.title || j.file_name || 'Выгрузка')}</b>
           <span class="dj-st" style="white-space:nowrap">${_djSt[j.status] || j.status}</span>
           ${j.status === 'done' ? `<a class="btn bp bxs" href="${API}/dem/jobs/${encodeURIComponent(j.id)}/file" download>⬇️ Скачать ${_djSize(j.file_size)}</a>` : ''}
-          <button class="btn bs bxs" ${j.status === 'done' || j.status === 'error' ? '' : 'style="color:var(--red)"'} onclick="_djDelete('${escAttr(j.id)}','${j.status}')" title="${j.status === 'done' || j.status === 'error' ? 'Удалить' : 'Отменить — сервер сразу остановит загрузку и расчёт'}">${j.status === 'done' || j.status === 'error' ? '🗑' : '✕ Отменить'}</button>
+          <button class="btn bs bxs" ${j.status === 'done' || j.status === 'error' ? '' : 'style="color:var(--red)"'} onclick="_djDelete(${jsq(j.id)},'${j.status}')" title="${j.status === 'done' || j.status === 'error' ? 'Удалить' : 'Отменить — сервер сразу остановит загрузку и расчёт'}">${j.status === 'done' || j.status === 'error' ? '🗑' : '✕ Отменить'}</button>
         </div>
         <div style="color:var(--tx3);font-size:10px;margin-top:2px">${esc(j.created_at || '')}${all && j.user_name ? ' · ' + esc(j.user_name) : ''}${j.finished_at ? ' → ' + esc(j.finished_at) : ''}${j.note ? ' · <span style="color:var(--org,#b45309)">' + esc(j.note) + '</span>' : ''}</div>
         ${j.status === 'running' || j.status === 'queued' ? `<div style="height:5px;background:var(--s3);border-radius:3px;margin-top:5px;overflow:hidden"><div class="dj-bar" style="height:5px;background:var(--acc);width:${j.pct || 0}%;transition:width .4s"></div></div><div class="dj-txt" style="font-size:10px;color:var(--tx2);margin-top:2px">${esc(j.text || '')}</div>` : ''}
@@ -603,7 +603,7 @@ function _dwKmlIncHtml() {
     <div style="font-size:10.5px;color:var(--tx3);margin:3px 0 0 22px">Отдельным файлом KML_layers.dxf в той же системе координат, что рельеф и подложка; берутся объекты, задевающие область (целиком).</div>
     ${DW.kmlInc ? (list.length ? `<div style="margin:6px 0 0 22px;font-size:11px;color:var(--tx2)">Отмечено слоёв: <b id="dw-kml-n">${sel.size}</b> из ${list.length} (по умолчанию — видимые на карте)</div>
       <div style="margin:4px 0 0 22px;max-height:170px;overflow:auto">${list.map(x => `<label style="display:flex;gap:6px;align-items:center;font-size:12px;padding:2px 0;cursor:pointer;text-transform:none;font-weight:500;margin:0">
-        <input type="checkbox" ${sel.has(x.l.id) ? 'checked' : ''} onchange="_dwKmlIncToggle('${escAttr(x.l.id)}',this.checked)" style="width:auto;margin:0">
+        <input type="checkbox" ${sel.has(x.l.id) ? 'checked' : ''} onchange="_dwKmlIncToggle(${jsq(x.l.id)},this.checked)" style="width:auto;margin:0">
         <span style="width:11px;height:11px;border-radius:3px;background:${escAttr(x.l.color || '#666')};flex-shrink:0"></span>
         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.l.name)}</span><span style="color:var(--tx3);font-size:10px">${x.n} об.</span></label>`).join('')}</div>`
       : `<div style="margin:6px 0 0 22px;font-size:11px;color:var(--tx3)">${_dwBbox() ? 'В этой области нет объектов слоёв KML' : 'Сначала выберите область (шаг 1)'}</div>`) : ''}

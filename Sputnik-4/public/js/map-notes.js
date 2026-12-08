@@ -108,7 +108,7 @@ function mnKmlRenderPane() {
   const rows = ls.map(l => _kmlLayerRowHtml(l, { noDrag: true,
     noPin: true, cls: cur && cur.id === l.id ? 'mn-cur' : '',
     name: `${cur && cur.id === l.id ? '<span title="Новые заметки рисуются сюда">✏️</span> ' : ''}${esc(l.name)}`,
-    btns: `<button class="kml-icon-btn ${cur && cur.id === l.id && MN.mode ? 'on' : ''}" onclick="mapNotesDrawTo('${escAttr(l.id)}')" title="Рисовать заметки в этот слой">✏️</button>`,
+    btns: `<button class="kml-icon-btn ${cur && cur.id === l.id && MN.mode ? 'on' : ''}" onclick="mapNotesDrawTo(${jsq(l.id)})" title="Рисовать заметки в этот слой">✏️</button>`,
   })).join('');
   el.innerHTML = `<div style="flex:1">${rows}</div><div class="kml-pane-footer" style="display:flex;align-items:center;gap:8px">
     <span>Показано ${ls.filter(l => lvis(l)).length} / ${ls.length}</span>

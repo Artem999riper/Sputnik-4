@@ -72,7 +72,8 @@ function isSafeZipPath(name) {
   return true;
 }
 
-module.exports = (app, getDb, L) => {
+module.exports = (app, getDb, L, opts = {}) => {
+  const isAdmin = opts.isAdmin || (() => false);
   const db = () => getDb();
 
   // ── Экспорт справочников для полевика ──────────────────────
@@ -167,6 +168,7 @@ module.exports = (app, getDb, L) => {
 
   // ── Удалить все импорты ────────────────────────────────────
   app.delete('/api/field/imports', wrap((req, res) => {
+    if (!isAdmin(req)) return res.status(403).json({ error: 'Только для администратора' });
     const d = db();
     run(d, 'DELETE FROM field_imports');
     broadcast({ type: 'change', url: '/api/field/imports', method: 'DELETE', t: Date.now() });
@@ -292,12 +294,16 @@ module.exports = (app, getDb, L) => {
     const bhFolderName = buildBhFolderName(bh);
     const folderPath = path.join(FIELD_UPLOADS, siteFolderName, bhFolderName);
     if (!fs.existsSync(folderPath)) fs.mkdirSync(folderPath, { recursive: true });
-    const { exec } = require('child_process');
-    const cmd = process.platform === 'win32'
-      ? `explorer "${folderPath.replace(/\//g, '\\')}"`
-      : `xdg-open "${folderPath}"`;
-    exec(cmd, (err) => { if (err) console.warn('[open-folder]', err.message); });
-    res.json({ ok: true, path: folderPath });
+    // окно папки открывается на экране ПК-сервера — только по запросу с него самого;
+    // без командной строки (execFile, путь — отдельным аргументом)
+    const ip = String(req.socket && req.socket.remoteAddress || '');
+    const local = /^(127\.|::1$|::ffff:127\.)/.test(ip);
+    if (local) {
+      const { execFile } = require('child_process');
+      if (process.platform === 'win32') execFile('explorer', [folderPath.replace(/\//g, '\\')], () => {});
+      else execFile('xdg-open', [folderPath], err => { if (err) console.warn('[open-folder]', err.message); });
+    }
+    res.json({ ok: true, path: folderPath, opened: local });
   }));
 
   // ── Редактирование карточки скважины ──────────────────────────

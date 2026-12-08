@@ -543,19 +543,30 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
   }
 
   // ── APP SETTINGS (shared key-value store) ──────────────────
+  // Только «общие» настройки интерфейса. Служебные ключи (admin_token, пароль, права, блокировки,
+  // папки на диске…) отсюда недоступны — у них свои маршруты с проверкой администратора.
+  const PUBLIC_KEY = /^(base_norms|crs_library|default_basemap|kml_groups|sec_tpl_[\w-]{1,80})$/;
+  const ADMIN_WRITE = new Set(['default_basemap']);
+  const READ_ONLY_KEY = /^(volumes_kml_v1)$/;   // служебные флаги — только чтение
   app.get('/api/app-settings/:key', wrap((req, res) => {
+    if (!PUBLIC_KEY.test(req.params.key) && !READ_ONLY_KEY.test(req.params.key)) return res.status(403).json({ error: 'Нет доступа к этой настройке' });
     const row = get(db(), 'SELECT value FROM app_settings WHERE key=?', [req.params.key]);
     if (!row) return res.json({ value: null });
     try { res.json({ value: JSON.parse(row.value) }); } catch(e) { res.json({ value: row.value }); }
   }));
 
   app.put('/api/app-settings/:key', wrap((req, res) => {
-    const { value } = req.body;
+    if (!PUBLIC_KEY.test(req.params.key)) return res.status(403).json({ error: 'Нет доступа к этой настройке' });
+    if (ADMIN_WRITE.has(req.params.key) && !(isAdmin && isAdmin(req))) return res.status(403).json({ error: 'Только для администратора' });
+    const { value } = req.body || {};
     const str = typeof value === 'string' ? value : JSON.stringify(value);
     run(db(), 'INSERT OR REPLACE INTO app_settings(key,value)VALUES(?,?)', [req.params.key, str]);
     res.json({ ok: true });
   }));
 
+  // цвет / знак / тип линии слоя попадают в разметку страницы — только безопасные значения
+  const safeColor = c => /^#[0-9a-fA-F]{3,8}$/.test(String(c || '')) ? String(c) : '#1a56db';
+  const safeWord = (v, d) => /^[\w-]{0,40}$/.test(String(v == null ? '' : v)) ? String(v == null ? d : v) || d : d;
   // ── KML LAYERS (global) ────────────────────────────────────
   // порядок: новые (без sort_order) сверху, дальше — как расставили перетаскиванием
   // ?lite=1 — без геометрии (+ rev — версия геометрии, glen — её размер): браузер сверяет
@@ -594,7 +605,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     const id = uuid();
     const { name, geojson, color, symbol, group_id, line_dash } = req.body;
     run(db(), 'INSERT INTO kml_layers(id,name,geojson,color,visible,symbol,group_id,line_dash)VALUES(?,?,?,?,1,?,?,?)',
-      [id, name, geojson, color || '#1a56db', symbol || '', group_id || '', line_dash || 'solid']);
+      [id, name, geojson, safeColor(color), safeWord(symbol, ''), group_id || '', safeWord(line_dash, 'solid')]);
     res.json({ id });
   }));
 
@@ -621,13 +632,13 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
       // прежнее состояние — в версии слоя (не чаще раза в 15 минут)
       try { const old = get(db(), 'SELECT geojson FROM kml_layers WHERE id=?', [req.params.id]); if (old && old.geojson !== geojson) LH.snapshot(db(), req.params.id, req); } catch (e) {}
       run(db(), 'UPDATE kml_layers SET name=?,color=?,visible=?,symbol=?,group_id=?,line_dash=?,min_zoom=?,max_zoom=?,size=?,geojson=?,show_labels=?,fill_opacity=? WHERE id=?',
-        [name, color || '#1a56db', vis, symbol || '', group_id || '', line_dash || 'solid', minZ, maxZ, sz, geojson, lbl, fillOp, req.params.id]);
+        [name, safeColor(color), vis, safeWord(symbol, ''), group_id || '', safeWord(line_dash, 'solid'), minZ, maxZ, sz, geojson, lbl, fillOp, req.params.id]);
       // слой — объём объекта: пересчитать план и выполнение; если объектам раздали _uid — вернуть слой
       const synced = VS.syncLayer(db(), req.params.id);
       if (synced) return res.json({ success: true, geojson: synced });
     } else {
       run(db(), 'UPDATE kml_layers SET name=?,color=?,visible=?,symbol=?,group_id=?,line_dash=?,min_zoom=?,max_zoom=?,size=?,show_labels=?,fill_opacity=? WHERE id=?',
-        [name, color || '#1a56db', vis, symbol || '', group_id || '', line_dash || 'solid', minZ, maxZ, sz, lbl, fillOp, req.params.id]);
+        [name, safeColor(color), vis, safeWord(symbol, ''), group_id || '', safeWord(line_dash, 'solid'), minZ, maxZ, sz, lbl, fillOp, req.params.id]);
     }
     res.json({ success: true });
   }));
@@ -740,7 +751,9 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   app.delete('/api/photos/:id', wrap((req, res) => {
     const ph = get(db(), 'SELECT * FROM photos WHERE id=?', [req.params.id]);
-    if (ph) { try { fs.unlinkSync(path.join(__dirname, '..', 'public', 'photos', ph.filename)); } catch(e) {} }
+    // файл — только внутри папки загрузок (имя без пути)
+    if (ph && ph.filename) { const dir = path.join(__dirname, '..', 'public', 'uploads'), f = path.join(dir, path.basename(String(ph.filename)));
+      if (f.startsWith(dir + path.sep)) { try { fs.unlinkSync(f); } catch(e) {} } }
     run(db(), 'DELETE FROM photos WHERE id=?', [req.params.id]);
     res.json({ ok: true });
   }));
@@ -755,7 +768,10 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     res.json(files);
   }));
 
+  let _lastManualBk = 0;
   app.post('/api/backups/create', wrap(async (req, res) => {
+    if (!(isAdmin && isAdmin(req)) && Date.now() - _lastManualBk < 120000) return res.status(429).json({ error: 'Резервная копия уже делалась только что — подождите пару минут' });
+    _lastManualBk = Date.now();
     const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const fname = `backup_${ts}.db`;
     try {
@@ -773,6 +789,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
   }));
 
   app.put('/api/backups/settings', wrap((req, res) => {
+    if (!isAdmin || !isAdmin(req)) return res.status(403).json({ error: 'Только для администратора' });
     if (!setBackupSettings) return res.status(501).json({ error: 'Не доступно' });
     const { interval_hours, max_count } = req.body;
     const ih = (interval_hours != null) ? parseFloat(interval_hours) : null;
@@ -786,6 +803,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
   }));
 
   app.post('/api/backups/run-auto', wrap(async (req, res) => {
+    if (!isAdmin || !isAdmin(req)) return res.status(403).json({ error: 'Только для администратора' });
     if (!performAutoBackup) return res.status(501).json({ error: 'Не доступно' });
     const r = await performAutoBackup();
     if (r && r.ok === false) return res.status(500).json({ error: 'Автобэкап не создан: ' + r.error });
@@ -1428,6 +1446,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
   });
 
   app.delete('/api/dem/tiles', (req, res) => {
+    if (!isAdmin || !isAdmin(req)) return res.status(403).json({ error: 'Только для администратора' });
     if (!demProcessor) return res.json({ deleted: 0 });
     const info = demProcessor.getDemTilesInfo();
     let deleted = 0;
@@ -1439,6 +1458,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   // POST /api/dem/tiles/clear-bbox — удалить только кэш-тайлы, ПЕРЕСЕКАЮЩИЕ рамку
   app.post('/api/dem/tiles/clear-bbox', (req, res) => {
+    if (!isAdmin || !isAdmin(req)) return res.status(403).json({ error: 'Только для администратора' });
     if (!demProcessor) return res.json({ deleted: 0, names: [] });
     const b = req.body && req.body.bbox;
     if (!b || b.minLng == null || b.minLat == null || b.maxLng == null || b.maxLat == null)
@@ -1467,6 +1487,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   // PUT /api/dem/tiles-dir — сменить путь, создать папку, сохранить в настройках
   app.put('/api/dem/tiles-dir', wrap((req, res) => {
+    if (!isAdmin || !isAdmin(req)) return res.status(403).json({ error: 'Только для администратора' });
     if (!demProcessor) return res.status(503).json({ error: 'dem-processor не загружен' });
     const rawDir = (req.body.dir || '').trim();
     if (!rawDir) return res.status(400).json({ error: 'Путь не указан' });
@@ -1538,6 +1559,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     if (!demProcessor) return res.status(503).json({ error: 'DEM процессор не доступен' });
     const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill } = req.body;
     if (!bbox || !bbox.minLat) return res.status(400).json({ error: 'Не указана область (bbox)' });
+    { const te = require('./tile-hosts').checkTileUrl(satSourceUrl); if (te) return res.status(400).json({ error: te }); }
     let tmpDir = null;
     try {
       const result = await demProcessor.processDEM({
@@ -1631,6 +1653,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
   // Участки обрабатываются по очереди; каждый — в своей папке архива; ошибки — в «Отчёт.txt».
   app.post('/api/dem/export-batch', async (req, res) => {
     if (!demProcessor) return res.status(503).json({ error: 'DEM процессор не доступен' });
+    { const te = require('./tile-hosts').checkTileUrl((req.body || {}).satSourceUrl); if (te) return res.status(400).json({ error: te }); }
     try {
       const r = await require('./dem-jobs').runDemBatch(demProcessor, req.body || {}, (pct, text) => broadcast({ type: 'dem_progress', pct, text }));
       res.setHeader('Content-Type', 'application/zip');
@@ -1654,18 +1677,20 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
       return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * (1 << z));
     }
 
-    const list = [];
-    for (let z = Math.max(0, minZoom); z <= Math.min(20, maxZoom); z++) {
-      const x1 = lng2t(bbox.minLng, z), x2 = lng2t(bbox.maxLng, z);
-      const y1 = lat2t(bbox.maxLat, z), y2 = lat2t(bbox.minLat, z);
-      for (let x = x1; x <= x2; x++)
-        for (let y = y1; y <= y2; y++)
-          list.push({ z, x, y });
-    }
-
     const MAX = 1500;
-    if (list.length > MAX)
-      return res.json({ error: 'too_many_tiles', count: list.length, max: MAX });
+    const B = { minLng: +bbox.minLng, maxLng: +bbox.maxLng, minLat: Math.max(-85, +bbox.minLat), maxLat: Math.min(85, +bbox.maxLat) };
+    if (![B.minLng, B.maxLng, B.minLat, B.maxLat, +minZoom, +maxZoom].every(Number.isFinite) || B.maxLng < B.minLng || B.maxLat < B.minLat)
+      return res.status(400).json({ error: 'bad_params' });
+    // сначала считаем, сколько тайлов, — и только потом строим список (огромная рамка не съест память)
+    const zs = [], z0 = Math.max(0, Math.floor(+minZoom)), z1 = Math.min(20, Math.floor(+maxZoom));
+    let count = 0;
+    for (let z = z0; z <= z1; z++) {
+      const x1 = lng2t(B.minLng, z), x2 = lng2t(B.maxLng, z), y1 = lat2t(B.maxLat, z), y2 = lat2t(B.minLat, z);
+      count += (x2 - x1 + 1) * (y2 - y1 + 1); zs.push([z, x1, x2, y1, y2]);
+      if (count > MAX) return res.json({ error: 'too_many_tiles', count, max: MAX });
+    }
+    const list = [];
+    zs.forEach(([z, x1, x2, y1, y2]) => { for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) list.push({ z, x, y }); });
 
     const isSat = source === 'sat';
     // топокарты ГГЦ / Генштаба — тайлы nakarte.me, схема TMS (ось Y снизу вверх)

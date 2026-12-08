@@ -116,7 +116,7 @@ async function equipInventory() {
   showModal('📋 Инвентаризация оборудования', `
     <div style="display:flex;gap:6px;margin-bottom:10px"><button class="btn bp bsm" onclick="_invNew()">＋ Новая инвентаризация</button></div>
     ${list.length ? `<table class="wt-tbl" style="min-width:min(640px,88vw)"><thead><tr><th class="no-sort">Название</th><th class="no-sort">Что проверяем</th><th class="no-sort">Дата</th><th class="no-sort">Найдено</th><th class="no-sort">Статус</th></tr></thead><tbody>
-      ${list.map(s => `<tr style="cursor:pointer" onclick="_invOpen('${escAttr(s.id)}')"><td class="td-link"><b>${esc(s.name)}</b></td><td>${esc(_invPlace(s.scope))}${s.scope.group_id ? ' · ' + esc((pgkEquipGroups.find(g => g.id === s.scope.group_id) || {}).name || '') : ''}</td>
+      ${list.map(s => `<tr style="cursor:pointer" onclick="_invOpen(${jsq(s.id)})"><td class="td-link"><b>${esc(s.name)}</b></td><td>${esc(_invPlace(s.scope))}${s.scope.group_id ? ' · ' + esc((pgkEquipGroups.find(g => g.id === s.scope.group_id) || {}).name || '') : ''}</td>
         <td style="font-size:11px">${esc(String(s.created_at).slice(0, 16))}<br><span style="color:var(--tx3)">${esc(s.created_by || '')}</span></td>
         <td><b>${s.found}</b> / ${s.expected}</td><td>${s.status === 'open' ? '🟢 идёт' : '✅ закрыта'}</td></tr>`).join('')}</tbody></table>`
       : '<div style="padding:16px;color:var(--tx3);text-align:center">Инвентаризаций ещё не было</div>'}`,
@@ -147,11 +147,11 @@ async function _invOpen(id, tab) {
   const left = d.expected.filter(e => !found.has(e.id)), got = d.expected.filter(e => found.has(e.id)), extra = d.extra;
   const pct = d.expected.length ? Math.round(got.length / d.expected.length * 100) : 0;
   const open = s.status === 'open';
-  const row = (e, mode) => `<tr><td style="width:26px">${mode !== 'extra' ? `<input type="checkbox" ${found.has(e.id) ? 'checked' : ''} ${open ? '' : 'disabled'} onchange="_invToggle('${escAttr(e.id)}',this.checked)" style="width:auto;margin:0">` : '⚠'}</td>
+  const row = (e, mode) => `<tr><td style="width:26px">${mode !== 'extra' ? `<input type="checkbox" ${found.has(e.id) ? 'checked' : ''} ${open ? '' : 'disabled'} onchange="_invToggle(${jsq(e.id)},this.checked)" style="width:auto;margin:0">` : '⚠'}</td>
     <td><b>${esc(e.name)}</b>${e.serial_number ? ` <span style="color:var(--tx3);font-size:10px">S/N ${esc(e.serial_number)}</span>` : ''}</td>
     <td style="font-size:11px">${esc(e.responsible || '')}</td>
     <td style="font-size:11px">${mode === 'extra' ? 'числится: ' + esc(_invPlace({ base_id: e.base_id, site_id: e.site_id })) : esc((d.marks.find(m => m.equipment_id === e.id) || {}).found_by || '')}</td>
-    ${mode === 'extra' && open && (s.scope.base_id || s.scope.site_id) ? `<td><button class="btn bs bxs" onclick="_invMoveHere('${escAttr(e.id)}')">→ Числить здесь</button></td>` : '<td></td>'}</tr>`;
+    ${mode === 'extra' && open && (s.scope.base_id || s.scope.site_id) ? `<td><button class="btn bs bxs" onclick="_invMoveHere(${jsq(e.id)})">→ Числить здесь</button></td>` : '<td></td>'}</tr>`;
   const tabs = [['left', `❌ Не найдено (${left.length})`], ['got', `✅ Найдено (${got.length})`], ['extra', `⚠ Не на своём месте (${extra.length})`]];
   const cur = window._invTab, rows = cur === 'left' ? left : cur === 'got' ? got : extra;
   showModal(`📋 ${s.name}`, `
@@ -160,7 +160,7 @@ async function _invOpen(id, tab) {
     <div style="font-size:11px;color:var(--tx2);margin-bottom:10px">Найдено <b>${got.length}</b> из <b>${d.expected.length}</b> (${pct}%)${extra.length ? ` · не на своём месте: <b>${extra.length}</b>` : ''}</div>
     ${open ? `<div style="display:flex;gap:6px;margin-bottom:10px"><input id="inv-scan" placeholder="📷 Сканер QR/штрихкода, S/N или название — Enter" style="flex:1;font-size:13px;padding:7px 10px" onkeydown="if(event.key==='Enter'){event.preventDefault();_invScan(this.value);this.value='';}">
       <button class="btn bp" onclick="const i=document.getElementById('inv-scan');_invScan(i.value);i.value='';i.focus();">Отметить</button></div>` : ''}
-    <div style="display:flex;gap:4px;margin-bottom:6px">${tabs.map(([k, l]) => `<button class="btn bsm ${cur === k ? 'bp' : 'bs'}" onclick="_invOpen('${escAttr(s.id)}','${k}')">${l}</button>`).join('')}</div>
+    <div style="display:flex;gap:4px;margin-bottom:6px">${tabs.map(([k, l]) => `<button class="btn bsm ${cur === k ? 'bp' : 'bs'}" onclick="_invOpen(${jsq(s.id)},'${k}')">${l}</button>`).join('')}</div>
     <div style="max-height:min(360px,45vh);overflow:auto;border:1.5px solid var(--bd);border-radius:var(--rs);min-width:min(680px,88vw)">
       <table class="wt-tbl"><tbody>${rows.map(e => row(e, cur)).join('') || '<tr><td style="padding:16px;text-align:center;color:var(--tx3)">Пусто</td></tr>'}</tbody></table></div>
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Можно отмечать и с телефона: отсканируйте QR-наклейку камерой — откроется карточка с кнопкой «✅ Найдено».</div>`,

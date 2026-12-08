@@ -1976,7 +1976,7 @@ function smgKmlDay(volId, ds) {
       ${rows.map(p => `<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--bd)">
         <b style="flex:1">${esc(p.notes || '')}</b>${p.amount2 != null ? `<span>${p.amount2} ${esc(m.second ? m.second.unit || '' : '')}</span>` : ''}
         <span style="color:var(--tx3);font-size:10px">${esc(wn(p.worker_ids))}</span>
-        <button class="btn bs bxs" onclick="closeModal();switchView('map');volZoomFeature('${vol.layer_id}','${escAttr(p.feature_uid || '')}')">🔍</button></div>`).join('')}`
+        <button class="btn bs bxs" onclick="closeModal();switchView('map');volZoomFeature('${vol.layer_id}',${jsq(p.feature_uid || '')})">🔍</button></div>`).join('')}`
       : '<div style="color:var(--tx3)">В этот день объекты слоя не отмечались.</div>'}
     ${manual.length ? `<div style="margin-top:8px;color:var(--tx3)">Ручные записи: ${manual.map(p => `+${p.completed}`).join(', ')}</div>` : ''}
     <div style="margin-top:10px;font-size:11px;color:var(--tx3)">Отметить выполнение — на карте: ПКМ по объекту → «✅ Выполнить» (или выделите областью).</div>

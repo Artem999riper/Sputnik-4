@@ -12,7 +12,7 @@ function freePort() {
 async function startServer(opts = {}) {
   const port = await freePort();
   const dir = opts.dir || fs.mkdtempSync(path.join(os.tmpdir(), 'pgk_test_'));
-  const env = { ...process.env, PORT: String(port), PGK_DB: path.join(dir, 'test.db'), PGK_BACKUP_DIR: path.join(dir, 'backups'), PGK_NO_BROWSER: '1' };
+  const env = { ...process.env, PGK_TILE_ANY: '1', PORT: String(port), PGK_DB: path.join(dir, 'test.db'), PGK_BACKUP_DIR: path.join(dir, 'backups'), PGK_NO_BROWSER: '1' };
   if (!fs.existsSync(env.PGK_BACKUP_DIR)) fs.mkdirSync(env.PGK_BACKUP_DIR);
   const proc = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; proc.stdout.on('data', d => { log += d; }); proc.stderr.on('data', d => { log += d; });

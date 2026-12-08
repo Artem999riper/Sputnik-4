@@ -54,7 +54,7 @@ function renderFieldBySites() {
     const expanded = fieldExpandedSites[s.id];
     return `
       <div class="field-site-block">
-        <div class="field-site-header" onclick="toggleFieldSite('${escAttr(s.id)}')">
+        <div class="field-site-header" onclick="toggleFieldSite(${jsq(s.id)})">
           <span class="field-chev">${expanded ? '▾' : '▸'}</span>
           <b>${esc(s.name || s.id)}</b>
         </div>
@@ -104,12 +104,12 @@ function renderFieldVolumeRow(v) {
   return `
     <div class="field-volume-row">
       <div class="field-volume-head">
-        <span class="field-chev" onclick="toggleFieldVolume('${escAttr(v.id)}')">${expanded ? '▾' : '▸'}</span>
-        <div class="field-volume-name" onclick="toggleFieldVolume('${escAttr(v.id)}')">
+        <span class="field-chev" onclick="toggleFieldVolume(${jsq(v.id)})">${expanded ? '▾' : '▸'}</span>
+        <div class="field-volume-name" onclick="toggleFieldVolume(${jsq(v.id)})">
           <b>${esc(v.name || '—')}</b>
           <span class="field-volume-meta">${v.amount || 0} ${esc(v.unit || '')}${loadedCount != null ? ` · загружено: ${loadedCount}` : ''}</span>
         </div>
-        <button class="btn bp bsm field-volume-spk-btn" onclick="triggerSpkUploadForVolume('${escAttr(v.id)}')">📥 Подгрузить .spk</button>
+        <button class="btn bp bsm field-volume-spk-btn" onclick="triggerSpkUploadForVolume(${jsq(v.id)})">📥 Подгрузить .spk</button>
       </div>
       ${expanded ? `<div class="field-volume-bh-list" id="fld-vol-bh-${escAttr(v.id)}">${cached ? renderFieldVolumeBoreholesHtml(cached, v.id) : 'Загрузка…'}</div>` : ''}
     </div>`;
@@ -167,10 +167,10 @@ function renderFieldVolumeBoreholesHtml(list, volId) {
   const dates = Object.keys(byDate).sort().reverse();
 
   const deleteBtn = selCount > 0
-    ? `<button class="btn bd bsm" style="margin:4px 8px 4px 0" onclick="deleteSelectedFieldBhs('${escAttr(volId)}')">🗑 Удалить выбранные (${selCount})</button>`
+    ? `<button class="btn bd bsm" style="margin:4px 8px 4px 0" onclick="deleteSelectedFieldBhs(${jsq(volId)})">🗑 Удалить выбранные (${selCount})</button>`
     : '';
   const clearBtn = selCount > 0
-    ? `<button class="btn bs bsm" style="margin:4px 0" onclick="clearFieldBhSelection('${escAttr(volId)}')">✕ Снять выделение</button>`
+    ? `<button class="btn bs bsm" style="margin:4px 0" onclick="clearFieldBhSelection(${jsq(volId)})">✕ Снять выделение</button>`
     : '';
 
   const groups = dates.map(date => {
@@ -182,9 +182,9 @@ function renderFieldVolumeBoreholesHtml(list, volId) {
       <div class="field-date-group">
         <div class="field-date-header">
           <label class="field-date-check" onclick="event.stopPropagation()">
-            <input type="checkbox" ${allChecked ? 'checked' : ''} onchange="toggleFieldDateGroup('${escAttr(volId)}','${escAttr(date)}',this.checked)">
+            <input type="checkbox" ${allChecked ? 'checked' : ''} onchange="toggleFieldDateGroup(${jsq(volId)},${jsq(date)},this.checked)">
           </label>
-          <span class="field-date-title" onclick="toggleFieldDateCollapse('${escAttr(volId)}','${escAttr(date)}')">
+          <span class="field-date-title" onclick="toggleFieldDateCollapse(${jsq(volId)},${jsq(date)})">
             <span class="field-chev">${collapsed ? '▸' : '▾'}</span>
             📅 ${esc(date)}
           </span>
@@ -193,9 +193,9 @@ function renderFieldVolumeBoreholesHtml(list, volId) {
         ${collapsed ? '' : bhs.map(b => `
           <div class="field-bh-card ${sel.has(b.uuid) ? 'field-bh-selected' : ''}">
             <label class="field-bh-check">
-              <input type="checkbox" ${sel.has(b.uuid) ? 'checked' : ''} onchange="toggleFieldBhSelect('${escAttr(volId)}','${escAttr(b.uuid)}')">
+              <input type="checkbox" ${sel.has(b.uuid) ? 'checked' : ''} onchange="toggleFieldBhSelect(${jsq(volId)},${jsq(b.uuid)})">
             </label>
-            <div class="field-bh-body" onclick="openFieldBoreholeCard('${escAttr(b.uuid)}')">
+            <div class="field-bh-body" onclick="openFieldBoreholeCard(${jsq(b.uuid)})">
               <div class="field-bh-head">
                 <div class="field-bh-name">${esc(b.name || ('Скв-' + b.uuid.slice(0, 6)))}</div>
                 <div class="field-bh-type">${fieldWorkLabel(b.work_type)}</div>
@@ -296,7 +296,7 @@ async function fieldShowSpkPreviewModal(file, volumeId) {
       <div class="spk-preview-date">
         <label class="spk-preview-date-lbl">
           <input type="checkbox" class="spk-date-chk" data-date="${escAttr(date)}" checked
-                 onchange="fieldPreviewToggleDate('${escAttr(date)}')">
+                 onchange="fieldPreviewToggleDate(${jsq(date)})">
           <b>📅 ${esc(date)}</b>
           <span class="field-date-count">${bhs.length} скв.</span>
         </label>
@@ -569,14 +569,14 @@ function showFieldBoreholeModal(b) {
           <option value="journal">Журнал</option>
         </select>
         <input id="fbh-photo-input" type="file" accept="image/jpeg,image/png" multiple style="display:none"
-               onchange="fbhUploadPhotos('${escAttr(b.uuid)}')">
+               onchange="fbhUploadPhotos(${jsq(b.uuid)})">
         <button class="bp" onclick="document.getElementById('fbh-photo-input').click()">➕ Добавить фото</button>
         <span id="fbh-photo-status" style="font-size:12px;color:#666"></span>
       </div>
       ${Object.keys(photosByCat).map(cat => photosByCat[cat].length ? `
         <h5 style="margin-top:10px">📷 ${catTitle[cat]} (${photosByCat[cat].length})</h5>
         <div class="photo-grid">
-          ${photosByCat[cat].map(p => `<img class="photo-thumb" src="${esc(p.file_path)}" onclick="window.open('${escAttr(p.file_path)}','_blank')">`).join('')}
+          ${photosByCat[cat].map(p => `<img class="photo-thumb" src="${esc(p.file_path)}" onclick="window.open(${jsq(p.file_path)},'_blank')">`).join('')}
         </div>` : '').join('') || '<div class="empty">Фото нет</div>'}
     </div>`;
 

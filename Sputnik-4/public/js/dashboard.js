@@ -102,11 +102,11 @@ function _dashProgress(el, D) {
     const fc = s.forecast === 'never' ? 'работы стоят' : s.forecast ? `прогноз ${_dDate(s.forecast)}` : '';
     const dl = s.deadline ? (() => { const d = _dDays(s.deadline); return `срок ${_dDate(s.deadline)}${d >= 0 ? ` (${d} дн.)` : ` (просрочен ${-d} дн.)`}`; })() : 'срок не задан';
     return `<div class="dsh-site" style="--c:${stC}">
-      <div class="dsh-sh" onclick="dashGoSite('${escAttr(s.id)}')" title="Открыть объект на карте">
+      <div class="dsh-sh" onclick="dashGoSite(${jsq(s.id)})" title="Открыть объект на карте">
         <b>${esc(s.name)}</b><span class="dsh-st" style="background:${stC}">${stL}</span>
         <span class="dsh-sub">${esc(s.client || '')}</span><span style="flex:1"></span>
         <span class="dsh-sub">${dl}${fc ? ' · ' + fc : ''}${s.last7 > 0 ? ` · за неделю +${_dN(s.last7)}%` : ''}</span>
-        ${typeof siteForecastChart === 'function' && s.volumes.length ? `<a href="#" class="dsh-sub" style="font-weight:700;color:var(--acc)" onclick="event.preventDefault();event.stopPropagation();siteForecastChart('${escAttr(s.id)}')" title="График: факт, план до срока и прогноз по текущему темпу">📈 график</a>` : ''}
+        ${typeof siteForecastChart === 'function' && s.volumes.length ? `<a href="#" class="dsh-sub" style="font-weight:700;color:var(--acc)" onclick="event.preventDefault();event.stopPropagation();siteForecastChart(${jsq(s.id)})" title="График: факт, план до срока и прогноз по текущему темпу">📈 график</a>` : ''}
         <b class="dsh-pct">${Math.round(s.pct)}%</b></div>
       <div class="dsh-bar"><i style="width:${Math.min(100, s.pct)}%;background:${stC}"></i></div>
       ${s.volumes.length ? `<div class="dsh-vols">${s.volumes.map(v => {
@@ -132,7 +132,7 @@ function _dashFeed(el, D) {
     rows.forEach(r => (bySite[r.site_id] = bySite[r.site_id] || []).push(r));
     return `<div class="dsh-fd">${dt === D.today ? 'Сегодня' : 'Вчера'}, ${_dDate(dt)}</div>` + Object.keys(bySite).map(sid => {
       const who = [...new Set(bySite[sid].flatMap(r => r.who))];
-      return `<div class="dsh-fr" onclick="dashGoSite('${escAttr(sid)}')"><b>${esc(sName[sid] || 'объект')}</b>
+      return `<div class="dsh-fr" onclick="dashGoSite(${jsq(sid)})"><b>${esc(sName[sid] || 'объект')}</b>
         <div>${bySite[sid].map(r => `${esc(r.volume)}: <b class="dsh-plus">+${_dN(r.done, 2)} ${esc(r.unit)}</b>${r.done2 ? `, ${_dN(r.done2)} ${esc(r.unit2)}` : ''}`).join(' · ')}</div>
         ${who.length ? `<div class="dsh-sub">👷 ${esc(who.join(', '))}</div>` : ''}</div>`;
     }).join('');
@@ -194,7 +194,7 @@ function _dashPeople(el, D) {
       <div><div class="dsh-fd">Выезд — 7 дней</div>${P.leave.length ? P.leave.map(x => `<div class="dsh-pr">🔻 <b>${esc(x.name)}</b> <span class="dsh-sub">${_dDate(x.date)}${x.base ? ' · ' + esc(x.base) : ''}</span></div>`).join('') : '<div class="dsh-sub">нет</div>'}</div>
     </div>
     <div class="dsh-fd">Дольше ${DASH.long} дней на вахте${long.length ? ` — ${long.length}` : ''}</div>
-    ${long.length ? long.map(w => `<div class="dsh-pr" onclick="switchView('workers');setTimeout(()=>openWorkerDetail('${escAttr(w.id)}'),400)" style="cursor:pointer">⏳ <b>${esc(w.name)}</b> <span class="dsh-sub">${w.days} дн. · ${esc(w.base)}${w.role ? ' · ' + esc(w.role) : ''}</span></div>`).join('') : '<div class="dsh-sub">нет</div>'}`;
+    ${long.length ? long.map(w => `<div class="dsh-pr" onclick="switchView('workers');setTimeout(()=>openWorkerDetail(${jsq(w.id)}),400)" style="cursor:pointer">⏳ <b>${esc(w.name)}</b> <span class="dsh-sub">${w.days} дн. · ${esc(w.base)}${w.role ? ' · ' + esc(w.role) : ''}</span></div>`).join('') : '<div class="dsh-sub">нет</div>'}`;
 }
 
 // ── 5. Мини-карта ───────────────────────────────────────────
@@ -257,7 +257,7 @@ function _dashChart(el, D) {
     <div class="dsh-xax">${D.weeks.map((w, i) => `<span style="width:${bw}%">${i % 2 === (W - 1) % 2 ? _dDate(w).slice(0, 5) : ''}</span>`).join('')}</div>
   </div>
   <div class="dsh-sub" style="margin-top:6px">Высота столбца — сколько процентов плана объекта выполнено за неделю (среднее по его объёмам).${cum ? ' Линия — готовность объекта нарастающим итогом (шкала 0–100%).' : ''}</div>
-  ${sel ? '' : `<div class="dsh-legend">${series.map((s, k) => `<span class="dsh-lg" onclick="DASH.chartSite='${escAttr(s.id)}';_dashFill()" style="cursor:pointer"><i style="background:${DASH_PAL[k % DASH_PAL.length]}"></i>${esc(s.name)}</span>`).join('')}</div>`}`;
+  ${sel ? '' : `<div class="dsh-legend">${series.map((s, k) => `<span class="dsh-lg" onclick="DASH.chartSite=${jsq(s.id)};_dashFill()" style="cursor:pointer"><i style="background:${DASH_PAL[k % DASH_PAL.length]}"></i>${esc(s.name)}</span>`).join('')}</div>`}`;
 }
 
 // ── настройка блоков ────────────────────────────────────────

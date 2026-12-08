@@ -70,7 +70,7 @@ async function _siteCrsSave(siteId, st) {
 // строка в карточке объекта («Обзор»)
 function siteCrsRowHtml(s) {
   const st = siteCrs(s);
-  return `<div class="ic full" style="margin-bottom:8px;cursor:pointer" onclick="siteCrsEdit('${escAttr(s.id)}')" title="Система координат объекта — по умолчанию во всех выгрузках и импорте по этому объекту">
+  return `<div class="ic full" style="margin-bottom:8px;cursor:pointer" onclick="siteCrsEdit(${jsq(s.id)})" title="Система координат объекта — по умолчанию во всех выгрузках и импорте по этому объекту">
     <div class="icl">🧭 Система координат</div><div style="font-size:12px;margin-top:2px">${st ? `<b>${esc(siteCrsLabel(st))}</b> <span style="color:var(--acc)">✏️</span>` : '<span style="color:var(--tx3)">не задана — </span><span style="color:var(--acc);font-weight:700">задать</span>'}</div></div>`;
 }
 // для выгрузки рельефа: система объекта → id проекции окна рельефа (DEM_PROJECTIONS / mskfull / utmauto)

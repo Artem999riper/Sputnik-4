@@ -1152,7 +1152,7 @@ function _mchBuildDrivers(){
       <td><span class="wt-badge ${wstCls[ws]||'wbs-home'}" style="font-size:10px">${wstLbl[ws]||ws}</span></td>
       <td>${mach?`${MICONS[mach.type]||'🔧'} <b>${esc(mach.name)}</b>`:'<span style="color:var(--tx3)">—</span>'}</td>
       <td>${b?esc(b.name):'<span style="color:var(--tx3)">—</span>'}</td>
-      <td><button class="btn bs bsm" onclick="mchAssignDriver('${escAttr(w.id)}')">🔄 Назначить</button></td>
+      <td><button class="btn bs bsm" onclick="mchAssignDriver(${jsq(w.id)})">🔄 Назначить</button></td>
     </tr>`;
   }).join('');
   return `<div class="wt-scroll"><table class="wt-tbl" style="min-width:600px">
@@ -1168,10 +1168,10 @@ function _mchBuildSpares(){
     <div class="spare-grp-item${!selGroup?' on':''}" onclick="_mchSpareGrp(null)">Все <span class="mch-cnt" style="background:var(--s3);color:var(--tx3)">${pgkSpares.length}</span></div>
     <div class="spare-grp-item${selGroup==='__none__'?' on':''}" onclick="_mchSpareGrp('__none__')">Без группы <span class="mch-cnt" style="background:var(--s3);color:var(--tx3)">${pgkSpares.filter(s=>!s.group_id).length}</span></div>
     ${pgkSpareGroups.map(g=>`<div class="spare-grp-item${selGroup===g.id?' on':''}">
-      <span class="spare-grp-nm" onclick="_mchSpareGrp('${escAttr(g.id)}')">${esc(g.name)} <span class="mch-cnt" style="background:var(--s3);color:var(--tx3)">${pgkSpares.filter(s=>s.group_id===g.id).length}</span></span>
+      <span class="spare-grp-nm" onclick="_mchSpareGrp(${jsq(g.id)})">${esc(g.name)} <span class="mch-cnt" style="background:var(--s3);color:var(--tx3)">${pgkSpares.filter(s=>s.group_id===g.id).length}</span></span>
       <span class="spare-grp-acts">
-        <button class="btn bxs bs" onclick="event.stopPropagation();mchSpareEditGroup('${escAttr(g.id)}')">✏️</button>
-        <button class="btn bxs bd" onclick="event.stopPropagation();mchSpareDelGroup('${escAttr(g.id)}')">🗑</button>
+        <button class="btn bxs bs" onclick="event.stopPropagation();mchSpareEditGroup(${jsq(g.id)})">✏️</button>
+        <button class="btn bxs bd" onclick="event.stopPropagation();mchSpareDelGroup(${jsq(g.id)})">🗑</button>
       </span></div>`).join('')}
   </div>`;
   const rows=filtered.map(s=>{
@@ -1183,8 +1183,8 @@ function _mchBuildSpares(){
       <td>${s.location?esc(s.location):'<span style="color:var(--tx3)">—</span>'}</td>
       <td>${grp?`<span style="font-size:10px;padding:1px 6px;border-radius:8px;background:var(--s3)">${esc(grp.name)}</span>`:'—'}</td>
       <td style="white-space:nowrap">
-        <button class="btn bs bxs" onclick="mchSpareEdit('${escAttr(s.id)}')">✏️</button>
-        <button class="btn bd bxs" onclick="mchSpareDel('${escAttr(s.id)}')">🗑</button></td>
+        <button class="btn bs bxs" onclick="mchSpareEdit(${jsq(s.id)})">✏️</button>
+        <button class="btn bd bxs" onclick="mchSpareDel(${jsq(s.id)})">🗑</button></td>
     </tr>`;
   }).join('');
   return `<div class="spare-layout">${sidebar}<div class="spare-main">
@@ -1622,7 +1622,7 @@ function pgkPageEquipment(pb){
         const ck=_gBy+':'+gk;
         const collapsed=(window._eqCollapsed||{})[ck];
         const cnt=filtered.filter(x=>gKey(x)===gk).length;
-        pre=`<tr class="eq-gh" onclick="window._eqCollapsed=window._eqCollapsed||{};window._eqCollapsed['${escAttr(ck).replace(/'/g,"\\'")}']=!${collapsed?'true':'false'};renderPGK()">
+        pre=`<tr class="eq-gh" onclick="window._eqCollapsed=window._eqCollapsed||{};window._eqCollapsed[${jsq(ck).replace(/'/g,"\\'")}]=!${collapsed?'true':'false'};renderPGK()">
           <td colspan="${nCols}">${collapsed?'▸':'▾'} ${gk?esc(gk):'<i>— не указано —</i>'} <span style="color:var(--tx3);font-weight:600">· ${cnt}</span></td></tr>`;
       }
       if((window._eqCollapsed||{})[_gBy+':'+gk])return pre;
@@ -2663,9 +2663,9 @@ function pgkMatDetail(matId){
     ${low?`<div style="background:var(--redl);border:1.5px solid #fca5a5;border-radius:var(--rs);padding:6px 10px;font-size:11px;color:var(--red);margin-bottom:10px">⚠️ Не хватает: ${(m.min_amount-m.amount).toFixed(2)} ${esc(m.unit||'шт')}</div>`:''}
     ${m.notes?`<div style="font-size:11px;color:var(--tx2);background:var(--s2);border-radius:6px;padding:8px 10px;margin-bottom:10px">📝 ${esc(m.notes)}</div>`:''}
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button class="btn bp bsm" onclick="closeModal();openActualizeModal('${escAttr(m.id)}')">📝 Актуализировать</button>
-      <button class="btn bs bsm" onclick="closeModal();openMatLogModal('${escAttr(m.id)}')">📋 История</button>
-      <button class="btn bg2 bsm" onclick="closeModal();openTransferModal('material','${escAttr(m.id)}')">🔄 Перевести</button>
+      <button class="btn bp bsm" onclick="closeModal();openActualizeModal(${jsq(m.id)})">📝 Актуализировать</button>
+      <button class="btn bs bsm" onclick="closeModal();openMatLogModal(${jsq(m.id)})">📋 История</button>
+      <button class="btn bg2 bsm" onclick="closeModal();openTransferModal('material',${jsq(m.id)})">🔄 Перевести</button>
     </div>`,
     [{label:'Закрыть',cls:'bs',fn:closeModal},{label:'✏️ Редактировать',cls:'bp',fn:()=>{closeModal();openEditMatModalGlobal(matId);}}]
   );
@@ -4252,13 +4252,13 @@ function _wdcDossier(w,shifts,vp,docs,brigs){
   const volHtml=vp.length?`<div class="wd-grid">${card('Всего',fmtS(sum(vp)))}${card(year,fmtS(sum(vp.filter(p=>String(p.work_date).startsWith(year)))))}${card('30 дней',fmtS(sum(vp.filter(p=>p.work_date>=d30))))}</div>
       <div class="wd-months">${months.map(k=>`<div><span>${MON[+k.slice(5,7)-1]} ${k.slice(0,4)}</span>${fmtS(sum(byM[k]))}</div>`).join('')}</div>`:'';
   const docsHtml=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="wdc-lbl">Удостоверения, допуски, медосмотры</span>
-      <button class="btn bp bxs" onclick="wdDocEdit('${escAttr(w.id)}')">＋ Документ</button></div>
+      <button class="btn bp bxs" onclick="wdDocEdit(${jsq(w.id)})">＋ Документ</button></div>
     ${docs.length?docs.map(d=>{const [t,c]=dSt(d);return `<div class="wd-doc">
         <div style="flex:1;min-width:0"><b>${esc(d.title)}</b>${d.number?` <span class="wdc-lbl">№ ${esc(d.number)}</span>`:''}
           <div class="wdc-shift-meta">${d.issued?'выдан '+fmt(d.issued):''}${d.notes?' · '+esc(d.notes):''}</div>
           ${(d.files||[]).length?`<div class="wd-files">${d.files.map(f=>`<a href="${f.url}" target="_blank" title="${escAttr(f.caption||'')}">📎 ${esc(f.caption||'файл')}</a>`).join('')}</div>`:''}</div>
         <span class="wd-exp" style="color:${c};border-color:${c}">${t}</span>
-        <button class="btn bs bxs" onclick="wdDocEdit('${escAttr(w.id)}','${escAttr(d.id)}')">✏️</button></div>`;}).join(''):'<div class="wdc-empty">Документов нет. Добавьте удостоверения и допуски со сроком — за 30 дней до конца срока появится ⚠.</div>'}`;
+        <button class="btn bs bxs" onclick="wdDocEdit(${jsq(w.id)},${jsq(d.id)})">✏️</button></div>`;}).join(''):'<div class="wdc-empty">Документов нет. Добавьте удостоверения и допуски со сроком — за 30 дней до конца срока появится ⚠.</div>'}`;
   return {mainHtml,yearsHtml,volHtml,docsHtml,docWarn};
 }
 // окно документа: название, №, даты, файл (скан/фото)
@@ -4273,7 +4273,7 @@ async function wdDocEdit(wid,did){
       <div class="fg"><label>Действует до</label><input id="wd-e" type="date" value="${escAttr(d.expires||'')}"></div></div>
     <div class="fg"><label>Примечание</label><input id="wd-x" value="${escAttr(d.notes||'')}"></div>
     <div class="fg"><label>Скан / фото (необязательно)</label><input id="wd-f" type="file" accept="image/*,.pdf"></div>
-    ${(d.files||[]).length?`<div class="wd-files">${d.files.map(f=>`<span><a href="${f.url}" target="_blank">📎 ${esc(f.caption||'файл')}</a> <button class="btn bg bxs" onclick="wdDocFileDel('${escAttr(f.id)}','${escAttr(wid)}','${escAttr(did)}')">✕</button></span>`).join('')}</div>`:''}
+    ${(d.files||[]).length?`<div class="wd-files">${d.files.map(f=>`<span><a href="${f.url}" target="_blank">📎 ${esc(f.caption||'файл')}</a> <button class="btn bg bxs" onclick="wdDocFileDel(${jsq(f.id)},${jsq(wid)},${jsq(did)})">✕</button></span>`).join('')}</div>`:''}
   </div>`,[...(did?[{label:'🗑',cls:'bd',fn:async()=>{if(!await confirmDlg('Удалить документ?'))return;closeModal();await apiDelUndo(`/pgk/worker-docs/${did}`,'Документ удалён',reopen);}}]:[]),
     {label:'Отмена',cls:'bs',fn:()=>{closeModal();reopen();}},
     {label:'💾 Сохранить',cls:'bp',fn:async()=>{
