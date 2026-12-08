@@ -70,3 +70,18 @@ test('пока подложено восстановление базы — за
   } finally { fs.unlinkSync(pend); }
   assert.strictEqual((await S.api('POST', '/api/sites', { name: 'Сохранится' })).status, 200);
 });
+
+test('главная страница: файлы с версией, долгий кэш, тяжёлые библиотеки — по требованию', async () => {
+  const r = await fetch(S.base + '/');
+  const html = await r.text();
+  assert.strictEqual(r.headers.get('cache-control'), 'no-cache');
+  assert.match(html, /src="js\/globals\.js\?v=\w+"/);
+  assert.ok(!/<script src="vendor\/(xlsx|chart|html2canvas)/.test(html), 'библиотеки не грузятся сразу');
+  const m = html.match(/window\.__ASSET_V=(\{[^<]+\})/); assert.ok(m, 'версии для отложенных библиотек');
+  const V = JSON.parse(m[1]); assert.ok(V['vendor/xlsx.bundle.js']);
+  const lib = await fetch(S.base + '/vendor/xlsx.bundle.js?v=' + V['vendor/xlsx.bundle.js'], { headers: { 'Accept-Encoding': 'gzip' } });
+  assert.strictEqual(lib.status, 200); assert.match(lib.headers.get('cache-control'), /immutable/);
+  assert.strictEqual((await fetch(S.base + '/js/globals.js')).headers.get('cache-control'), 'no-cache', 'без версии — как раньше');
+  const r2 = await fetch(S.base + '/', { headers: { 'If-None-Match': r.headers.get('etag') } });
+  assert.strictEqual(r2.status, 304);
+});

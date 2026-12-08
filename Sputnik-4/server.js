@@ -126,6 +126,41 @@ app.use('/uploads', (req, res, next) => {
   }
   next();
 });
+// Главная страница с версиями файлов: к каждому js/css дописывается «?v=<версия>»
+// (по размеру и времени файла). Такие адреса браузер кэширует надолго и не
+// перепроверяет при каждом заходе (раньше — ~80 запросов «не изменился?» на загрузку);
+// после обновления программы версия меняется — и браузер берёт новый файл сам.
+{
+  const zlib = require('zlib'), PUB = path.join(__dirname, 'public'), IDX = path.join(PUB, 'index.html');
+  const LAZY = ['vendor/xlsx.bundle.js', 'vendor/chart.umd.js', 'vendor/html2canvas.min.js'];   // грузит js/lazy-libs.js
+  const ver = f => { try { const st = fs.statSync(path.join(PUB, f)); return st.size.toString(36) + Math.floor(st.mtimeMs).toString(36); } catch (e) { return ''; } };
+  let C = null;
+  const build = () => {
+    if (C && Date.now() - C.at < 3000) return C;
+    let html = fs.readFileSync(IDX, 'utf8');
+    const used = {};
+    html = html.replace(/(<(?:script[^>]+src|link[^>]+href)=")((?:js|css|vendor)\/[^"?#]+)(")/g, (m, a, f, b) => { const v = ver(f); used[f] = v; return v ? a + f + '?v=' + v + b : m; });
+    const lazy = {}; LAZY.forEach(f => { lazy[f] = ver(f); });
+    html = html.replace('<script src="js/lazy-libs.js', '<script>window.__ASSET_V=' + JSON.stringify(lazy) + '</script>\n<script src="js/lazy-libs.js');
+    const tag = 'W/"idx-' + require('crypto').createHash('md5').update(html).digest('hex').slice(0, 16) + '"';
+    if (C && C.tag === tag) { C.at = Date.now(); return C; }
+    C = { at: Date.now(), tag, html: Buffer.from(html), gz: zlib.gzipSync(html, { level: 6 }) };
+    return C;
+  };
+  app.get(['/', '/index.html'], (req, res, next) => {
+    let c; try { c = build(); } catch (e) { return next(); }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('ETag', c.tag);
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (req.headers['if-none-match'] === c.tag) return res.status(304).end();
+    const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    if (gz) res.setHeader('Content-Encoding', 'gzip');
+    res.end(gz ? c.gz : c.html);
+  });
+}
+// файл с версией в адресе (?v=…) — неизменен: кэш на год без перепроверки
+const cacheHdr = req => (req.query && req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
 // Сжатые копии файлов страницы (js, css, html, json, svg): первая загрузка по медленной
 // сети в 3–4 раза меньше. Копия в памяти пересоздаётся, только когда файл изменился;
 // ETag — по размеру и времени файла (повторные заходы получают «304, не изменился»).
@@ -150,7 +185,7 @@ app.use('/uploads', (req, res, next) => {
       }
       const type = { js: 'application/javascript', css: 'text/css', html: 'text/html', json: 'application/json', svg: 'image/svg+xml' }[rel.split('.').pop().toLowerCase()];
       res.setHeader('Content-Type', type + '; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', cacheHdr(req));
       res.setHeader('ETag', tag);
       res.setHeader('Vary', 'Accept-Encoding');
       if (req.headers['if-none-match'] === tag) return res.status(304).end();
@@ -163,7 +198,7 @@ app.use('/uploads', (req, res, next) => {
 // no-cache: браузер каждый раз сверяет файлы с сервером (ETag) — после обновления
 // программы новая страница подхватывается обычной перезагрузкой, без Ctrl+F5.
 app.use(express.static(path.join(__dirname, 'public'), {
-  setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+  setHeaders: (res) => res.setHeader('Cache-Control', cacheHdr(res.req)),
 }));
 // Браузер автоматически запрашивает иконку — отвечаем «нет содержимого»,
 // чтобы в консоли не было безобидной ошибки 404 favicon.ico.
