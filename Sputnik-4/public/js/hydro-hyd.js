@@ -47,65 +47,113 @@ function hySegDel(i) { const r = hySelRow(); if (!r) return; r.data.segments.spl
 function hyQSet(p, v) { const r = hySelRow(); if (!r) return; const d = r.data = r.data || {}; d.Q = d.Q || {}; const x = +String(v).replace(',', '.'); if (String(v).trim() === '' || !Number.isFinite(x)) delete d.Q[p]; else d.Q[p] = x; (d.src = d.src || {}).Q = 'manual'; hySaveData(r); }
 function hyUseH5(on) { const r = hySelRow(); if (!r) return; const d = r.data = r.data || {}; d.src = d.src || {}; if (on) { const h = hyHydOf(r); d.src.H5 = 'calc'; if (h && h.levels['5%']) d.H5 = h.levels['5%'].H; } else d.src.H5 = 'manual'; hySaveData(r, on ? 'Н5% из гидравлики — в размыв' : 'Н5% — снова вручную'); }
 
-// ── поперечник таблицей: Пикет / Плюс / Отметка или Расстояние / Отметка ──
-function hyParsePairs(txt, three) {
-  const pts = [];
-  String(txt || '').split(/\r?\n/).forEach(line => {
-    const c = line.split(/\t|;|\s{2,}|\s(?=-?\d)/).map(s => s.trim()).filter(Boolean).map(s => s.replace(',', '.'));
-    if (!c.length || !/\d/.test(c[0])) return;
+// ── поперечник таблицей и промеры: разбор строк из Excel (табуляция, «;», пробелы) ──
+function hyParseRows(txt, fmt) {
+  const pts = [], bad = [];
+  String(txt || '').split(/\r?\n/).forEach((line, n) => {
+    const raw = line.trim(); if (!raw) return;
+    const c = raw.split(/\t|;|\s+/).map(v => v.trim()).filter(Boolean).map(v => v.replace(',', '.'));
+    if (!/\d/.test(c[0] || '')) { if (n > 0 || !/[а-яa-z]/i.test(raw)) bad.push([n + 1, raw]); return; }   // первая строка с буквами — заголовок
     let x, Z;
-    if (/^\s*(пк)?\s*-?\d+\s*\+/i.test(c[0])) { x = hyParseX(c[0]); Z = +c[1]; }
-    else if (three && c.length >= 3) { x = +c[0] * 100 + +c[1]; Z = +c[2]; }
-    else { x = +c[0]; Z = +c[c.length - 1]; }
-    if (Number.isFinite(x) && Number.isFinite(Z)) pts.push({ x, Z });
+    if (/^(пк)?\s*-?\d+\s*\+/i.test(c[0])) { x = hyParseX(c[0]); Z = +c[1]; }
+    else if (fmt === '3') { x = +c[0] * 100 + +c[1]; Z = +c[2]; }
+    else { x = +c[0]; Z = +c[1]; }
+    if (Number.isFinite(x) && Number.isFinite(Z)) pts.push({ x, Z }); else bad.push([n + 1, raw]);
   });
-  return pts.sort((a, b) => a.x - b.x);
+  return { pts: pts.sort((a, b) => a.x - b.x), bad };
 }
+function hyParsePairs(txt, three) { return hyParseRows(txt, three ? '3' : '2').pts; }
+const HY_SEC_EX = { '2': '0\t7.50\n10\t7.00\n83\t4.50\n324\t4.00\n571\t3.31\n630\t4.00\n816\t4.50\n1066\t7.50', '3': '0\t0.00\t7.50\n0\t10.00\t7.00\n0\t83.00\t4.50\n3\t24.00\t4.00\n5\t71.00\t3.31\n6\t30.00\t4.00\n8\t16.00\t4.50\n10\t66.00\t7.50' };
 function hySectionTable() {
   const r = hySelRow(); if (!r) return; const d = r.data || {};
-  const txt = (d.section || []).map(p => `${Math.floor(p.x / 100)}\t${(p.x % 100).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
-  showModal('📥 Поперечник таблицей', `<div class="vl-hint">Вставьте из Excel столбцы <b>Пикет · Плюс · Отметка</b> (как «Топографические данные по профилю») или <b>Расстояние · Отметка</b>, или «ПК5+71 3.31». Отметки — мБС.</div>
-    <div style="display:flex;gap:12px;margin:6px 0"><label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500"><input type="radio" name="hy-fmt" value="3" checked onchange="hySecPrev()"> Пикет / Плюс / Отметка</label>
-      <label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500"><input type="radio" name="hy-fmt" value="2" onchange="hySecPrev()"> Расстояние / Отметка</label></div>
-    <textarea id="hy-sec-txt" rows="14" style="width:100%;font-family:monospace;font-size:12px" oninput="hySecPrev()">${esc(txt)}</textarea><div id="hy-sec-prev" class="vl-hint"></div>`,
+  const txt = (d.section || []).map(p => `${(+p.x).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
+  showModal('📥 Поперечник таблицей', `<div class="hyd">
+    <div class="hyd-help"><b>Поперечник</b> — отметки земли поперёк реки в створе, от левого берега к правому. Каждая строка — одна точка. Скопируйте столбцы из Excel или чертежа профиля и вставьте ниже (Ctrl+V).</div>
+    <div class="hyd-fmt">
+      <label class="hyd-card"><input type="radio" name="hy-fmt" value="2" checked onchange="hySecPrev()"><b>Расстояние · Отметка</b><code>0   7.50\n83  4.50\n571 3.31</code><span>расстояние от начала створа, м · отметка, мБС</span></label>
+      <label class="hyd-card"><input type="radio" name="hy-fmt" value="3" onchange="hySecPrev()"><b>Пикет · Плюс · Отметка</b><code>0  0.00  7.50\n0  83.00 4.50\n5  71.00 3.31</code><span>как в таблице «Топографические данные по профилю»</span></label></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b style="font-size:12px">Точки поперечника:</b><a href="#" onclick="document.getElementById('hy-sec-txt').value=HY_SEC_EX[(document.querySelector('input[name=hy-fmt]:checked')||{}).value||'2'];hySecPrev();return false">вставить пример</a></div>
+    <textarea id="hy-sec-txt" rows="9" placeholder="Вставьте сюда столбцы из Excel (Ctrl+V)" oninput="hySecPrev()">${esc(txt)}</textarea>
+    <div id="hy-sec-prev"></div></div>`,
     [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '💾 Применить', cls: 'bp', fn: () => {
-      const three = (document.querySelector('input[name=hy-fmt]:checked') || {}).value === '3', pts = hyParsePairs(document.getElementById('hy-sec-txt').value, three);
+      const fmt = (document.querySelector('input[name=hy-fmt]:checked') || {}).value, pts = hyParseRows(document.getElementById('hy-sec-txt').value, fmt).pts;
       if (pts.length < 3) { toast('Нужно не меньше 3 точек', 'err'); return; }
       r.data = r.data || {}; r.data.section = pts; (r.data.src = r.data.src || {}).section = 'import'; r.data.section_note = ''; delete r.data.section_line;
       closeModal(); hySaveData(r, `📥 Поперечник: ${plRu(pts.length, 'точка', 'точки', 'точек')}`);
     } }]);
-  hyWide(560); hySecPrev();
+  hyWide(640); hySecPrev();
 }
-function hySecPrev() { const el = document.getElementById('hy-sec-prev'); if (!el) return; const three = (document.querySelector('input[name=hy-fmt]:checked') || {}).value === '3', p = hyParsePairs(document.getElementById('hy-sec-txt').value, three); el.textContent = p.length ? `Точек: ${p.length}; расстояние ${hyF(p[0].x, 1)}…${hyF(p[p.length - 1].x, 1)} м; отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))}` : 'Нет точек'; }
+function hySecPrev() {
+  const el = document.getElementById('hy-sec-prev'); if (!el) return;
+  const fmt = (document.querySelector('input[name=hy-fmt]:checked') || {}).value, P = hyParseRows(document.getElementById('hy-sec-txt').value, fmt), p = P.pts;
+  el.innerHTML = (p.length >= 2 ? `<div class="hyp-ok">✓ Понято точек: ${p.length} · длина ${hyF(p[p.length - 1].x - p[0].x, 1)} м · отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))} мБС</div>${hySecSvg({ data: {} }, p)}` : '<div class="hyp-todo">Пока нет точек.</div>')
+    + (P.bad.length ? `<div class="hy-wl">Не понял строки: ${P.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}${P.bad.length > 5 ? '…' : ''} — нужны числа через табуляцию, «;» или пробел.</div>` : '');
+}
+// промеры: глубины от уровня воды; расстояние — от начала поперечника или от левого уреза
 function hySoundings() {
   const r = hySelRow(); if (!r) return; const d = r.data || {};
-  showModal('🌊 Промеры русла', `<div class="vl-hint">Глубины от уровня воды на день съёмки (Ув = ${d.Uv != null ? hyF(d.Uv) : '<b style="color:#b45309">не задан — укажите в карточке створа</b>'}): <b>расстояние по створу · глубина</b>, м. Отметки дна = Ув − глубина; на этом отрезке они заменяют поперечник.</div>
-    <textarea id="hy-snd-txt" rows="12" style="width:100%;font-family:monospace;font-size:12px">${esc((d.soundings || []).map(p => `${p.x}\t${p.H}`).join('\n'))}</textarea>`,
+  showModal('🌊 Промеры глубин', `<div class="hyd">
+    <div class="hyd-help"><b>Промеры</b> — глубины воды, измеренные поперёк реки в створе (рейкой, лотом, эхолотом). Рельеф «Спутника» не видит дно под водой, поэтому по промерам дно вычисляется: <b>отметка дна = уровень воды − глубина</b>, и на этом участке заменяет поперечник.</div>
+    <div class="hy-grid"><div class="fg"><label>Уровень воды в день промеров, мБС</label><input id="hy-snd-uv" value="${escAttr(d.Uv ?? '')}" placeholder="например 3.35" oninput="hySndPrev()"></div>
+      <div class="fg"><label>Расстояние в таблице отсчитано</label><select id="hy-snd-ref" onchange="hySndPrev()"><option value="edge" ${d.snd_ref !== 'start' ? 'selected' : ''}>от левого уреза (кромки воды)</option><option value="start" ${d.snd_ref === 'start' ? 'selected' : ''}>от начала поперечника</option></select></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:12px">Расстояние, м · Глубина, м</b><a href="#" onclick="document.getElementById('hy-snd-txt').value='0\\t0\\n5\\t0.6\\n10\\t1.2\\n15\\t1.9\\n20\\t1.4\\n25\\t0.7\\n30\\t0';hySndPrev();return false">вставить пример</a></div>
+    <textarea id="hy-snd-txt" rows="8" placeholder="0   0\n5   0.6\n10  1.2\n…  (вставьте из Excel)" oninput="hySndPrev()">${esc((d.soundings || []).map(p => `${p.d ?? p.x}\t${p.H}`).join('\n'))}</textarea>
+    <div id="hy-snd-prev"></div></div>`,
     [{ label: 'Отмена', cls: 'bs', fn: closeModal }, ...((d.soundings || []).length ? [{ label: 'Убрать промеры', cls: 'bs', fn: () => { delete r.data.soundings; closeModal(); hySaveData(r, 'Промеры убраны'); } }] : []),
      { label: '💾 Применить', cls: 'bp', fn: () => {
-      const pts = hyParsePairs(document.getElementById('hy-snd-txt').value, false).map(p => ({ x: p.x, H: p.Z }));
-      if (pts.length < 2) { toast('Нужно не меньше 2 точек', 'err'); return; }
-      r.data.soundings = pts; (r.data.src = r.data.src || {}).soundings = 'import'; closeModal(); hySaveData(r, `🌊 Промеры: ${pts.length}`);
+      const x = _hySndRead(r); if (!x) return;
+      if (x.Uv == null) { toast('Укажите уровень воды в день промеров', 'err'); return; }
+      if (x.pts.length < 2) { toast('Нужно не меньше 2 строк промеров', 'err'); return; }
+      r.data.Uv = x.Uv; (r.data.src = r.data.src || {}).Uv = 'manual'; r.data.snd_ref = x.ref;
+      r.data.soundings = x.pts; r.data.src.soundings = 'import'; closeModal(); hySaveData(r, `🌊 Промеры: ${x.pts.length}`);
     } }]);
-  hyWide(520);
+  hyWide(640); hySndPrev();
+}
+// смещение от левого уреза: первое место слева, где поперечник опускается ниже уровня воды
+function _hySndRead(r) {
+  const uv = hyN((document.getElementById('hy-snd-uv') || {}).value), ref = (document.getElementById('hy-snd-ref') || {}).value || 'edge';
+  const P = hyParseRows((document.getElementById('hy-snd-txt') || {}).value, '2');
+  const sec = (r.data.section || []).map(p => ({ x: +p.x, Z: +p.Z })).sort((a, b) => a.x - b.x);
+  let x0 = 0, edgeOk = true;
+  if (ref === 'edge') {
+    edgeOk = false;
+    if (uv != null) for (let i = 1; i < sec.length; i++) if (sec[i - 1].Z >= uv && sec[i].Z < uv) { x0 = sec[i - 1].x + (sec[i - 1].Z - uv) / (sec[i - 1].Z - sec[i].Z) * (sec[i].x - sec[i - 1].x); edgeOk = true; break; }
+  }
+  return { Uv: uv, ref, x0, edgeOk, bad: P.bad, pts: P.pts.map(p => ({ x: +(p.x + x0).toFixed(2), H: p.Z, d: p.x })) };
+}
+function hySndPrev() {
+  const r = hySelRow(), el = document.getElementById('hy-snd-prev'); if (!r || !el) return;
+  const x = _hySndRead(r), sec = (r.data.section || []).length;
+  const tmp = { data: Object.assign({}, r.data, { Uv: x.Uv, soundings: x.pts }) }, merged = hySectionOf(tmp.data);
+  el.innerHTML = (x.Uv == null ? '<div class="hyp-todo">Укажите уровень воды — без него глубины не превратить в отметки дна.</div>' : '')
+    + (x.ref === 'edge' && x.Uv != null && sec && !x.edgeOk ? '<div class="hyp-todo">На поперечнике не нашёл левый урез на этом уровне — выберите «от начала поперечника».</div>' : '')
+    + (x.pts.length ? `<div class="hyp-ok">✓ Промеров: ${x.pts.length}${x.ref === 'edge' && x.edgeOk ? ` · левый урез на ${hyF(x.x0, 1)} м поперечника` : ''} · наибольшая глубина ${hyF(Math.max(...x.pts.map(p => p.H)))} м</div>` : '')
+    + (merged.length >= 2 && x.Uv != null ? hySecSvg(tmp, merged) : sec ? '' : '<div class="vl-hint">Поперечника ещё нет — промеры станут поперечником русла; берега добавьте по рельефу или таблицей.</div>')
+    + (x.bad.length ? `<div class="hy-wl">Не понял строки: ${x.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}</div>` : '');
 }
 
 // ── 📡 «Спутник»: линия на карте → высоты по рельефу ──
 let _hyDraw = null;
-function hyDrawLine(msg, done) {
-  const inHy = document.body.classList.contains('hy-mode');   // вкладка «Гидрология» — карта уже на экране
+// рисование линии на карте: сверху над картой — плашка с подсказкой и счётчиком точек (не исчезает)
+// opt: { min — сколько точек нужно, max — после стольких завершить само }
+function hyDrawLine(msg, done, opt = {}) {
+  const inHy = document.body.classList.contains('hy-mode');   // гидрология — карта уже на экране
   if (!inHy) switchView('map');
+  const min = opt.min || 2;
+  if (_hyDraw) _hyDraw(false);   // незаконченное рисование — отменить, не смешивать точки
   setTimeout(() => {
     const pts = [], line = L.polyline([], { color: '#0891b2', weight: 3, dashArray: '6 4' }).addTo(map), mk = L.layerGroup().addTo(map);
-    const fin = ok => { map.off('click', onC); map.off('dblclick', onD); document.removeEventListener('keydown', onK, true); map.getContainer().style.cursor = ''; try { map.doubleClickZoom.enable(); } catch (e) {} map.removeLayer(line); map.removeLayer(mk); _hyDraw = null; if (!inHy) switchView('hydro'); setTimeout(() => done(ok ? pts.slice() : null), inHy ? 0 : 150); };
-    const onC = e => { pts.push([e.latlng.lat, e.latlng.lng]); line.setLatLngs(pts); L.circleMarker(e.latlng, { radius: 4, color: '#0891b2' }).addTo(mk); };
-    const onD = () => { if (pts.length >= 2) fin(true); };
-    const onK = e => { if (e.key === 'Escape') { e.stopPropagation(); fin(false); } if (e.key === 'Enter' && pts.length >= 2) { e.stopPropagation(); fin(true); } };
+    const ban = document.createElement('div'); ban.className = 'hy-ban'; document.body.appendChild(ban);
+    const upd = () => { ban.innerHTML = `<div>${msg}</div><div class="hy-ban2">Поставлено точек: <b>${pts.length}</b>${pts.length >= min ? ' · <b>двойной щелчок</b> или Enter — готово' : ` · нужно минимум ${min}`} · ${pts.length ? '<a href="#" onclick="_hyDrawUndo();return false">↶ убрать последнюю</a> · ' : ''}<a href="#" onclick="_hyDraw&&_hyDraw(false);return false">Esc — отмена</a></div>`; };
+    const fin = ok => { map.off('click', onC); map.off('dblclick', onD); document.removeEventListener('keydown', onK, true); map.getContainer().style.cursor = ''; try { map.doubleClickZoom.enable(); } catch (e) {} map.removeLayer(line); map.removeLayer(mk); ban.remove(); _hyDraw = null; window._hyDrawUndo = null; if (!inHy) switchView('hydro'); setTimeout(() => done(ok ? pts.slice() : null), inHy ? 0 : 150); };
+    const onC = e => { pts.push([e.latlng.lat, e.latlng.lng]); line.setLatLngs(pts); L.circleMarker(e.latlng, { radius: 5, color: '#fff', weight: 2, fillColor: '#0891b2', fillOpacity: 1 }).bindTooltip(String(pts.length), { permanent: true, direction: 'top', className: 'mlbl' }).addTo(mk); upd(); if (opt.max && pts.length >= opt.max) fin(true); };
+    const onD = () => { if (pts.length >= min) fin(true); };
+    const onK = e => { if (e.key === 'Escape') { e.stopPropagation(); fin(false); } if (e.key === 'Enter' && pts.length >= min) { e.stopPropagation(); fin(true); } };
+    window._hyDrawUndo = () => { pts.pop(); line.setLatLngs(pts); const ls = mk.getLayers(); if (ls.length) mk.removeLayer(ls[ls.length - 1]); upd(); };
     try { map.doubleClickZoom.disable(); } catch (e) {}
     map.getContainer().style.cursor = 'crosshair';
     map.on('click', onC); map.on('dblclick', onD); document.addEventListener('keydown', onK, true);
-    _hyDraw = fin;
-    toast(msg + ' · двойной щелчок или Enter — готово · Esc — отмена', 'ok');
+    _hyDraw = fin; upd();
   }, 150);
 }
 const _hyDist = (a, b) => { const R = 6371008.8, la1 = a[0] * Math.PI / 180, la2 = b[0] * Math.PI / 180, dl = (b[1] - a[1]) * Math.PI / 180, dp = la2 - la1; const h = Math.sin(dp / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
@@ -139,7 +187,7 @@ function hySimplify(pts, tol) {
 function hySectionFromMap() {
   const r = hySelRow(); if (!r) return;
   if (r.data && r.data.section && r.data.section.length && (r.data.src || {}).section !== 'sputnik') toast('Сейчас поперечник загружен — после построения по рельефу он будет заменён (вернуть: «Таблицей»)', 'warn');
-  hyDrawLine('📡 Проведите линию створа от левого берега к правому', async ll => {
+  hyDrawLine('📐 <b>Поперечник:</b> щёлкните на <b>левом берегу</b> (с запасом на пойму), затем на <b>правом</b> — линия должна пересечь реку поперёк в месте створа. Можно поставить и промежуточные точки.', async ll => {
     if (!ll) return;
     toast('⏳ Отметки по рельефу…', 'ok');
     const s = await hySampleLine(ll, 1);
@@ -155,7 +203,7 @@ function hySectionFromMap() {
 }
 function hySlopeFromMap(i) {
   const r = hySelRow(); if (!r) return;
-  hyDrawLine('📡 Проведите линию вдоль русла (сверху вниз по течению)', async ll => {
+  hyDrawLine('📡 <b>Уклон:</b> ставьте точки <b>по середине реки вдоль течения</b> — сверху вниз, участок 300–1000 м через створ. По отметкам воды вдоль этой линии посчитается уклон.', async ll => {
     if (!ll) return;
     const s = await hySampleLine(ll, 5);
     if (s.noServer || s.pts.length < 3) { toast(s.noServer ? 'Рельеф недоступен на сервере — введите уклон вручную' : 'По этой линии нет данных рельефа — введите уклон вручную', 'err'); return; }

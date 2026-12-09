@@ -15,10 +15,10 @@ const HK_VIEWS = {
   gtasks:    { search: '#gt-f-search', add: () => gtAddTask(), tk: 'gtasks', del: id => `/gtasks/${id}`, after: () => loadGTasks() },
   brigades:  { search: '#brigades-page input[type=search]', add: () => openBrigadeModal(), tk: 'brigades', del: id => `/pgk/brigades/${id}`, after: () => loadBrigades() },
   conv:      { search: '#cv-in-a, #cv-batch' },
-  hydro:     { add: () => hyEdit(null) },
+  hydro:     { add: () => hyAddMode(true) },
   // map: Ctrl+F — штатное окно глобального поиска
 };
-function _hkView() { const t = document.querySelector('.nt.on'); return t ? t.dataset.v : 'map'; }
+function _hkView() { if (document.body.classList.contains('hy-mode')) return 'hydro'; const t = document.querySelector('.nt.on'); return t ? t.dataset.v : 'map'; }
 function _hkTyping(e) {
   const a = e.target;
   return a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && a.type !== 'checkbox' && a.type !== 'radio';

@@ -205,7 +205,6 @@
     <div class="nt" data-v="smg" onclick="switchView('smg')">📅 СМГ</div>
     <div class="nt" data-v="mto" onclick="switchView('mto')">🛠 МТО</div>
     <div class="nt" data-v="conv" onclick="switchView('conv')">🧭 Пересчёт</div>
-    <div class="nt hydro" data-v="hydro" onclick="switchView('hydro')">💧 Гидрология</div>
     <div class="nt" data-v="brigades" onclick="switchView('brigades')">👥 Бригады</div>
   </div>
   <div class="tdv"></div>
@@ -334,6 +333,8 @@
   <button class="mt on" id="tool-view" onclick="setTool('view')" title="Просмотр">👁<span class="mt-lbl"> Просмотр</span></button>
   <div class="mt-sep"></div>
   <button class="mt" id="tool-kml" onclick="toggleKmlPanel()" title="Менеджер слоёв KML/GPX">🗂<span class="mt-lbl"> Слои</span></button>
+  <div class="mt-sep"></div>
+  <button class="mt" id="tool-hydro" onclick="hyToggle()" title="Гидрология: водотоки, поперечники, расходы, уровни, размыв">💧<span class="mt-lbl"> Гидрология</span></button>
   <div class="mt-sep"></div>
   <button class="mt" id="tool-grp-relief" onclick="mtbMenu(this,'relief')" title="Рельеф: выгрузка, затопление, анализ, профиль">🏔<span class="mt-lbl"> Рельеф</span> ▾</button>
   <button class="mt" id="tool-grp-tools" onclick="mtbMenu(this,'tools')" title="Инструменты: шторка, заметки, линейка, показ заказчику">🧰<span class="mt-lbl"> Инструменты</span> ▾</button>

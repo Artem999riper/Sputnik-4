@@ -432,7 +432,9 @@ function switchView(v){
   const hyp=document.getElementById('hydro-page');if(hyp)hyp.classList.toggle('show',v==='hydro');
 
   document.getElementById('sidebar').style.display='flex';
-  document.getElementById('mtb').style.display=v==='map'?'flex':'none';
+  document.getElementById('mtb').style.display=(v==='map'||v==='hydro')?'flex':'none';
+  if(v==='hydro'){const mt=document.querySelector('.nt[data-v="map"]');if(mt)mt.classList.add('on');}   // гидрология — режим карты (кнопка внизу)
+  const th=document.getElementById('tool-hydro');if(th)th.classList.toggle('on',v==='hydro');
   if(typeof updateCoordWidgetVisibility==='function')updateCoordWidgetVisibility();
   if(v!=='map'&&_machFocusActive){setMachineryFocus(false);const btn=document.getElementById('tool-machine');if(btn)btn.classList.remove('on');_machFocusActive=false;}
   if(v==='dash'){closePanel();if(typeof loadDashboard==='function')loadDashboard();}

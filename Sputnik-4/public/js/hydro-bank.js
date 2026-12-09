@@ -19,7 +19,7 @@ function hyBankMain(r, inCard) {
   const inp = (k, l, u, o = {}) => `<div class="fg"><label>${l}${u ? ', ' + u : ''}${src[k] === 'sputnik' ? ' <span class="hy-src">📡 Спутник</span>' : ''}</label><input value="${escAttr(b[k] ?? '')}" ${o.ph ? `placeholder="${escAttr(o.ph)}"` : ''} onchange="hyBankSet('${k}',this.value)"></div>`;
   const Lmax = res.ok ? Math.max(...res.L.map(x => x.L)) : null;
   return head + `<div class="hy-box"><div class="hy-bt" style="display:flex;align-items:center">Излучина<span style="flex:1"></span>
-      <button class="btn bs bxs" onclick="hyBankMeasure()" title="Провести линию по оси русла через излучину: от точки перегиба на входе через вершину до перегиба на выходе">📡 Измерить по карте</button></div>
+      <button class="btn bp bxs" onclick="hyBankMeasure()" title="Провести линию по оси русла через излучину: от точки перегиба на входе через вершину до перегиба на выходе">📡 Измерить по карте</button></div>
       <div class="hy-grid3">${inp('a1', 'α₁', '°')}${inp('a2', 'α₂', '°')}<div class="fg"><label>α₀ = α₁ + α₂, °</label><input value="${a0 ?? ''}" disabled></div>
         ${inp('k', 'k (пусто — по α₀)', '', { ph: res.k != null ? String(res.k) : '' })}${inp('step_m', 'Шаг излучины', 'м')}${inp('apex_m', 'Удаление вершины от трассы', 'м')}</div>
       ${N.kTable.verified === false ? '<div class="hy-wl">⚠ Таблица k по α₀ не сверена с оригиналом ВСН 163-83 / СТО табл. 9.6 — проверьте в «⚙ Нормативах».</div>' : ''}</div>
@@ -65,17 +65,50 @@ function hyBankGeom(ll) {
   const a1 = turn(0, ai) + Math.abs(tA) * 90 / Math.PI, a2 = turn(ai, P.length - 1) + Math.abs(tA) * 90 / Math.PI;
   return { a1: Math.round(a1), a2: Math.round(a2), step: Math.round(cl), apex: ll[ai] };
 }
+// 📡 измерение излучины: сначала картинка «куда ставить точки», потом точки на карте
+const HY_BEND_SVG = `<svg viewBox="0 0 360 190" width="100%" style="max-width:420px;display:block;margin:6px auto;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px" font-family="Arial" font-size="11">
+  <path d="M10,165 C70,160 95,140 115,105 C140,55 175,25 215,28 C265,32 290,75 300,115 C308,148 330,165 352,168" fill="none" stroke="#93c5fd" stroke-width="16" stroke-linecap="round"/>
+  <path d="M10,165 C70,160 95,140 115,105 C140,55 175,25 215,28 C265,32 290,75 300,115 C308,148 330,165 352,168" fill="none" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <line x1="115" y1="105" x2="300" y2="115" stroke="#64748b" stroke-dasharray="5 4"/><text x="190" y="125" fill="#475569" text-anchor="middle">шаг излучины</text>
+  ${[[115, 105, '1'], [140, 58, '2'], [180, 30, '3'], [215, 28, '4'], [262, 40, '5'], [290, 80, '6'], [300, 115, '7']].map(([x, y, n]) => `<circle cx="${x}" cy="${y}" r="7" fill="#0891b2" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y + 4}" fill="#fff" font-weight="bold" text-anchor="middle">${n}</text>`).join('')}
+  <text x="115" y="125" fill="#0e7490" text-anchor="end">1 — начало поворота</text><text x="215" y="16" fill="#0e7490" text-anchor="middle">вершина (дальше всего от прямой)</text>
+  <text x="306" y="132" fill="#0e7490">последняя — конец поворота</text><text x="14" y="180" fill="#64748b">течение →</text></svg>`;
 function hyBankMeasure() {
   const r = HY.rows.find(x => x.id === HY.bsel); if (!r) return;
-  hyDrawLine('📡 Проведите ось русла через излучину: вход (перегиб) → вершина → выход (перегиб), 5–15 точек', ll => {
-    if (!ll || ll.length < 3) { if (ll) toast('Нужно не меньше 3 точек', 'err'); return; }
+  showModal('📡 Измерить излучину по карте', `<div style="font-size:12.5px;line-height:1.55">
+    Излучина — изгиб реки рядом с переходом. Программа сама найдёт её вершину, углы поворота α₁ и α₂, шаг излучины и расстояние от вершины до трассы — нужно только обвести изгиб точками по середине русла:
+    ${HY_BEND_SVG}
+    <ol style="margin:4px 0 0 18px;padding:0">
+      <li><b>Первая точка</b> — где река <b>начинает поворачивать</b> (выше по течению, перегиб русла).</li>
+      <li><b>Дальше</b> — точки <b>по середине реки вдоль изгиба</b>, через самую выпуклую часть (вершину). Чем плавнее изгиб, тем больше точек: обычно 5–10.</li>
+      <li><b>Последняя точка</b> — где <b>поворот заканчивается</b> и река снова идёт прямо (или начинает изгибаться в другую сторону).</li>
+      <li><b>Двойной щелчок</b> — готово. Ошиблись — «↶ убрать последнюю».</li></ol>
+    <div class="vl-hint" style="margin-top:6px">Включите спутниковую подложку, чтобы русло было видно. Результат появится на карте и в полях — его можно поправить руками.</div></div>`,
+    [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '📍 Начать — ставить точки', cls: 'bp', fn: () => { closeModal(); _hyBankDraw(r); } }]);
+  hyWide(560);
+}
+function _hyBankDraw(r) {
+  hyDrawLine('↔️ <b>Излучина:</b> точки <b>по середине реки</b> — от начала поворота, через вершину изгиба, до конца поворота.', ll => {
+    if (!ll) return;
+    if (ll.length < 3) { toast('Нужно не меньше 3 точек', 'err'); return; }
     const g = hyBankGeom(ll), d = r.data = r.data || {}, b = d.bank = Object.assign({ side: 'Оба', on: true }, d.bank), src = b.src = b.src || {};
     Object.assign(b, { a1: g.a1, a2: g.a2, step_m: g.step }); src.a1 = src.a2 = src.step_m = 'sputnik';
     const pk = typeof hyPkAt === 'function' ? hyPkAt(g.apex[0], g.apex[1]) : null;
     if (pk) { b.apex_m = Math.round(pk.dist); src.apex_m = 'sputnik'; }
     b.line = ll;
-    hySaveData(r, `📡 Излучина: α₁ = ${g.a1}°, α₂ = ${g.a2}°, шаг ${g.step} м${pk ? `, вершина в ${Math.round(pk.dist)} м от «${pk.layer}»` : ''} — проверьте`);
-  });
+    hySaveData(r, `📡 Излучина: α₁ = ${g.a1}°, α₂ = ${g.a2}°, шаг ${g.step} м${pk ? `, вершина в ${Math.round(pk.dist)} м от трассы` : ''} — проверьте на карте`);
+  }, { min: 3 });
+}
+// показ измеренной излучины на карте (ось, вершина, шаг) — пока открыт шаг «Берега»
+function hyBankOverlay(r) {
+  const b = (r.data || {}).bank; if (!b || !b.line || b.line.length < 3 || typeof L === 'undefined') return null;
+  const g = hyBankGeom(b.line), ll = b.line, A = ll[0], B = ll[ll.length - 1];
+  return L.layerGroup([
+    L.polyline(ll, { color: '#7c3aed', weight: 3 }),
+    L.polyline([A, B], { color: '#7c3aed', weight: 1.5, dashArray: '6 5' }).bindTooltip(`шаг излучины ${g.step} м`, { permanent: true, direction: 'center', className: 'mlbl' }),
+    L.circleMarker(g.apex, { radius: 7, color: '#fff', weight: 2, fillColor: '#7c3aed', fillOpacity: 1 }).bindTooltip(`вершина · α₁ ${b.a1 ?? g.a1}° + α₂ ${b.a2 ?? g.a2}°${b.apex_m != null ? ` · до трассы ${b.apex_m} м` : ''}`, { permanent: true, direction: 'top', className: 'mlbl' }),
+    L.circleMarker(A, { radius: 5, color: '#7c3aed', fillColor: '#fff', fillOpacity: 1 }), L.circleMarker(B, { radius: 5, color: '#7c3aed', fillColor: '#fff', fillOpacity: 1 }),
+  ]);
 }
 
 // ── выгрузки ──

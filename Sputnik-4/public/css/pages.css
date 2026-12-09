@@ -598,3 +598,30 @@ html[data-theme=dark] .hyn-st.ok{background:#14532d;color:#bbf7d0}html[data-them
 .hyp-chart{margin:8px 0;border:1px solid var(--bd);border-radius:6px;overflow:hidden;background:#fff}.hyp-chart svg{display:block;width:100%;height:auto}
 .hyo-st{font-size:11.5px;font-weight:700;margin-top:4px}.hyo-st.ok{color:#15803d}.hyo-st.part,.hyo-st.no{color:#b45309}
 .hyo-miss{font-size:11.5px;margin:2px 0 0 10px;color:var(--tx2)}
+/* гидрология — кнопка нижней панели; панель режимов — по центру карты между списком и панелью */
+body.hy-mode #mtb{left:calc(50vw + (var(--sw) - var(--hyw)) / 2)}
+body.hy-adding #map{outline:3px solid #0891b2;outline-offset:-3px}
+.hyp-add{width:100%;justify-content:center;font-size:13.5px;padding:9px;margin-bottom:10px}
+.hyp-pop .leaflet-popup-content{margin:9px 11px}
+.hpp{width:272px;font-size:12px}.hpp-h{font-weight:800;font-size:13.5px}.hpp-s{color:var(--tx3,#6b7280);font-size:11px;margin-bottom:6px}
+.hpp-r{display:flex;align-items:center;gap:6px;padding:3px 0;border-top:1px solid #eef0f3}
+.hpp-i{width:17px;height:17px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;background:#e5e7eb;color:#6b7280;flex-shrink:0}
+.hpp-r.done .hpp-i{background:#16a34a;color:#fff}.hpp-r.warn .hpp-i{background:#f59e0b;color:#fff}.hpp-r.skip .hpp-i{background:transparent;border:1px dashed #cbd5e1}
+.hpp-t{width:92px;flex-shrink:0;color:#374151}.hpp-v{flex:1;text-align:right}.hpp-no{color:#9ca3af}
+.hpp-f{margin-top:6px;font-size:10.5px;color:#0891b2;text-align:center}
+/* подсказка при рисовании на карте (hyDrawLine) */
+.hy-ban{position:fixed;top:calc(var(--th) + 10px);left:calc(var(--sw) + 12px);right:calc(var(--hyw,0px) + 12px);margin:0 auto;max-width:620px;z-index:1700;background:#0e7490;color:#fff;border-radius:10px;padding:9px 13px;font-size:13px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+body:not(.hy-mode) .hy-ban{right:12px}
+.hy-ban a{color:#cffafe}.hy-ban2{font-size:12px;opacity:.95;margin-top:3px}
+/* окна «поперечник таблицей» и «промеры» */
+.hyd{font-size:12.5px}.hyd-help{background:var(--s2);border-radius:6px;padding:8px 10px;line-height:1.5;margin-bottom:8px}
+.hyd-fmt{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hyd-card{display:flex;flex-direction:column;gap:3px;border:1.5px solid var(--bd);border-radius:8px;padding:8px 10px;cursor:pointer;text-transform:none;font-weight:500;letter-spacing:0;font-size:12px;color:var(--tx)}
+.hyd-card:has(input:checked){border-color:#0891b2;background:#ecfeff}html[data-theme=dark] .hyd-card:has(input:checked){background:#0b3540}
+.hyd-card input{width:auto;align-self:flex-start}.hyd-card code{white-space:pre;font-size:11px;background:var(--s2);border-radius:4px;padding:4px 6px}.hyd-card span{font-size:11px;color:var(--tx3)}
+.hyd textarea{width:100%;font-family:monospace;font-size:12px;border:1.5px solid var(--bd);border-radius:6px;padding:6px 8px;background:var(--s2);color:var(--tx);margin-top:4px}
+/* участки расчёта — карточками (не вылезают за панель) */
+.hyp-seg{border:1px solid var(--bd);border-radius:8px;padding:7px 9px 2px;margin-bottom:7px;background:var(--s)}
+.hyp-seg-h{display:flex;align-items:center;gap:6px;margin-bottom:4px}.hyp-seg-h b{font-size:12px;white-space:nowrap}
+.hyp-seg-h input{flex:1;font-size:12px;padding:3px 6px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx)}
+.hyp-calc{font-size:12.5px;padding:7px 0}
