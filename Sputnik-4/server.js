@@ -350,6 +350,7 @@ getDb().then(database => {
   routeTasks(app, getDbInstance, L);
   routeField(app, getDbInstance, L, { isAdmin: adminApi.isAdmin });
   routeMto  (app, getDbInstance, L);
+  require('./routes/hydro')(app, getDbInstance, L, { isAdmin: adminApi.isAdmin });   // 💧 Гидрология
   require('./routes/inventory')(app, getDbInstance);
   require('./routes/dem-jobs')(app, getDbInstance, { demProcessor, broadcast: realtime.broadcast });
   // слои KML для выгрузки рельефа / подложки (галочка «добавить слои KML в архив»)

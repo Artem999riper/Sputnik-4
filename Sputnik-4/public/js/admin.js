@@ -253,6 +253,7 @@ const _ADM_TABS=[
   {v:'smg',label:'📅 СМГ'},
   {v:'mto',label:'🛠 МТО'},
   {v:'conv',label:'🧭 Пересчёт'},
+  {v:'hydro',label:'💧 Гидрология'},
   {v:'brigades',label:'👥 Бригады'},
 ];
 async function _admRenderTabs(){

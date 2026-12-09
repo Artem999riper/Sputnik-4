@@ -316,7 +316,7 @@ function updateCoordWidgetVisibility() {
   if (!widget) return;
   const pages = ['pgk-page','kam-page','smg-page','gruz-page','gtasks-page','dash-page',
                   'workers-page','machinery-page','equipment-page','materials-page','field-page','brigades-page',
-                  'mto-page','conv-page'];
+                  'mto-page','conv-page','hydro-page'];
   const anyOpen = pages.some(id => {
     const el = document.getElementById(id);
     return el && el.classList.contains('show');

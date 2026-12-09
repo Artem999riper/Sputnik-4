@@ -15,6 +15,7 @@ const HK_VIEWS = {
   gtasks:    { search: '#gt-f-search', add: () => gtAddTask(), tk: 'gtasks', del: id => `/gtasks/${id}`, after: () => loadGTasks() },
   brigades:  { search: '#brigades-page input[type=search]', add: () => openBrigadeModal(), tk: 'brigades', del: id => `/pgk/brigades/${id}`, after: () => loadBrigades() },
   conv:      { search: '#cv-in-a, #cv-batch' },
+  hydro:     { add: () => hyEdit(null) },
   // map: Ctrl+F — штатное окно глобального поиска
 };
 function _hkView() { const t = document.querySelector('.nt.on'); return t ? t.dataset.v : 'map'; }

@@ -38,7 +38,7 @@ const RULES = [
 // Ключ права: "<раздел>.<действие>", например "equipment.delete". false = запрет.
 const SECTIONS = {
   workers: 'Сотрудники', machinery: 'Техника', equipment: 'Оборудование', materials: 'Материалы',
-  mto: 'МТО', cargo: 'Груз', gtasks: 'Задачи', brigades: 'Бригады',
+  mto: 'МТО', hydro: 'Гидрология', cargo: 'Груз', gtasks: 'Задачи', brigades: 'Бригады',
   sites: 'Объекты и базы', volumes: 'Объёмы и факты', layers: 'Слои карты',
 };
 const ACTS = { create: 'создание', edit: 'правка', delete: 'удаление' };
@@ -49,6 +49,7 @@ const SEC_RULES = [
   { re: /^\/api\/(pgk\/equipment|equip_groups|equip_responsible_history|inventory)/, sec: 'equipment' },
   { re: /^\/api\/(materials|mat_groups)|^\/api\/bases\/[^/]+\/materials/, sec: 'materials' },
   { re: /^\/api\/mto/, sec: 'mto' },
+  { re: /^\/api\/hydro\/crossings|^\/api\/hydro\/import/, sec: 'hydro' },
   { re: /^\/api\/cargo/, sec: 'cargo' },
   { re: /^\/api\/gtasks/, sec: 'gtasks' },
   { re: /^\/api\/(volumes|vol_progress)|^\/api\/sites\/[^/]+\/(volumes|progress)/, sec: 'volumes' },

@@ -262,6 +262,11 @@ async function getDb() {
       WHEN NEW.geojson IS NOT OLD.geojson BEGIN UPDATE kml_layers SET rev = COALESCE(OLD.rev, 0) + 1 WHERE id = NEW.id; END`);   // порядок слоёв (перетаскивание в панели); NULL — новые, сверху   // раскраска по атрибуту, поле и размер подписей
   ta("ALTER TABLE kml_layers ADD COLUMN fill_opacity REAL DEFAULT 0.2");
   // МТО — материально-техническое обеспечение (справка о технических средствах)
+  // Гидрология: створы пересечений водотоков (routes/hydro.js); исходные данные с источниками — в data_json
+  ta(`CREATE TABLE IF NOT EXISTS hydro_crossings (id TEXT PRIMARY KEY, site_id TEXT, route_name TEXT DEFAULT '', num TEXT DEFAULT '', name TEXT DEFAULT '',
+    kind TEXT DEFAULT 'водоток', pk TEXT DEFAULT '', lat REAL, lng REAL, sort INTEGER DEFAULT 0, data_json TEXT DEFAULT '{}',
+    created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))`);
+  ta("CREATE INDEX IF NOT EXISTS idx_hydro_site ON hydro_crossings(site_id)");
   ta("CREATE TABLE IF NOT EXISTS mto_items (id TEXT PRIMARY KEY, category TEXT DEFAULT '', name TEXT NOT NULL, quantity TEXT DEFAULT '', year TEXT DEFAULT '', condition TEXT DEFAULT 'Исправен', ownership TEXT DEFAULT '', notes TEXT DEFAULT '', sort_order INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))");
 
   // ── field_* tables (полевые материалы) ────────────────────

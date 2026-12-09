@@ -11,7 +11,7 @@ function usageMark(f) {
 (function () {
   const WRAP = [
     ['openSiteReport', 'Отчёт для заказчика'], ['coordCatalogLayer', 'Каталог координат'], ['coordCatalogSelection', 'Каталог координат'],
-    ['featSemReport', 'Ведомость выработок'], ['kmlAttrTable', 'Таблица атрибутов'], ['loadCoordConvert', 'Пересчёт координат'],
+    ['featSemReport', 'Ведомость выработок'], ['kmlAttrTable', 'Таблица атрибутов'], ['loadCoordConvert', 'Пересчёт координат'], ['loadHydro', 'Гидрология'],
     ['mapSnapshotOpen', 'Печать / снимок карты'], ['satRecognize', 'Ситуация по подложке (снимок/топокарта)'],
   ];
   const go = () => {

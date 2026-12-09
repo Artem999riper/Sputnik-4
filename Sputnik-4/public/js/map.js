@@ -429,6 +429,7 @@ function switchView(v){
   const mp=document.getElementById('mto-page');if(mp)mp.classList.toggle('show',v==='mto');
   const cvp=document.getElementById('conv-page');if(cvp)cvp.classList.toggle('show',v==='conv');
   const bp=document.getElementById('brigades-page');if(bp)bp.classList.toggle('show',v==='brigades');
+  const hyp=document.getElementById('hydro-page');if(hyp)hyp.classList.toggle('show',v==='hydro');
 
   document.getElementById('sidebar').style.display='flex';
   document.getElementById('mtb').style.display=v==='map'?'flex':'none';
@@ -447,6 +448,7 @@ function switchView(v){
   if(v==='conv'){closePanel();if(typeof loadCoordConvert==='function')loadCoordConvert();}
   if(v==='pers'){closePanel();if(typeof loadPersonnel==='function')loadPersonnel();}
   if(v==='brigades'){closePanel();if(typeof loadBrigades==='function')loadBrigades();}
+  if(v==='hydro'){closePanel();if(typeof loadHydro==='function')loadHydro();}
 }
 
 // ═══════════════════════════════════════════════════════════

@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════
 // routes/docx-table.js — таблица в Word (.docx) на сервере, без интернета:
-//   POST /api/export/docx-table {file, title, lines:[…], head:[…], rows:[[…]], foot:[…], landscape, widths:[…]}
+//   POST /api/export/docx-table {file, title, lines:[…], head:[…], rows:[[…] | {group:'Трасса …'}], foot:[…], landscape, widths:[…]}
 // → .docx (adm-zip). Используется каталогом координат; годится для любых ведомостей.
 // ═══════════════════════════════════════════════════════════
 const AdmZip = require('adm-zip');
@@ -19,7 +19,8 @@ function buildDocx(b) {
   const tot = widths.reduce((s, v) => s + (v > 0 ? v : 1), 0), W = widths.map(v => Math.round((v > 0 ? v : 1) / tot * usable));
   const num = v => typeof v === 'number' || /^-?\d+([.,]\d+)?$/.test(String(v || ''));
   let tbl = '<w:tr><w:trPr><w:tblHeader/></w:trPr>' + head.map((h, i) => cell(h, { b: 1, shade: 1, jc: 'center', w: W[i] })).join('') + '</w:tr>';
-  rows.forEach(r => { tbl += '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + Array.from({ length: n }, (_, i) => { const v = r[i]; return cell(typeof v === 'number' ? String(v).replace('.', ',') : v, { w: W[i], jc: i === 0 || num(v) ? 'center' : undefined }); }).join('') + '</w:tr>'; });
+  rows.forEach(r => { if (r && !Array.isArray(r) && r.group != null) { tbl += '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + cell(r.group, { b: 1, span: n, w: usable }) + '</w:tr>'; return; }   // строка-заголовок группы на всю ширину
+    tbl += '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + Array.from({ length: n }, (_, i) => { const v = r[i]; return cell(typeof v === 'number' ? String(v).replace('.', ',') : v, { w: W[i], jc: i === 0 || num(v) ? 'center' : undefined }); }).join('') + '</w:tr>'; });
   if (Array.isArray(b.foot) && b.foot.length) tbl += '<w:tr>' + Array.from({ length: n }, (_, i) => cell(b.foot[i] == null ? '' : (typeof b.foot[i] === 'number' ? String(b.foot[i]).replace('.', ',') : b.foot[i]), { b: 1, w: W[i], jc: i ? 'center' : undefined, shade: 1 })).join('') + '</w:tr>';
   const B = 'w:val="single" w:sz="4" w:space="0" w:color="000000"';
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

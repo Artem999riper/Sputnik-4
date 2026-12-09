@@ -242,8 +242,8 @@
 .spk-bh-meta{font-size:10px;color:var(--tx2)}
 
 /* ── Section pages (Сотрудники / Техника / Оборудование / Материалы) ── */
-#workers-page,#machinery-page,#equipment-page,#materials-page,#mto-page,#conv-page{position:fixed;top:var(--th);left:var(--sw);right:0;bottom:0;background:var(--bg);z-index:500;display:none;flex-direction:column;overflow:hidden}
-#workers-page.show,#machinery-page.show,#equipment-page.show,#materials-page.show,#mto-page.show,#conv-page.show{display:flex}
+#workers-page,#machinery-page,#equipment-page,#materials-page,#mto-page,#conv-page,#hydro-page{position:fixed;top:var(--th);left:var(--sw);right:0;bottom:0;background:var(--bg);z-index:500;display:none;flex-direction:column;overflow:hidden}
+#workers-page.show,#machinery-page.show,#equipment-page.show,#materials-page.show,#mto-page.show,#conv-page.show,#hydro-page.show{display:flex}
 #workers-page>.wt-outer,#machinery-page>.wt-outer,#equipment-page>.wt-outer,#materials-page>.wt-outer{margin:0}
 
 /* ── Cards & lists (panel content) ── */
@@ -499,3 +499,31 @@ html[data-theme=dark] .brc-cnt span.on{background:#123d24;border-color:#166534;c
 .dsh-xax span{text-align:center}
 .dsh-cz{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--bd);font-size:12.5px}
 @media (max-width:900px){.dsh-grid{grid-template-columns:1fr}.dsh-sites{grid-template-columns:1fr}.dsh-vol{grid-template-columns:1fr 1fr auto}.dsh-v7,.dsh-vf{display:none}}
+/* ── 💧 Гидрология (hydro.js) ── */
+.nt.hydro.on{background:#0891b2}
+.hy-wrap{display:flex;flex-direction:column;width:100%;height:100%;min-height:0}
+.hy-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--bd);background:var(--s);flex-wrap:wrap}
+.hy-title{font-size:15px;font-weight:800}
+.hy-site{font-size:12px;padding:4px 6px;border:1.5px solid var(--bd);border-radius:var(--rs);background:var(--s2);color:var(--tx);max-width:320px}
+.hy-tabs{display:flex;gap:3px;padding:6px 14px 0;border-bottom:1px solid var(--bd);background:var(--s);flex-wrap:wrap}
+.hy-tab{border:1px solid transparent;border-bottom:none;background:none;padding:6px 11px;font-size:12px;font-weight:700;color:var(--tx2);cursor:pointer;border-radius:6px 6px 0 0;font-family:inherit}
+.hy-tab.on{background:var(--bg);border-color:var(--bd);color:#0891b2;margin-bottom:-1px}
+.hy-tab:disabled{color:var(--tx3);cursor:default;opacity:.7}.hy-tab small{font-weight:500;font-size:9px}
+.hy-body{flex:1;min-height:0;overflow:auto;padding:12px 14px}
+.hy-bar{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.hy-scroll{overflow:auto;max-width:100%;border:1px solid var(--bd);border-radius:6px;background:var(--s)}
+.hy-tbl{border-collapse:collapse;font-size:12px;width:100%}
+.hy-tbl th{position:sticky;top:0;background:var(--s2);font-size:10.5px;font-weight:700;color:var(--tx2);padding:6px 6px;border-bottom:1px solid var(--bd);border-right:1px solid var(--bd);vertical-align:bottom;text-align:center}
+.hy-tbl th i{font-weight:600;color:var(--tx3)}
+.hy-tbl td{padding:5px 6px;border-bottom:1px solid var(--bd);border-right:1px solid var(--bd);white-space:nowrap}
+.hy-tbl td.r{text-align:right;font-variant-numeric:tabular-nums}.hy-tbl td.c{text-align:center}.hy-tbl td.hy-skip{color:var(--tx3);background:var(--s2)}
+.hy-tbl tbody tr:not(.hy-grp){cursor:pointer}.hy-tbl tbody tr:not(.hy-grp):hover td{background:var(--accl,#eef4ff)}
+.hy-tbl tr.hy-grp td{background:var(--s2);font-weight:700;font-size:11.5px;color:var(--tx)}
+.hy-tbl tr.hy-bad td{color:var(--tx3)}
+.hy-warn{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:6px;padding:6px 10px;font-size:12px;margin-bottom:8px}
+.hy-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.hy-sec{font-size:12px;font-weight:800;color:#0891b2;margin:10px 0 4px;padding-top:8px;border-top:1px solid var(--bd)}
+.hy-calc{margin:4px 0 8px}
+.hy-res{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;background:var(--s2);border-radius:6px;padding:7px 10px}
+.hy-wl{font-size:11.5px;color:#b45309;margin-top:5px}
+html[data-theme=dark] .hy-warn{background:#3a2e10;color:#fcd34d}

@@ -443,6 +443,13 @@ function handleSseChange(ev){
       try{fetchNotifs&&fetchNotifs();}catch(e){}
     },600);
   }
+  // Гидрология — створы изменил другой пользователь: перечитать, если вкладка открыта
+  if(url.indexOf('/hydro/')>=0){
+    if(window._sseHydroTimer)clearTimeout(window._sseHydroTimer);
+    window._sseHydroTimer=setTimeout(async function(){
+      try{ const pg=document.getElementById('hydro-page'); if(pg&&pg.classList.contains('show')&&typeof hyLoadRows==='function'){ if(url.indexOf('/norms')>=0)HY.norms=null; if(!HY.norms){await loadHydro();return;} await hyLoadRows(); hyRender(); } }catch(e){}
+    },500);
+  }
   // МТО — перезагрузить вкладку, если она открыта
   if(url.indexOf('/mto')>=0){
     if(_sseMtoTimer)clearTimeout(_sseMtoTimer);

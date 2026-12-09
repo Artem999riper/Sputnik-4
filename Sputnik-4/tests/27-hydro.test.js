@@ -1,0 +1,106 @@
+// Гидрология: формулы сверены с таблицами отчёта ИГМИ (Приложения И, Ж, табл. 5.23),
+// схема СТО (модуль «Расчёт предельного размыва»), API створов
+const test = require('node:test'), assert = require('node:assert');
+const { startServer } = require('./helpers');
+const H = require('../public/js/hydro-calc.js');
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.0051, `${msg}: ${a} ≠ ${b}`);
+
+test('Приложение И: размыв дна по ВСН 163-83 — как в отчёте', () => {
+  // Ув, дно, hмакс.уч, Н5% → Н1, Dг, Нразм, hразм (строки отчёта)
+  const rows = [
+    [0.49, 0.24, 0.50, 4.60, -0.01, 0.53, -0.64, 0.88],
+    [-0.39, -2.53, 2.50, 4.85, -2.89, 0.68, -3.67, 1.14],
+    [0.40, -2.68, 3.10, 7.27, -2.70, 0.89, -3.69, 1.01],
+    [0.40, -2.69, 4.16, 7.33, -3.76, 0.90, -4.76, 2.07],
+    [1.65, 1.65, 0, 7.27, 1.65, 0.73, 0.82, 0.83],
+    [8.33, 7.80, 0.60, 10.23, 7.73, 0.25, 7.38, 0.42],
+    [19.96, 19.17, 1.20, 20.70, 18.76, 0.10, 18.56, 0.61],
+  ];
+  for (const r of rows) {
+    const s = H.hydroScour({ Uv: r[0], Zbed: r[1], h_max_uch: r[2], H5: r[3] });
+    assert.ok(s.ok && !s.blocking, JSON.stringify(s.warnings));
+    near(s.H1, r[4], 'Н1'); near(s.Dg, r[5], 'Dг'); near(s.Hr, r[6], 'Нразм'); near(s.hr, r[7], 'hразм');
+  }
+  // нет данных — блокировка; минимум 0,5 м — только если включён
+  assert.ok(H.hydroScour({ Uv: 1 }).blocking);
+  const N = H.hydroNorms({ scour: { minDh: { enabled: true } } });
+  const s = H.hydroScour({ Uv: 8.33, Zbed: 7.80, h_max_uch: 0.60, H5: 10.23 }, N);
+  assert.strictEqual(s.hr, 0.5); assert.strictEqual(s.limited, 'min');
+});
+
+test('Табл. 5.23: смещение берега по ВСН 163-83 п. 6.6 — как в отчёте', () => {
+  const a = H.hydroBankShift({ a1: 97, a2: 63, Cmax: 1.6, Hmax: 3.09, Hpl: 4.16, H: 1.1 });
+  assert.strictEqual(a.a0, 160); assert.strictEqual(a.k, 1);
+  assert.deepStrictEqual(a.L.map(x => x.L), [29.1, 65.5]);
+  const b = H.hydroBankShift({ a1: 95, a2: 75, Cmax: 1.6, Hmax: 1.8, Hpl: 2.5, H: 1.1 });
+  assert.deepStrictEqual(b.L.map(x => x.L), [22.4, 50.4]);
+  assert.ok(a.warnings.some(w => /непроверенные/.test(w)), 'таблица k не сверена — предупреждение');
+  assert.ok(H.hydroBankShift({ a1: 90, a2: 70, Cmax: 1, Hmax: 1, Hpl: 1, H: 1 }).blocking, 'Нпл = Н — ошибка');
+});
+
+test('Приложение Ж: гидравлика створа-5 (Маннинг, участок ПК5+71…ПК10+66) — как в отчёте', () => {
+  const pk = [[0, 7.5], [10, 7], [19, 6.5], [26, 6], [34, 5.5], [50, 5], [83, 4.5], [324, 4], [536, 3.5], [571, 3.31], [603, 3.5], [630, 4], [816, 4.5], [884, 5], [898, 5.5], [911, 6], [934, 6.5], [973, 7], [1066, 7.5]];
+  const m = H.hydroManning({ section: pk.map(([x, Z]) => ({ x, Z })), segments: [{ name: '1', x0: 571, x1: 1066, n: 0.2, I: 20.1 }], Hmin: 3.4, Hmax: 4.0,
+    Q: { '1%': 4.92, '2%': 4.59, '3%': 4.26, '5%': 3.99, '10%': 3.53 } });
+  assert.ok(m.ok, JSON.stringify(m.warnings));
+  const at = h => m.curve.find(r => Math.abs(r.H - h) < 1e-6);
+  // таблица «Данные по участку 1»: уровень, W, b, V, Q
+  [[3.4, 0.68, 15.16, 0.09, 0.06], [3.5, 3.04, 32, 0.15, 0.45], [3.6, 6.51, 37.4, 0.22, 1.44], [3.7, 10.52, 42.8, 0.28, 2.93],
+   [3.8, 15.07, 48.2, 0.33, 4.92], [3.9, 20.16, 53.6, 0.37, 7.45], [4.0, 25.79, 59, 0.41, 10.53]].forEach(([h, W, B, V, Q]) => {
+    const r = at(h); near(r.W, W, 'W ' + h); near(r.B, B, 'b ' + h); near(r.V, V, 'V ' + h); near(r.Q, Q, 'Q ' + h);
+  });
+  // уровни по расходам: H1%=3.80, H2%=3.78, H3%=3.77, H5%=3.75, H10%=3.73; W, V
+  const L = m.levels;
+  [['1%', 3.80, 15.07, 0.33], ['2%', 3.78, 14.31, 0.32], ['3%', 3.77, 13.56, 0.31], ['5%', 3.75, 12.95, 0.30], ['10%', 3.73, 11.90, 0.29]].forEach(([p, h, W, V]) => {
+    near(L[p].H, h, 'H' + p); near(L[p].W, W, 'W' + p); near(L[p].V, V, 'V' + p);
+  });
+  assert.ok(H.hydroManning({ section: pk.map(([x, Z]) => ({ x, Z })) }).blocking, 'без n и уклона — ошибка');
+});
+
+test('схема СТО: классификация, огибающая, ППР (модуль «Расчёт предельного размыва»)', () => {
+  const C = H.HYDRO_CLASS;
+  assert.strictEqual(H.hydroClassify({ object_type: 'водоток', B_ws: 8, H_stv: 0.6 }).cls, C.LPPR);
+  assert.strictEqual(H.hydroClassify({ object_type: 'водоток', B_ws: 14, H_stv: 1.8 }).cls, C.PPR_REDUCED);
+  assert.strictEqual(H.hydroClassify({ object_type: 'водоток', B_ws: 27, H_stv: 1.0 }).cls, C.PPR_REDUCED);
+  assert.strictEqual(H.hydroClassify({ object_type: 'водоток', B_ws: 45, H_stv: 2 }).cls, C.PPR_FULL);
+  assert.strictEqual(H.hydroClassify({ object_type: 'водоток' }).cls, null, 'без ширины — класс не определён (раньше молча ЛППР)');
+  assert.strictEqual(H.hydroEnvelope([{ section: [{ x: 0, Z: 1 }, { x: 1, Z: 1 }], edgeL: 0, edgeR: 1 }, { section: [{ x: 50, Z: 1 }, { x: 51, Z: 1 }], edgeL: 0, edgeR: 1 }], 0.5), null, 'нет перекрытия — null');
+  const env = H.hydroEnvelope([{ section: [{ x: 0, Z: 10 }, { x: 10, Z: 8 }, { x: 20, Z: 10 }], edgeL: 0, edgeR: 20 }, { section: [{ x: 5, Z: 10 }, { x: 10, Z: 7 }, { x: 25, Z: 10 }], edgeL: 5, edgeR: 25 }], 5);
+  assert.ok(env.find(p => p.x === 0).Z <= 8);
+  const N = H.hydroNorms(); N.sto.table92 = { source: 'ТЕСТ', verified: false, H: [1, 10], d: [0.1, 10], V0: [[0.43, 0.9], [0.6, 1.25]] };
+  const c = { object_type: 'водоток', B_ws: 14, H_stv: 1.8, has_channel: true, process_type: 'побочневый', Z_wl: 20.0, date_wl: '2026-08-14',
+    soundings: [{ x: 0, y: 0, H: 1.2 }, { x: 5, y: 2, H: 1.9 }], edges: { left: 0, right: 14 },
+    cross_section: [{ x: -2, Z: 21.5 }, { x: 0, Z: 20.0 }, { x: 4, Z: 18.4 }, { x: 7, Z: 18.2 }, { x: 10, Z: 18.6 }, { x: 14, Z: 20.0 }, { x: 16, Z: 21.4 }],
+    levels: { '5%': { Z: 21.8, V_avg: 0.9 } }, geo_layers: [{ top: 18.3, bottom: 15, lithology: 'песок мелкий', kind: 'песок', d50: 0.2, bed: true }], laying_method: 'траншея', T_design_build: 3 };
+  const r = H.hydroScourSTO(c, N);
+  assert.strictEqual(r.class, C.PPR_REDUCED); assert.strictEqual(r.Z_max, 18.1); assert.strictEqual(r.dr, 0.23);
+  assert.strictEqual(r.Z_ppr, 17.7); assert.strictEqual(r.dh, 0.5); assert.deepStrictEqual(r.limited_by, ['min_0.5']); assert.strictEqual(r.T_pr, 28);
+  const rock = H.hydroScourSTO(Object.assign({}, c, { geo_layers: c.geo_layers.concat([{ top: 17.9, bottom: 10, lithology: 'песчаник', kind: 'скальный', hard_to_erode: true }]) }), N);
+  assert.strictEqual(rock.Z_ppr, 17.9); assert.ok(rock.limited_by.includes('rock'));
+  assert.ok(H.hydroScourSTO(Object.assign({}, c, { Z_wl: null }), N).blocking, 'без уровня — блокировка, без NaN');
+});
+
+let S;
+test.before(async () => { S = await startServer(); });
+test.after(async () => { if (S) await S.stop(); });
+test('API створов: создание, частичная правка, импорт, удаление с отменой, нормативы', async () => {
+  const site = (await S.api('POST', '/api/sites', { name: 'КС-2 — КС-3' })).body.id;
+  assert.strictEqual((await S.api('POST', '/api/hydro/crossings', { name: 'ручей' })).status, 400, 'без объекта нельзя');
+  const id = (await S.api('POST', '/api/hydro/crossings', { site_id: site, route_name: 'Трасса ВОЛС', name: 'р.Неяха', num: '18', pk: '384+0.28', data: { Uv: 3.2, src: { Uv: 'manual' } } })).body.id;
+  assert.strictEqual((await S.api('PUT', `/api/hydro/crossings/${id}`, { pk: '384+00.28' })).status, 200);
+  let rows = (await S.api('GET', `/api/hydro/crossings?site=${site}`)).body;
+  assert.strictEqual(rows.length, 1); assert.strictEqual(rows[0].pk, '384+00.28'); assert.strictEqual(rows[0].name, 'р.Неяха', 'частичная правка не стирает поля');
+  assert.strictEqual(rows[0].data.Uv, 3.2);
+  const imp = await S.api('POST', '/api/hydro/import', { site_id: site, rows: [{ route_name: 'Трасса газопровода', name: 'ручей', num: '2', data: { Uv: 0.49 } }, { name: '' }, { name: 'протока', num: '4' }] });
+  assert.strictEqual(imp.body.added, 2);
+  assert.strictEqual((await S.api('GET', `/api/hydro/crossings?site=${site}`)).body.length, 3);
+  const del = await S.api('DELETE', `/api/hydro/crossings/${id}`);
+  assert.ok(del.body._restore);
+  assert.strictEqual((await S.api('POST', '/api/restore', del.body._restore)).status, 200);
+  rows = (await S.api('GET', `/api/hydro/crossings?site=${site}`)).body;
+  assert.ok(rows.find(r => r.id === id && r.data.Uv === 3.2), 'створ вернулся с данными');
+  assert.strictEqual((await S.api('POST', '/api/hydro/import', { site_id: site, rows: [{ name: 'р.Поерянг' }], replace: true })).body.added, 1);
+  assert.strictEqual((await S.api('GET', `/api/hydro/crossings?site=${site}`)).body.length, 1, 'замена');
+  assert.strictEqual((await S.api('PUT', '/api/hydro/norms', { scour: { kg: { value: 1.3 } } })).status, 200, 'на этом компьютере (сервере) — админ');
+  assert.strictEqual((await S.api('GET', '/api/hydro/norms')).body.scour.kg.value, 1.3);
+});
