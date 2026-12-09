@@ -104,3 +104,17 @@ test('API створов: создание, частичная правка, и�
   assert.strictEqual((await S.api('PUT', '/api/hydro/norms', { scour: { kg: { value: 1.3 } } })).status, 200, 'на этом компьютере (сервере) — админ');
   assert.strictEqual((await S.api('GET', '/api/hydro/norms')).body.scour.kg.value, 1.3);
 });
+
+test('лист створа (Прил. Ж): построение, SVG и DXF', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-sheet.js']);
+  const pk = [[0, 7.5], [83, 4.5], [324, 4], [536, 3.5], [571, 3.31], [603, 3.5], [630, 4], [816, 4.5], [1066, 7.5]];
+  const m = W.get('hydroManning')({ section: pk.map(([x, Z]) => ({ x, Z })), segments: [{ x0: 571, x1: 1066, n: 0.2, I: 20.1 }], Q: { '1%': 4.92, '5%': 3.99 } });
+  assert.ok(m.chart.length < m.curve.length && m.chart[m.chart.length - 1].H <= 4.0 + 1e-9, 'кривые на листе — до уровня 1 % с запасом');
+  const sh = W.get('hydroSheetBuild')({ num: '5', kind: 'ложбина', data: {} }, m);
+  assert.ok(sh.prims.length > 100); assert.strictEqual(sh.denH, 10000); assert.strictEqual(sh.denV, 100);
+  const svg = W.get('hydroSheetSvg')(sh);
+  assert.ok(/через ложбину \(створ–5\)/.test(svg) && /H1%=3\.80/.test(svg) && /H5%=3\.75/.test(svg));
+  const dxf = W.get('hydroSheetDxf')(sh);
+  assert.ok(/AC1009/.test(dxf) && /ANSI_1251/.test(dxf) && (dxf.match(/\nTEXT\n/g) || []).length > 50 && /\nEOF\n$/.test(dxf));
+});

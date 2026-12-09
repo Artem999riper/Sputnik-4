@@ -1,0 +1,144 @@
+// ═══════════════════════════════════════════════════════════
+// hydro-sheet.js — лист «Профиль морфометрического створа» (Приложение Ж), как в отчёте ИГМИ:
+// профиль створа с таблицей «Отметка земли / Расстояние» и масштабами, кривые Q=f(H), W=f(H), Vср=f(H)
+// с уровнями 1–10 %, таблицы «Данные по участкам», «Топографические данные по профилю»,
+// «Данные по общему расходу», «Данные по участку 1».
+// Лист — набор примитивов в миллиметрах (A4, 210×297, y вниз) → SVG (просмотр, PDF, PNG для Word) и DXF.
+// ═══════════════════════════════════════════════════════════
+const HS_FONT = "'GOST type A','ISOCPEUR','Arial Narrow',Arial,sans-serif";
+const HS_COL = { k: '#000000', r: '#e3262b', g: '#16a34a', b: '#1d4ed8', gray: '#8a8a8a' };
+const HS_KIND_ACC = { 'водоток': 'водоток', 'река': 'реку', 'протока': 'протоку', 'ручей': 'ручей', 'ложбина': 'ложбину', 'озеро': 'озеро', 'овраг': 'овраг' };
+const hsF = (v, d = 2) => (v == null || !Number.isFinite(+v) ? '' : (+v).toFixed(d));
+const hsNice = v => { if (!(v > 0)) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; };
+
+function hydroSheetBuild(r, m) {
+  const P = [], L = (x1, y1, x2, y2, c = 'k', w = 0.18, dash) => P.push({ t: 'line', x1, y1, x2, y2, c, w, dash });
+  const T = (x, y, s, h = 2, o = {}) => P.push(Object.assign({ t: 'text', x, y, s: String(s), h, c: 'k', a: 'start', rot: 0, it: true }, o));
+  const PL = (pts, c = 'k', w = 0.25) => P.push({ t: 'pl', pts, c, w });
+  const CI = (x, y, rr, c) => P.push({ t: 'circ', x, y, r: rr, c });
+  const d = r.data || {}, sec = m.section, segs = m.segments;
+  // ── заголовок ──
+  T(105, 20, `Профиль морфометрического створа через ${HS_KIND_ACC[r.kind] || 'водоток'} (створ–${r.num || '—'})`, 4.2, { a: 'middle' });
+  // ── профиль: масштабы по стандартному ряду ──
+  const X0 = 50, X1 = 180, YB = 96, YT = 42;
+  const xmin = sec[0].x, xmax = sec[sec.length - 1].x, D = Math.max(1, xmax - xmin);
+  const denH = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000].find(dn => D * 1000 / dn <= X1 - X0) || 100000;
+  const kx = 1000 / denH;
+  const zmin = Math.min(...sec.map(p => p.Z)), zmax = Math.max(...sec.map(p => p.Z));
+  const denV = [10, 20, 50, 100, 200, 500, 1000, 2000].find(dn => (zmax - zmin) * 1000 / dn <= (YB - YT) - 10) || 2000;
+  const ky = 1000 / denV, datum = zmin - 8 / ky;
+  const px = x => X0 + (x - xmin) * kx, py = z => YB - (z - datum) * ky;
+  PL(sec.map(p => [px(p.x), py(p.Z)]), 'k', 0.3);
+  sec.forEach(p => L(px(p.x), py(p.Z), px(p.x), YB, 'k', 0.12));
+  L(X0, YB, px(xmax), YB, 'k', 0.25);
+  T(px(xmin) - 2, py(sec[0].Z) - 2, 'левый берег', 1.9);
+  T(px(xmax) + 1, py(sec[sec.length - 1].Z) - 2, 'правый берег', 1.9, { a: 'end' });
+  T(14, 88, `М 1 : ${denH} — по горизонтали`, 1.9); T(14, 91.5, `М 1 : ${denV} — по вертикали`, 1.9);
+  // таблица под профилем
+  const RY = [YB + 1, YB + 7, YB + 13];
+  [[14, RY[0], 'Отметка земли, м'], [14, RY[1], 'Расстояние, м']].forEach(([x, y, s]) => T(x + 2, y + 4, s, 2.1));
+  L(12, RY[0], px(xmax), RY[0]); L(12, RY[1], px(xmax), RY[1]); L(12, RY[2], px(xmax), RY[2]); L(12, RY[0], 12, RY[2]); L(X0 - 2, RY[0], X0 - 2, RY[2]); L(px(xmax), RY[0], px(xmax), RY[2]);
+  let lastLbl = -99;
+  sec.forEach((p, i) => {
+    const x = px(p.x);
+    L(x, RY[1] - 1.2, x, RY[1] + 1.2, 'k', 0.12);
+    if (x - lastLbl >= 2.2 || i === sec.length - 1) { T(x + 0.6, RY[1] - 0.6, hsF(p.Z), 1.5, { rot: -90 }); lastLbl = x; }
+    if (i) { const a = px(sec[i - 1].x), w = x - a; if (w >= 2.2) T((a + x) / 2 + 0.6, RY[2] - 0.6, hsF(p.x - sec[i - 1].x), 1.5, { rot: -90 }); }
+  });
+  // ── кривые Q, W, V = f(H) ──
+  const C = m.chart || m.curve, cv = C.filter((c, i) => c.W > 0 || i === 0);
+  if (cv.length >= 2) {
+    T(120, 124, 'Кривые Q=f(H),  W=f(H),  Vср.=f(H)', 3.2, { a: 'middle' });
+    const GX = 45, GY0 = 200, GY1 = 132, hmin = cv[0].H, hmax = cv[cv.length - 1].H, gy = h => GY0 - (h - hmin) / Math.max(1e-6, hmax - hmin) * (GY0 - GY1);
+    L(GX, GY0 + 0.5, GX, GY1 - 6); L(GX - 1, GY1 - 4, GX, GY1 - 6); L(GX + 1, GY1 - 4, GX, GY1 - 6); T(GX - 1, GY1 - 7, 'H(м)', 2);
+    const hs = Math.max(1, Math.round(cv.length / 9));
+    cv.forEach((c, i) => { if (i % hs === 0 || i === cv.length - 1) { L(GX - 1, gy(c.H), GX, gy(c.H)); T(GX - 1.6, gy(c.H) + 0.7, hsF(c.H), 1.7, { a: 'end' }); } });
+    const AX = [['Q', 'r', GX, GY0, 105, 'Q(м3/сек)'], ['W', 'g', GX + 12, GY0 + 9, 105, 'W(м2)'], ['V', 'b', GX + 26, GY0 + 18, 105, 'Vср.(м/сек)']];
+    const ax = {};
+    AX.forEach(([k, c, x0, y0, len, lab]) => {
+      const mx = hsNice(Math.max(...cv.map(r0 => r0[k])) * 1.05) || 1, f = v => x0 + v / mx * len;
+      ax[k] = { f, y0, c };
+      L(x0, y0, x0 + len + 6, y0, c, 0.22); L(x0 + len + 4, y0 - 1, x0 + len + 6, y0, c, 0.22); L(x0 + len + 4, y0 + 1, x0 + len + 6, y0, c, 0.22); T(x0 + len + 7, y0 + 0.8, lab, 2, { c });
+      for (let i = 0; i <= 10; i++) { const v = mx * i / 10, x = f(v); L(x, y0, x, y0 + 1, c, 0.15); T(x + 0.7, y0 + 2, v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(1) : v.toFixed(2), 1.6, { c, rot: -90, a: 'end' }); }
+      PL(cv.map(r0 => [f(r0[k]), gy(r0.H)]), c, 0.3);
+      cv.forEach(r0 => CI(f(r0[k]), gy(r0.H), 0.7, c));
+      const last = cv[cv.length - 1];
+      T(f(last[k]) - 2, gy(last.H) + 5, k === 'Q' ? 'Q=f(H) (суммарная)' : k === 'W' ? 'W=f(H)' : 'Vср=f(H)', 1.9, { c, rot: -35 });
+    });
+    // уровни обеспеченности
+    const lv = Object.entries(m.levels || {}).sort((a, b) => b[1].H - a[1].H);
+    lv.forEach(([p, l], i) => {
+      const y = gy(l.H), xr = Math.max(ax.Q.f(l.Q), ax.W.f(l.W), ax.V.f(l.V));
+      L(GX, y, xr, y, 'gray', 0.12);
+      T(GX + 1.5 + (i % 2) * 14, y - 0.5, `H${p}=${hsF(l.H)}`, 1.6, { c: 'gray' });
+      [['Q', l.Q], ['W', l.W], ['V', l.V]].forEach(([k, v]) => { const a = ax[k], x = a.f(v); L(x, y, x, a.y0, a.c, 0.15); T(x - 0.4, y + 2 + (k === 'Q' ? 0 : 0), `${k}${p}=${hsF(v)}`, 1.5, { c: a.c, rot: -90, a: 'end' }); });
+    });
+  }
+  // ── таблицы ──
+  const table = (x, y, title, head, rows, widths, rh = 2.9) => {
+    T(x, y - 1, title, 2.1);
+    const W = widths.reduce((s, v) => s + v, 0), xs = [x]; widths.forEach(w => xs.push(xs[xs.length - 1] + w));
+    const all = [head, ...rows];
+    all.forEach((row, i) => { const yy = y + i * rh; L(x, yy, x + W, yy, 'k', 0.15); row.forEach((v, j) => T(xs[j] + 0.6, yy + rh - 0.7, v, 1.6, { it: true })); });
+    L(x, y + all.length * rh, x + W, y + all.length * rh, 'k', 0.15);
+    xs.forEach(xx => L(xx, y, xx, y + all.length * rh, 'k', 0.15));
+    return y + all.length * rh;
+  };
+  const pkText = x => `ПК${Math.floor(x / 100)}+${(x % 100).toFixed(2)}`;
+  let yl = table(14, 230, 'Данные по участкам', ['Номер', 'Название', 'Начало', 'Конец', 'Уклон', 'Коэф-нт шерох'],
+    segs.map((s, i) => [String(i + 1), s.name && s.name !== String(i + 1) ? s.name : '', pkText(s.x0), pkText(s.x1), hsF(s.I, 1), String(s.n)]), [10, 16, 17, 17, 12, 18]);
+  // топография: два столбца блоков, сколько поместится
+  const topo = sec.map(p => [String(Math.floor(p.x / 100)), hsF(p.x % 100), hsF(p.Z)]), rowsFit = Math.floor((290 - (yl + 6) - 3) / 2.9);
+  const blocks = [topo.slice(0, rowsFit), topo.slice(rowsFit, rowsFit * 2)];
+  if (topo.length > rowsFit * 2) blocks[1] = blocks[1].slice(0, rowsFit - 1).concat([['…', `ещё ${topo.length - rowsFit * 2 + 1}`, '']]);
+  table(14, yl + 6, 'Топографические данные по профилю', ['Пикет', 'Плюс', 'Отметка'], blocks[0], [11, 15, 15]);
+  if (blocks[1].length) table(58, yl + 6, ' ', ['Пикет', 'Плюс', 'Отметка'], blocks[1], [11, 15, 15]);
+  // кривые в таблицах: не больше 14 строк
+  const step = Math.max(1, Math.ceil(C.length / 14)), cvT = C.filter((c, i) => i % step === 0 || i === C.length - 1);
+  table(106, 230, 'Данные по общему расходу', ['Уровень, м', 'Расход Q, м3'], cvT.map(c => [hsF(c.H), hsF(c.Q)]), [16, 18]);
+  const s1 = m.chartPart0 || m.curvePart0 || cvT;
+  table(144, 230, 'Данные по участку 1', ['Уровень, м', 'Площадь W', 'Ширина b', 'Глубина H', 'Скор. Vср', 'Расход Q'],
+    s1.filter((c, i) => (m.chartPart0 || m.curvePart0) ? (i % step === 0 || i === s1.length - 1) : true).map(c => [hsF(c.H), hsF(c.W), hsF(c.B), hsF(c.h), hsF(c.V), hsF(c.Q)]), [10, 10, 9.5, 9.5, 9.5, 9.5]);
+  T(200, 293, 'Вычисление коэффициента Шези производилось с использованием степенного коэффициента 1/6 — формула Маннинга', 1.9, { a: 'end' });
+  return { prims: P, denH, denV };
+}
+
+// ── вывод ──
+const _hsEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function hydroSheetSvg(sheet, opt = {}) {
+  const out = sheet.prims.map(p => {
+    const c = HS_COL[p.c] || p.c;
+    if (p.t === 'line') return `<line x1="${p.x1.toFixed(2)}" y1="${p.y1.toFixed(2)}" x2="${p.x2.toFixed(2)}" y2="${p.y2.toFixed(2)}" stroke="${c}" stroke-width="${p.w}"/>`;
+    if (p.t === 'pl') return `<polyline points="${p.pts.map(q => q[0].toFixed(2) + ',' + q[1].toFixed(2)).join(' ')}" fill="none" stroke="${c}" stroke-width="${p.w}" stroke-linejoin="round"/>`;
+    if (p.t === 'circ') return `<circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${p.r}" fill="#fff" stroke="${c}" stroke-width="0.2"/>`;
+    if (p.t === 'text') return `<text x="${p.x.toFixed(2)}" y="${p.y.toFixed(2)}" font-size="${p.h}" fill="${c}" text-anchor="${p.a}" font-style="${p.it ? 'italic' : 'normal'}"${p.rot ? ` transform="rotate(${p.rot} ${p.x.toFixed(2)} ${p.y.toFixed(2)})"` : ''}>${_hsEsc(p.s)}</text>`;
+    return '';
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" ${opt.mm ? 'width="210mm" height="297mm"' : `width="${opt.w || '100%'}"`} font-family="${HS_FONT}"><rect width="210" height="297" fill="#fff"/>${out}</svg>`;
+}
+function hydroSheetPng(sheet, px = 2480) {
+  return new Promise((ok, no) => {
+    const im = new Image(), svg = hydroSheetSvg(sheet, { w: px });
+    im.onload = () => { const cv = document.createElement('canvas'); cv.width = px; cv.height = Math.round(px * 297 / 210); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height); ok(cv.toDataURL('image/png')); };
+    im.onerror = () => no(new Error('Не удалось нарисовать лист'));
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+// DXF R12 (cp1251): мм листа A4, y вверх; цвета ACI
+function hydroSheetDxf(sheet) {
+  const G = (c, v) => String(c).padStart(3, ' ') + '\n' + v + '\n', ACI = { k: 7, r: 1, g: 3, b: 5, gray: 8 }, Y = y => (297 - y).toFixed(3);
+  let s = G(0, 'SECTION') + G(2, 'HEADER') + G(9, '$ACADVER') + G(1, 'AC1009') + G(9, '$DWGCODEPAGE') + G(3, 'ANSI_1251') + G(9, '$INSUNITS') + G(70, 4) + G(0, 'ENDSEC');
+  s += G(0, 'SECTION') + G(2, 'ENTITIES');
+  sheet.prims.forEach(p => {
+    const col = ACI[p.c] || 7, lay = p.c === 'k' ? 'ПРОФИЛЬ' : p.c === 'gray' ? 'УРОВНИ' : 'КРИВЫЕ';
+    if (p.t === 'line') s += G(0, 'LINE') + G(8, lay) + G(62, col) + G(10, p.x1.toFixed(3)) + G(20, Y(p.y1)) + G(30, 0) + G(11, p.x2.toFixed(3)) + G(21, Y(p.y2)) + G(31, 0);
+    else if (p.t === 'pl') { s += G(0, 'POLYLINE') + G(8, lay) + G(62, col) + G(66, 1) + G(10, 0) + G(20, 0) + G(30, 0) + G(70, 0); p.pts.forEach(q => { s += G(0, 'VERTEX') + G(8, lay) + G(10, q[0].toFixed(3)) + G(20, Y(q[1])) + G(30, 0); }); s += G(0, 'SEQEND') + G(8, lay); }
+    else if (p.t === 'circ') s += G(0, 'CIRCLE') + G(8, lay) + G(62, col) + G(10, p.x.toFixed(3)) + G(20, Y(p.y)) + G(30, 0) + G(40, p.r);
+    else if (p.t === 'text') {
+      const al = p.a === 'middle' ? 1 : p.a === 'end' ? 2 : 0;
+      s += G(0, 'TEXT') + G(8, lay) + G(62, col) + G(10, p.x.toFixed(3)) + G(20, Y(p.y)) + G(30, 0) + G(40, (p.h * 0.72).toFixed(3)) + G(1, p.s) + G(50, (-p.rot || 0).toFixed(1));
+      if (al) s += G(72, al) + G(11, p.x.toFixed(3)) + G(21, Y(p.y)) + G(31, 0);
+    }
+  });
+  return s + G(0, 'ENDSEC') + G(0, 'EOF');
+}

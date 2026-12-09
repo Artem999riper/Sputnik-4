@@ -9,7 +9,7 @@ const HY_KINDS = ['водоток', 'река', 'протока', 'ручей', 
 const HY_SRC = { manual: '✏️ вручную', import: '📥 загружено', sputnik: '📡 Спутник', calc: '🧮 расчёт' };
 const HY_TABS = [
   ['list', '📋 Створы'], ['scour', '⬇️ Размыв (Прил. И)'],
-  ['hydraulics', '🌊 Гидравлика (Прил. Ж)', 'этап 2'], ['bank', '↔️ Берега (табл. 5.23)', 'этап 3'],
+  ['hydraulics', '🌊 Гидравлика (Прил. Ж)'], ['bank', '↔️ Берега (табл. 5.23)', 'этап 3'],
   ['qmax', '📈 Расходы (Прил. Г, Д)', 'этап 4'], ['qmin', '📉 Мин. сток (Прил. К)', 'этап 4'],
 ];
 // поля размыва: ключ → [подпись, единица, подсказка]
@@ -48,7 +48,7 @@ function hyOrdered() {
   HY.rows.forEach(r => { const k = r.route_name || ''; if (!routes.includes(k)) routes.push(k); });
   return routes.map(k => ({ route: k, items: HY.rows.filter(r => (r.route_name || '') === k).sort((a, b) => (a.sort || 0) - (b.sort || 0)) }));
 }
-function hyScourOf(r) { return hydroScour(r.data || {}, HY.norms); }
+function hyScourOf(r) { return hydroScour(typeof hyDataForScour === 'function' ? hyDataForScour(r) : (r.data || {}), HY.norms); }
 function hyStatus(res) {
   if (!res) return '';
   if (res.blocking) return `<span title="${escAttr(res.warnings.join('\n'))}">⛔</span>`;
@@ -74,7 +74,7 @@ function hyRender() {
   </div>`;
   const b = document.getElementById('hy-body');
   if (!HY.siteId) { b.innerHTML = '<div class="empty">Сначала создайте объект на карте — створы привязываются к объекту.</div>'; return; }
-  if (HY.tab === 'scour') b.innerHTML = hyScourHtml(); else b.innerHTML = hyListHtml();
+  b.innerHTML = HY.tab === 'scour' ? hyScourHtml() : HY.tab === 'hydraulics' ? hyHydHtml() : hyListHtml();
 }
 
 // ── перечень створов ──
@@ -132,7 +132,7 @@ function hyEdit(id) {
   const routes = [...new Set(HY.rows.map(x => x.route_name).filter(Boolean))];
   const fld = ([k, l, u, hint]) => `<div class="fg"><label title="${escAttr(hint)}">${l}, ${u}</label>
     <div style="display:flex;gap:4px"><input id="hy-f-${k}" type="text" inputmode="decimal" value="${escAttr(d[k] ?? '')}" oninput="hyCardCalc('${k}')" style="flex:1">
-    <select id="hy-s-${k}" title="Источник значения" style="width:118px">${Object.entries(HY_SRC).filter(([s]) => s !== 'sputnik' && (s !== 'calc' || k === 'H5')).map(([s, t]) => `<option value="${s}" ${(src[k] || 'manual') === s ? 'selected' : ''} ${s === 'calc' ? 'disabled title="Гидравлический расчёт — этап 2"' : ''}>${t}</option>`).join('')}</select></div></div>`;
+    <select id="hy-s-${k}" title="Источник значения" style="width:118px" onchange="hyCardCalc()">${Object.entries(HY_SRC).filter(([s]) => s !== 'sputnik' && (s !== 'calc' || k === 'H5')).map(([s, t]) => `<option value="${s}" ${(src[k] || 'manual') === s ? 'selected' : ''} ${s === 'calc' ? 'title="Уровень 5 % из гидравлического расчёта створа (подвкладка «Гидравлика»)"' : ''}>${t}</option>`).join('')}</select></div></div>`;
   showModal(id ? `💧 Створ ${r.num || ''} — ${r.name || ''}` : '💧 Новый створ', `<div>
     <div class="hy-grid">
       <div class="fg" style="grid-column:1/-1"><label>Трасса (группа в ведомостях)</label><input id="hy-route" list="hy-routes" value="${escAttr(r ? r.route_name || '' : routes[0] || '')}" placeholder="например: Трасса газопровода, метанолопровода (в одной траншее)"><datalist id="hy-routes">${routes.map(x => `<option value="${escAttr(x)}">`).join('')}</datalist></div>
@@ -158,6 +158,12 @@ function hyEdit(id) {
 function hyCardCalc(changed) {
   if (changed) { const s = document.getElementById('hy-s-' + changed); if (s && s.value !== 'manual') s.value = 'manual'; }
   const d = {}; HY_SCOUR_F.forEach(([k]) => { d[k] = (document.getElementById('hy-f-' + k) || {}).value; });
+  const sH5 = document.getElementById('hy-s-H5'), iH5 = document.getElementById('hy-f-H5');
+  if (sH5 && iH5) {
+    const r = HY._edit && HY._edit.id ? HY.rows.find(x => x.id === HY._edit.id) : null, h = r && typeof hyHydOf === 'function' ? hyHydOf(r) : null, v = h && h.ok && h.levels['5%'] ? h.levels['5%'].H : null;
+    iH5.readOnly = sH5.value === 'calc';
+    if (sH5.value === 'calc') { iH5.value = v != null ? v : ''; d.H5 = iH5.value; if (v == null && !HY._edit._h5warn) { HY._edit._h5warn = 1; toast('У створа нет гидравлического расчёта с Q5% — заполните «Гидравлику»', 'warn'); } }
+  }
   const s = hydroScour(d, HY.norms), el = document.getElementById('hy-calc'); if (!el) return;
   el.innerHTML = s.ok
     ? `<div class="hy-res"><span>hизм = <b>${hyF(s.h_izm)}</b> м</span><span>Н₁ = <b>${hyF(s.H1)}</b></span><span>Dг = <b>${hyF(s.Dg)}</b> м</span><span>δг = ${s.delta}</span><span>Нразм = <b>${hyF(s.Hr)}</b> мБС</span><span>hразм = <b>${hyF(s.hr)}</b> м</span></div>`

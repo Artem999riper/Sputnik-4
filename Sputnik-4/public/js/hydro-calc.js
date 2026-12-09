@@ -200,7 +200,12 @@
       const L = x => a[x] + (b[x] - a[x]) * t;
       levels[p] = { Q: q, H: round(L('H')), W: round(L('W')), V: round(L('V')), B: round(L('B')) };
     });
-    return { ok: true, section, segments, zmin, curve: curve.map(r => ({ H: round(r.H), W: round(r.W), B: round(r.B), h: round(r.h), V: round(r.V), Q: round(r.Q) })), levels, warnings, blocking: false };
+    const rr = r => ({ H: round(r.H), W: round(r.W), B: round(r.B), h: round(r.h), V: round(r.V), Q: round(r.Q) });
+    // для листа (как в отчёте): кривые — от дна до уровня 1 % с запасом в два шага, а не до бровки
+    const lvH = Object.values(levels).map(l => l.H), top = lvH.length ? Math.ceil((Math.max(...lvH) + 2 * step) / step - 1e-9) * step : Infinity;
+    const shown = curve.filter(r => r.H <= top + 1e-9);
+    return { ok: true, section, segments, zmin, curve: curve.map(rr), curvePart0: curve.map(r => rr(Object.assign({ H: r.H }, r.parts[0]))),
+      chart: shown.map(rr), chartPart0: shown.map(r => rr(Object.assign({ H: r.H }, r.parts[0]))), levels, warnings, blocking: false };
   }
 
   /* ══════════ Схема СТО (модуль «Расчёт предельного размыва») ══════════ */
