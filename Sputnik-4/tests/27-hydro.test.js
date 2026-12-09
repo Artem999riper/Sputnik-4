@@ -118,3 +118,13 @@ test('лист створа (Прил. Ж): построение, SVG и DXF', (
   const dxf = W.get('hydroSheetDxf')(sh);
   assert.ok(/AC1009/.test(dxf) && /ANSI_1251/.test(dxf) && (dxf.match(/\nTEXT\n/g) || []).length > 50 && /\nEOF\n$/.test(dxf));
 });
+
+test('излучина по линии на карте: вершина, углы, шаг', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-bank.js']);
+  const ll = []; for (let i = 0; i <= 16; i++) { const t = Math.PI * i / 16; ll.push([68 + 0.001 * Math.sin(t), 71 + 0.0025 * (1 - Math.cos(t))]); }
+  const g = W.get('hyBankGeom')(ll);
+  assert.ok(Math.abs(g.a1 - g.a2) <= 1 && g.a1 + g.a2 > 160 && g.a1 + g.a2 <= 180, `углы ${g.a1}+${g.a2}`);
+  assert.ok(Math.abs(g.step - 209) < 3, 'шаг = хорда излучины');
+  assert.ok(Math.abs(g.apex[0] - 68.001) < 1e-6, 'вершина — дальше всего от хорды');
+});

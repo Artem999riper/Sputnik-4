@@ -9,7 +9,7 @@ const HY_KINDS = ['водоток', 'река', 'протока', 'ручей', 
 const HY_SRC = { manual: '✏️ вручную', import: '📥 загружено', sputnik: '📡 Спутник', calc: '🧮 расчёт' };
 const HY_TABS = [
   ['list', '📋 Створы'], ['scour', '⬇️ Размыв (Прил. И)'],
-  ['hydraulics', '🌊 Гидравлика (Прил. Ж)'], ['bank', '↔️ Берега (табл. 5.23)', 'этап 3'],
+  ['hydraulics', '🌊 Гидравлика (Прил. Ж)'], ['bank', '↔️ Берега (табл. 5.23)'],
   ['qmax', '📈 Расходы (Прил. Г, Д)', 'этап 4'], ['qmin', '📉 Мин. сток (Прил. К)', 'этап 4'],
 ];
 // поля размыва: ключ → [подпись, единица, подсказка]
@@ -74,7 +74,7 @@ function hyRender() {
   </div>`;
   const b = document.getElementById('hy-body');
   if (!HY.siteId) { b.innerHTML = '<div class="empty">Сначала создайте объект на карте — створы привязываются к объекту.</div>'; return; }
-  b.innerHTML = HY.tab === 'scour' ? hyScourHtml() : HY.tab === 'hydraulics' ? hyHydHtml() : hyListHtml();
+  b.innerHTML = HY.tab === 'scour' ? hyScourHtml() : HY.tab === 'hydraulics' ? hyHydHtml() : HY.tab === 'bank' ? hyBankHtml() : hyListHtml();
 }
 
 // ── перечень створов ──
