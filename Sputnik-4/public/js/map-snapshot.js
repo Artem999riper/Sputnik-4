@@ -103,6 +103,46 @@ async function mapSnapshotImage(o, st) {
   // точки-значки и тексты заметок
   const txt = (t, x, y, size, col, bold = true) => { g.font = `${bold ? 'bold ' : ''}${size}px sans-serif`; g.lineWidth = Math.max(3, size / 4); g.strokeStyle = 'rgba(255,255,255,.95)'; g.fillStyle = col;
     String(t).split('\n').forEach((s, i) => { g.strokeText(s, x, y + i * size * 1.15); g.fillText(s, x, y + i * size * 1.15); }); };
+  // HTML-значок маркера → холст по его разметке на экране: фон, рамка, скругление, текст и эмодзи.
+  // Подписи (плашки с буквами/цифрами) — только при галочке «Подписи».
+  const mr = map.getContainer().getBoundingClientRect();
+  const clear = c => !c || c === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(c);
+  const rad = (cs, w, h) => { const v = cs.borderTopLeftRadius || '0'; const n = parseFloat(v) || 0; return Math.min(v.includes('%') ? n / 100 * w : n, w / 2, h / 2); };
+  const ownText = e => [...e.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+  const isLabel = (e, cs, r) => ownText(e).some(n => /[\p{L}\p{N}]/u.test(n.textContent)) && !(Math.abs(r.width - r.height) < 3 && rad(cs, r.width, r.height) >= r.width / 2 - 1);   // кружок-значок — не подпись
+  function drawHtml(root) {
+    const rr = root.getBoundingClientRect();
+    if (rr.right < mr.left || rr.left > mr.right || rr.bottom < mr.top || rr.top > mr.bottom) return;
+    const walk = (e, alpha) => {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      const a = alpha * (parseFloat(cs.opacity) || 0); if (a <= 0.01) return;
+      const r = e.getBoundingClientRect();
+      if (e !== root && !o.labels && isLabel(e, cs, r)) return;
+      g.save(); g.globalAlpha = a;
+      const x = (r.left - mr.left) * k, y = (r.top - mr.top) * k, w = r.width * k, h = r.height * k, R = rad(cs, r.width, r.height) * k;
+      const path = () => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, R); else g.rect(x, y, w, h); };
+      if (w > 0 && h > 0 && !clear(cs.backgroundColor)) {
+        if (cs.boxShadow && cs.boxShadow !== 'none') { g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 4 * k; g.shadowOffsetY = 1 * k; }
+        path(); g.fillStyle = cs.backgroundColor; g.fill(); g.shadowColor = 'transparent';
+      }
+      const bw = parseFloat(cs.borderTopWidth) || 0;
+      if (bw > 0 && cs.borderTopStyle !== 'none' && !clear(cs.borderTopColor)) { path(); g.lineWidth = bw * k; g.strokeStyle = cs.borderTopColor; g.stroke(); }
+      if (cs.overflow === 'hidden' && w > 0) { path(); g.clip(); }
+      ownText(e).forEach(n => {
+        const rg = document.createRange(); rg.selectNodeContents(n); const tr = rg.getBoundingClientRect(); if (!tr.width) return;
+        g.font = `${cs.fontStyle} ${cs.fontWeight} ${(parseFloat(cs.fontSize) || 12) * k}px ${cs.fontFamily}, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+        g.fillStyle = cs.color; g.textBaseline = 'middle'; g.textAlign = 'left';
+        let t = n.textContent.replace(/\s+/g, ' ').trim();
+        const maxW = (r.right - tr.left) * k;           // не шире блока (длинное имя на экране обрезано «…»)
+        if (cs.overflow === 'hidden' && g.measureText(t).width > maxW) { while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1); t += '…'; }
+        g.fillText(t, (tr.left - mr.left) * k, (tr.top + tr.height / 2 - mr.top) * k);
+      });
+      [...e.children].forEach(c => walk(c, a));   // прозрачность родителя переходит детям
+      g.restore();
+    };
+    walk(root, 1);
+  }
   for (const l of all) {
     if (!(l instanceof L.Marker) || !l._map || !l.getLatLng) continue;
     const p = (l.feature && l.feature.properties) || {}, [x, y] = P(l.getLatLng());
@@ -121,6 +161,8 @@ async function mapSnapshotImage(o, st) {
         const w = (svg.getBoundingClientRect().width || 24) * k, h = (svg.getBoundingClientRect().height || 24) * k;
         im.onload = () => { g.drawImage(im, x - w / 2, y - h / 2, w, h); ok(); }; im.onerror = ok;
         im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.outerHTML); });
+    } else if (el && el.firstElementChild) {
+      drawHtml(el);                                // HTML-значок (базы, техника…): как на экране, с подписью
     } else {
       g.beginPath(); g.arc(x, y, 6 * k, 0, 7); g.fillStyle = p._color || '#2563eb'; g.fill(); g.lineWidth = 2 * k; g.strokeStyle = '#fff'; g.stroke();
     }
