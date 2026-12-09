@@ -44,7 +44,7 @@
     const cid = "hcw" + (++_cid);
     const W = o.w || 1000, H = o.h || 420, P = { l: 70, r: 20, t: 34, b: 58 };
     const sec = m.section, d = (r && r.data) || {}, lv = m.levels || {}, Uv = d.Uv != null && d.Uv !== '' ? +d.Uv : null;
-    const x0 = sec[0].x, x1 = sec[sec.length - 1].x, zs = sec.map(p => p.Z).concat(Object.values(lv).map(l => l.H)).concat(Uv != null ? [Uv] : []);
+    const x0 = sec[0].x, x1 = sec[sec.length - 1].x, zs = sec.map(p => p.Z).concat(Object.values(lv).map(l => l.H)).concat(Uv != null ? [Uv] : []).concat(o.zlo != null ? [o.zlo] : []);   // zlo — запас вниз (щелчки ниже дна)
     const zmin = Math.min(...zs), zmax = Math.max(...zs), pad = Math.max(0.2, (zmax - zmin) * 0.08);
     const xs = ticks(x0, x1, 8), ys = ticks(zmin - pad, zmax + pad, 6), ya = Math.min(ys.list[0], zmin - pad), yb = Math.max(ys.list[ys.list.length - 1], zmax + pad);
     const X = x => (P.l + (x - x0) / (x1 - x0 || 1) * (W - P.l - P.r)).toFixed(1), Y = z => (P.t + (yb - z) / (yb - ya || 1) * (H - P.t - P.b)).toFixed(1);

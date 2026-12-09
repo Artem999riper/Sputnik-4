@@ -108,7 +108,7 @@ function hySoundings() {
       r.data.Uv = x.Uv; (r.data.src = r.data.src || {}).Uv = 'manual'; r.data.snd_ref = x.ref;
       r.data.soundings = x.pts; r.data.src.soundings = 'import'; closeModal(); hySaveData(r, `🌊 Промеры: ${x.pts.length}`);
     } }]);
-  hyWide(640); hySndPrev();
+  hyWide(860); hySndPrev();
 }
 // смещение от левого уреза: первое место слева, где поперечник опускается ниже уровня воды
 function _hySndRead(r) {
@@ -129,8 +129,53 @@ function hySndPrev() {
   el.innerHTML = (x.Uv == null ? '<div class="hyp-todo">Укажите уровень воды — без него глубины не превратить в отметки дна.</div>' : '')
     + (x.ref === 'edge' && x.Uv != null && sec && !x.edgeOk ? '<div class="hyp-todo">На поперечнике не нашёл левый урез на этом уровне — выберите «от начала поперечника».</div>' : '')
     + (x.pts.length ? `<div class="hyp-ok">✓ Промеров: ${x.pts.length}${x.ref === 'edge' && x.edgeOk ? ` · левый урез на ${hyF(x.x0, 1)} м поперечника` : ''} · наибольшая глубина ${hyF(Math.max(...x.pts.map(p => p.H)))} м</div>` : '')
- + (merged.length >= 2 && x.Uv != null ? (hyZoomSet(tmp, { section: merged, levels: {}, segments: [] }), `<div class="hyp-zoomable" onclick="hyZoom('prev')" title="Щёлкните — увеличить">${hySecSvg(tmp, merged)}</div>`) : sec ? '' : '<div class="vl-hint">Поперечника ещё нет — промеры станут поперечником русла; берега добавьте по рельефу или таблицей.</div>')
+ + (x.Uv != null && (merged.length >= 2 || x.pts.length) ? '<div class="hy-snd-tip">🖱 <b>Щёлкните на графике ниже линии воды</b> — там, где измерили глубину: промер добавится в таблицу. <b>ПКМ</b> по точке — убрать её.</div><div id="hy-snd-chart" class="hy-snd-chart"></div>' : sec ? '' : '<div class="vl-hint">Поперечника ещё нет — укажите уровень воды и вставьте промеры таблицей: они станут поперечником русла; берега добавьте по рельефу или из KML.</div>')
     + (x.bad.length ? `<div class="hy-wl">Не понял строки: ${x.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}</div>` : '');
+  _hySndChart(r, x, merged);
+}
+// график промеров: русло крупно (урезы ± запас), щелчок ниже воды — промер в таблицу, ПКМ по точке — убрать
+function _hySndChart(r, x, merged) {
+  const box = document.getElementById('hy-snd-chart'); if (!box || x.Uv == null) return;
+  const Uv = x.Uv;
+  let sec = merged.length >= 2 ? merged : x.pts.map(p => ({ x: p.x, Z: Uv - p.H })).concat(x.pts.length ? [] : []);
+  if (sec.length < 2) { sec = [{ x: 0, Z: Uv }, { x: 30, Z: Uv }]; }
+  // участок под водой ± запас — чтобы русло было крупно
+  const wet = sec.filter(p => p.Z < Uv).map(p => p.x).concat(x.pts.map(p => p.x));
+  let a = sec[0].x, b = sec[sec.length - 1].x;
+  if (wet.length) { const lo = Math.min(...wet), hi = Math.max(...wet), pad = Math.max(10, (hi - lo) * 0.6); a = Math.max(a, lo - pad); b = Math.min(b, hi + pad); if (b - a < 20) { a -= 10; b += 10; } }
+  const zAt = q => { for (let i = 1; i < sec.length; i++) if (q <= sec[i].x) { const u = sec[i - 1], v = sec[i]; return u.Z + (v.Z - u.Z) * (q - u.x) / (v.x - u.x || 1); } return sec[sec.length - 1].Z; };
+  const crop = [{ x: a, Z: zAt(a) }].concat(sec.filter(p => p.x > a && p.x < b)).concat([{ x: b, Z: zAt(b) }]);
+  // масштаб по вертикали — от исходного поперечника (без промеров): не прыгает после каждого щелчка
+  const base = (r.data.section || []).map(p => +p.Z).filter(Number.isFinite), z0 = base.length ? Math.min(...base) : Uv, maxH = x.pts.length ? Math.max(...x.pts.map(p => p.H)) : 0;
+  const zlo = Math.min(z0 - Math.max(1.5, (Uv - z0) * 1.5), Uv - maxH - 0.5);   // запас вниз от исходного дна; расширяется, только если промер глубже
+  box.innerHTML = hydroProfileChart({ data: { Uv } }, { section: crop, levels: {}, segments: [] }, { w: 900, h: 360, zlo });
+  const svg = box.querySelector('svg'); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; svg.style.cursor = 'crosshair';
+  const D = svg.dataset, W = +D.w, H = +D.h, pl = +D.pl, pr = +D.pr, pt = +D.pt, pb = +D.pb, x0 = +D.x0, x1 = +D.x1, ya = +D.ya, yb = +D.yb, NS = 'http://www.w3.org/2000/svg';
+  const X = q => pl + (q - x0) / (x1 - x0 || 1) * (W - pl - pr), Y = z => pt + (yb - z) / (yb - ya || 1) * (H - pt - pb);
+  const toData = ev => { const bb = svg.getBoundingClientRect(), sx = (ev.clientX - bb.left) / bb.width * W, sy = (ev.clientY - bb.top) / bb.height * H; return { sx, sy, x: x0 + (sx - pl) / (W - pl - pr) * (x1 - x0), z: yb - (sy - pt) / (H - pt - pb) * (yb - ya) }; };
+  const add = (t, at) => { const e = document.createElementNS(NS, t); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); svg.appendChild(e); return e; };
+  // точки промеров с номерами
+  x.pts.forEach((p, i) => { add('line', { x1: X(p.x), x2: X(p.x), y1: Y(Uv), y2: Y(Uv - p.H), stroke: '#0891b2', 'stroke-width': 1.5 }); add('circle', { cx: X(p.x), cy: Y(Uv - p.H), r: 6, fill: '#0891b2', stroke: '#fff', 'stroke-width': 2 });
+    const t = add('text', { x: X(p.x), y: Y(Uv - p.H) + 20, 'font-size': 12, 'text-anchor': 'middle', fill: '#0e7490', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }); t.textContent = `${p.H.toFixed(2)} м`; });
+  const ghost = add('circle', { r: 6, fill: 'none', stroke: '#f59e0b', 'stroke-width': 2, visibility: 'hidden' }), gl = add('text', { 'font-size': 13, 'font-weight': 'bold', fill: '#92400e', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', visibility: 'hidden' });
+  svg.addEventListener('mousemove', ev => { const q = toData(ev); if (q.sx < pl || q.sx > W - pr || q.z >= Uv) { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); return; }
+    ghost.setAttribute('cx', q.sx); ghost.setAttribute('cy', q.sy); gl.setAttribute('x', q.sx + 10); gl.setAttribute('y', q.sy - 8); gl.textContent = `${(x.ref === 'edge' ? q.x - x.x0 : q.x).toFixed(1)} м · глубина ${(Uv - q.z).toFixed(2)} м`; ghost.setAttribute('visibility', 'visible'); gl.setAttribute('visibility', 'visible'); });
+  svg.addEventListener('mouseleave', () => { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); });
+  const rows = () => x.pts.map(p => ({ d: p.d, H: p.H }));
+  const write = list => { document.getElementById('hy-snd-txt').value = list.sort((u, v) => u.d - v.d).map(p => `${+p.d.toFixed(2)}\t${+p.H.toFixed(2)}`).join('\n'); hySndPrev(); };
+  svg.addEventListener('click', ev => {
+    const q = toData(ev); if (q.sx < pl || q.sx > W - pr) return;
+    if (q.z >= Uv) { toast('Щёлкните ниже линии воды — там, где измерена глубина', 'warn'); return; }
+    const d = x.ref === 'edge' ? q.x - x.x0 : q.x;
+    if (x.ref === 'edge' && d < 0) { toast('Левее левого уреза — щёлкните в русле', 'warn'); return; }
+    write(rows().concat([{ d, H: Uv - q.z }]));
+  });
+  svg.addEventListener('contextmenu', ev => {
+    ev.preventDefault(); const q = toData(ev);
+    const i = x.pts.reduce((bi, p, k) => (bi < 0 || Math.abs(X(p.x) - q.sx) < Math.abs(X(x.pts[bi].x) - q.sx) ? k : bi), -1);
+    if (i < 0 || Math.abs(X(x.pts[i].x) - q.sx) > 14) return;
+    write(rows().filter((_, k) => k !== i));
+  });
 }
 
 // ── 📡 «Спутник»: линия на карте → высоты по рельефу ──
