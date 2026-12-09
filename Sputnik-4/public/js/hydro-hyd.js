@@ -173,8 +173,8 @@ async function hySampleLine(ll, step) {
   }
   pts.push({ lat: ll[ll.length - 1][0], lng: ll[ll.length - 1][1], x: tot });
   const r = await fetch(`${API}/elevation/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pts.map(p => ({ lat: p.lat, lng: p.lng }))) }).then(x => x.json()).catch(() => null);
-  if (!r || !Array.isArray(r.values)) return null;
-  return { pts: pts.map((p, i) => ({ x: p.x, Z: r.values[i] })).filter(p => p.Z != null && Number.isFinite(+p.Z)), geoid: !!r.geoidApplied, len: tot };
+  if (!r || !Array.isArray(r.values)) return { pts: [], noServer: true, len: tot };
+  return { pts: pts.map((p, i) => ({ x: p.x, Z: r.values[i] })).filter(p => p.Z != null && Number.isFinite(+p.Z)), geoid: !!r.geoidApplied, len: tot, n: pts.length };
 }
 // упрощение профиля: точки, где излом больше tol (м по высоте), — для таблицы и листа
 function hySimplify(pts, tol) {
@@ -195,7 +195,9 @@ function hySectionFromMap() {
     if (!ll) return;
     toast('⏳ Отметки по рельефу…', 'ok');
     const s = await hySampleLine(ll, 1);
-    if (!s || s.pts.length < 3) { toast('Рельеф недоступен: нужен GDAL и тайлы ArcticDEM на сервере (или загрузите поперечник таблицей)', 'err'); return; }
+    if (s.noServer) { toast('Рельеф недоступен: на сервере нет GDAL или тайлов ArcticDEM — загрузите поперечник таблицей', 'err'); return; }
+    if (s.pts.length < 3) { toast('По этой линии нет данных рельефа ArcticDEM (вода или пропуск покрытия) — проведите линию по суше или загрузите поперечник таблицей', 'err'); return; }
+    if (s.pts.length < s.n * 0.9) toast(`Часть линии без данных рельефа (${s.n - s.pts.length} из ${s.n} точек) — эти места пропущены`, 'warn');
     const pts = hySimplify(s.pts.map(p => ({ x: +p.x.toFixed(2), Z: +(+p.Z).toFixed(2) })), 0.05);
     r.data = r.data || {}; r.data.section = pts; r.data.section_line = ll; (r.data.src = r.data.src || {}).section = 'sputnik';
     r.data.section_note = `по рельефу ArcticDEM${s.geoid ? ', БСВ-77' : ' (без поправки геоида!)'}, ${hyF(s.len, 0)} м`;
@@ -208,7 +210,7 @@ function hySlopeFromMap(i) {
   hyDrawLine('📡 Проведите линию вдоль русла (сверху вниз по течению)', async ll => {
     if (!ll) return;
     const s = await hySampleLine(ll, 5);
-    if (!s || s.pts.length < 3) { toast('Рельеф недоступен — введите уклон вручную', 'err'); return; }
+    if (s.noServer || s.pts.length < 3) { toast(s.noServer ? 'Рельеф недоступен на сервере — введите уклон вручную' : 'По этой линии нет данных рельефа — введите уклон вручную', 'err'); return; }
     // наклон прямой по МНК (отметки воды/дна по рельефу шумные)
     const n = s.pts.length, mx = s.pts.reduce((a, p) => a + p.x, 0) / n, mz = s.pts.reduce((a, p) => a + p.Z, 0) / n;
     const k = s.pts.reduce((a, p) => a + (p.x - mx) * (p.Z - mz), 0) / (s.pts.reduce((a, p) => a + (p.x - mx) ** 2, 0) || 1);

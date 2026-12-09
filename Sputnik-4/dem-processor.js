@@ -323,6 +323,29 @@ function _tileBboxFromName(name) {
   return { minLng: +m[1], minLat: +m[2], maxLng: +m[3], maxLat: +m[4] };
 }
 
+// Доля валидных пикселей растра (%) — быстрая оценка gdalinfo, без .aux.xml рядом с файлом.
+// null — не удалось определить (тогда тайл не трогаем).
+async function _validPct(tif) {
+  try {
+    const { stdout } = await execFileP(gdal('gdalinfo'), ['-approx_stats', tif], { env: Object.assign({}, gdalEnv(), { GDAL_PAM_ENABLED: 'NO' }), timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
+    const vp = /STATISTICS_VALID_PERCENT=([\d.]+)/i.exec(stdout);
+    if (vp) return +vp[1];
+    return /STATISTICS_MINIMUM=/i.test(stdout) ? 100 : null;
+  } catch (e) { return /no valid pixels|Failed to compute statistics/i.test(String(e.message)) ? 0 : null; }
+}
+// Пустой тайл кэша (0 % данных — испорченная вырезка) откладывается: *.tif → *.tif.bad.
+// Иначе выгрузка/профиль раз за разом берут его вместо ArcticDEM («валидных пикселей: 0%»).
+const _tileOkCache = new Map();
+async function _cacheTileOk(f) {
+  let st; try { st = fs.statSync(f); } catch (e) { return false; }
+  const key = f + '|' + st.size + '|' + st.mtimeMs;
+  if (_tileOkCache.has(key)) return _tileOkCache.get(key);
+  const pct = await _validPct(f), ok = pct == null || pct >= 1;
+  _tileOkCache.set(key, ok);
+  if (!ok) { try { fs.renameSync(f, f + '.bad'); console.warn('[DEM] пустой тайл кэша отложен:', path.basename(f)); } catch (e) {} }
+  return ok;
+}
+
 // Возвращает локальный тайл, который ПОЛНОСТЬЮ покрывает запрошенный bbox (или null)
 function _findCoveringLocalTile(bbox) {
   if (!fs.existsSync(getDemTilesDir())) return null;
@@ -342,14 +365,27 @@ function _findCoveringLocalTile(bbox) {
 }
 
 // Получает список тайлов (локальных или удалённых) для bbox
-async function _resolveTilesForBbox(bbox) {
+async function _resolveTilesForBbox(bbox, opts) {
   // Только тайлы кэша, которые пересекают область (раньше брались все — и профиль
   // в новом районе получал пустые значения вместо загрузки из ArcticDEM)
-  const local = _findLocalTiles().filter(f => {
+  let local = _findLocalTiles().filter(f => {
     const tb = _tileBboxFromName(path.basename(f));
     return !tb || (tb.minLng < bbox.maxLng && tb.maxLng > bbox.minLng && tb.minLat < bbox.maxLat && tb.maxLat > bbox.minLat);
   });
-  if (local.length) return local;
+  const okLocal = [];
+  for (const f of local) if (await _cacheTileOk(f)) okLocal.push(f);
+  local = okLocal;
+  // кэш годится, только если тайлы (по рамкам в именах) накрывают всю область — иначе края
+  // вне кэша получали бы «нет данных»; файлы без рамки в имени (свои тайлы) — как раньше
+  const boxes = local.map(f => _tileBboxFromName(path.basename(f)));
+  const covered = boxes.some(b => !b) || (() => {
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
+      const x = bbox.minLng + (bbox.maxLng - bbox.minLng) * i / 6, y = bbox.minLat + (bbox.maxLat - bbox.minLat) * j / 6;
+      if (!boxes.some(b => x >= b.minLng - 1e-6 && x <= b.maxLng + 1e-6 && y >= b.minLat - 1e-6 && y <= b.maxLat + 1e-6)) return false;
+    }
+    return true;
+  })();
+  if (local.length && covered && !(opts && opts.remote)) { local.isLocal = true; return local; }
 
   // Нет локальных — обращаемся к STAC/S3 (GDAL читает удалённые COG без полного скачивания)
   for (const col of ['arcticdem-mosaics-v4.1-2m', 'arcticdem-mosaics-v4.1-10m']) {
@@ -431,8 +467,9 @@ async function _sampleElevationsAtPoints(points, opts = {}) {
   const minLng = Math.min(...lngs) - margin, maxLng = Math.max(...lngs) + margin;
   const minLat = Math.min(...lats) - margin, maxLat = Math.max(...lats) + margin;
 
-  const tiles = await _resolveTilesForBbox({ minLat, maxLat, minLng, maxLng });
+  const tiles = await _resolveTilesForBbox({ minLat, maxLat, minLng, maxLng }, { remote: opts.remote });
   if (!tiles.length) return null;
+  const fromCache = !!tiles.isLocal;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epsamp-'));
   try {
@@ -504,15 +541,23 @@ print(json.dumps({"values": results, "geoid": corr is not None}))
       env: gdalEnv(), timeout: 60000, maxBuffer: 1024 * 1024,
     });
 
-    // Кэшируем вырезку для следующих обращений (тот же кэш, что и у экспорта)
-    try {
+    const parsed = JSON.parse(r.stdout.trim());
+    const nNull = (parsed.values || []).filter(v => v == null).length;
+    // из кэша пришли пустые точки (дыры/устаревший кэш) — берём эти точки из ArcticDEM
+    if (fromCache && nNull && !opts.remote) {
+      const again = await _sampleElevationsAtPoints(points, Object.assign({}, opts, { remote: true })).catch(() => null);
+      if (again && again.values) return { values: parsed.values.map((v, i) => (v == null ? again.values[i] : v)), geoidApplied: !!parsed.geoid && again.geoidApplied };
+    }
+    // Кэшируем вырезку для следующих обращений (тот же кэш, что и у экспорта) — только полную
+    // и только загруженную из ArcticDEM: пустая или дырявая вырезка под именем своей рамки
+    // потом «накрывала» эту территорию для выгрузки рельефа (0 % данных)
+    if (!fromCache && !nNull) try {
       if (!fs.existsSync(getDemTilesDir())) fs.mkdirSync(getDemTilesDir(), { recursive: true });
       const cacheKey = [minLng, minLat, maxLng, maxLat].map(v => v.toFixed(3)).join('_');
       const cacheTif = path.join(getDemTilesDir(), `dem_${cacheKey}.tif`);
-      if (!fs.existsSync(cacheTif)) fs.copyFileSync(clipped, cacheTif);
+      if (!fs.existsSync(cacheTif) && ((await _validPct(clipped)) ?? 100) >= 50) fs.copyFileSync(clipped, cacheTif);
     } catch(_) {}
 
-    const parsed = JSON.parse(r.stdout.trim());
     return { values: parsed.values, geoidApplied: !!parsed.geoid };
   } catch(e) {
     console.error('[_sampleElevationsAtPoints]', e.message);
@@ -1025,7 +1070,12 @@ async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid
     let stacOk=false;
 
     // 1a. Уже выгруженная территория? Берём из кэша, не качаем заново.
-    const cachedCover = _findCoveringLocalTile({minLng,minLat,maxLng,maxLat});
+    let cachedCover = _findCoveringLocalTile({minLng,minLat,maxLng,maxLat});
+    // пустой (испорченный) тайл кэша откладывается — ищем следующий, иначе — ArcticDEM
+    for (let k = 0; cachedCover && k < 20 && !(await _cacheTileOk(cachedCover)); k++) {
+      log.push('Кэш: пустой тайл отложен — ' + path.basename(cachedCover));
+      cachedCover = _findCoveringLocalTile({minLng,minLat,maxLng,maxLat});
+    }
     if (cachedCover) {
       tifUrls=[cachedCover];
       usedRes='кэш';
@@ -1096,8 +1146,9 @@ async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid
       if (!fs.existsSync(getDemTilesDir())) fs.mkdirSync(getDemTilesDir(), { recursive: true });
       const cacheKey = [minLng, minLat, maxLng, maxLat].map(v => v.toFixed(3)).join('_');
       const cacheTif = path.join(getDemTilesDir(), `dem_${cacheKey}.tif`);
-      if (!fs.existsSync(cacheTif)) fs.copyFileSync(clippedTif, cacheTif);
-      savedCacheTif = cacheTif;
+      const vp = await _validPct(clippedTif);
+      if (vp != null && vp < 1) log.push('Cache skip: в вырезке нет данных');
+      else { if (!fs.existsSync(cacheTif)) fs.copyFileSync(clippedTif, cacheTif); savedCacheTif = cacheTif; }
     } catch(e) { log.push('Cache skip: ' + e.message.slice(0, 60)); }
 
     // ── Режим «только кэш»: тайл сохранён, дальше ничего не делаем ──
@@ -1792,6 +1843,7 @@ module.exports = {
   processDEM, floodZones, terrainAnalysis, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
   getElevationAtPoint, getElevationProfile, getDemTilesInfo, computeGeoidN,
   getDemTilesDir, setDemTilesDir, setLayerLoader, withCancel, checkCancel, CANCEL_MSG,
+  _test: { cacheTileOk: f => _cacheTileOk(f), resolveTiles: (b, o) => _resolveTilesForBbox(b, o), findCovering: b => _findCoveringLocalTile(b) },
   _downloadGeoidGrids: _ensureGeoidGrids,
   _resetGeoidCheck: () => { _geoidGridsChecked = false; },
   _pngToPpm: _palPngToPpm,   // для автотестов
