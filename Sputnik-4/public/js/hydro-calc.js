@@ -34,6 +34,22 @@
     manning: {
       step: { value: 0.1, source: 'шаг уровней кривых Q(H), м', verified: true },
     },
+    // Приложения Г, Д: максимальные расходы весеннего половодья (СП 33-101-2003, редукционная формула)
+    // Q = K₀·h₀·Kp·μ·δл·δб·δо·A/(A + A₁)^n; Kp — Пирсон III по Cv·KCv и Cs/Cv
+    qmax: {
+      h0: { value: 300, source: 'h₀ — средний слой половодья, мм', verified: true },
+      K0: { value: 0.006, source: 'K₀ — коэффициент дружности половодья', verified: true },
+      Cv: { value: 0.2, source: 'Cv слоя стока', verified: true },
+      CsCv: { value: 4, source: 'Cs/Cv', verified: true },
+      n: { value: 0.17, source: 'n — показатель редукции (подобрано по Прил. Г отчёта)', verified: false },
+      A1: { value: 1, source: 'A₁ — дополнительная площадь, км²', verified: false },
+      mu: { value: { '1%': 0.98, '2%': 0.98, '3%': 0.955, '5%': 0.95, '10%': 0.925 }, source: 'μ по обеспеченности (подобрано по Прил. Г отчёта)', verified: false },
+      kcv: { value: [[100, 1.25], [200, 1.15], [1e12, 1.0]], source: 'KCv по площади водосбора, км² (до … — значение; подобрано по Прил. Г)', verified: false },
+    },
+    // Приложение К: минимальный 30-суточный сток летне-осенней межени, Q = a·A^b (по обеспеченности)
+    qmin: {
+      ab: { value: { '75%': [6.157e-6, 1.658], '80%': [2.456e-6, 1.671], '95%': [4.017e-6, 1.626], '97%': [1.706e-6, 1.623] }, source: 'Q = a·A^b (подобрано по Прил. К отчёта; база — 10⁻⁶·35·A^1,62 × переходные коэффициенты [14])', verified: false },
+    },
     // схема СТО (модуль «Расчёт предельного размыва», norms.js)
     sto: {
       classification: {
@@ -208,6 +224,48 @@
       chart: shown.map(rr), chartPart0: shown.map(r => rr(Object.assign({ H: r.H }, r.parts[0]))), levels, warnings, blocking: false };
   }
 
+  /* ══════════ Приложения Г, Д и К: расходы ══════════ */
+  // регуляризованная неполная гамма-функция P(a, x)
+  function _lgamma(z) { const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]; if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - _lgamma(1 - z); z -= 1; let x = c[0]; for (let i = 1; i < g + 2; i++) x += c[i] / (z + i); const t = z + g + 0.5; return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x); }
+  function _gammaP(a, x) {
+    if (x <= 0) return 0;
+    if (x < a + 1) { let s = 1 / a, t = s, n = a; for (let i = 0; i < 500; i++) { n++; t *= x / n; s += t; if (Math.abs(t) < Math.abs(s) * 1e-14) break; } return s * Math.exp(-x + a * Math.log(x) - _lgamma(a)); }
+    let b = x + 1 - a, c = 1e300, d = 1 / b, h = d;
+    for (let i = 1; i < 500; i++) { const an = -i * (i - a); b += 2; d = an * d + b; d = Math.abs(d) < 1e-300 ? 1e300 : 1 / d; c = b + an / c; h *= d * c; if (Math.abs(d * c - 1) < 1e-14) break; }
+    return 1 - Math.exp(-x + a * Math.log(x) - _lgamma(a)) * h;
+  }
+  // модульный коэффициент Kp распределения Пирсона III (обеспеченность p — доля превышения)
+  function hydroKp(p, Cv, Cs) {
+    if (!(Cs > 0)) { // нормальное
+      let lo = -10, hi = 10; for (let i = 0; i < 100; i++) { const m = (lo + hi) / 2, F = 0.5 * (1 + _erf(m / Math.SQRT2)); if (1 - F > p) lo = m; else hi = m; } return 1 + Cv * (lo + hi) / 2;
+    }
+    const a = 4 / (Cs * Cs); let lo = 0, hi = a + 60 * Math.sqrt(a) + 60;
+    for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if (1 - _gammaP(a, m) > p) lo = m; else hi = m; }
+    return 1 + Cv * ((lo + hi) / 2 - a) / Math.sqrt(a);
+  }
+  function _erf(x) { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; }
+  const HYDRO_QMAX_P = ['1%', '2%', '3%', '5%', '10%'], HYDRO_QMIN_P = ['75%', '80%', '95%', '97%'];
+  // c: { A, KCv?, fl, fb, fo, dl, db, do } — δ по умолчанию 1
+  function hydroQmax(c, norms) {
+    const N = (norms || hydroNorms()).qmax, warnings = [], used = [N.n, N.A1, N.mu];
+    const A = num(c.A);
+    if (A == null || !(A > 0)) return { ok: false, warnings: ['⛔ Нет площади водосбора A'], blocking: true };
+    let KCv = num(c.KCv);
+    if (KCv == null) { KCv = (N.kcv.value.find(([lim]) => A < lim) || [0, 1])[1]; used.push(N.kcv); }
+    const Cv = N.Cv.value * KCv, Cs = N.CsCv.value * Cv, d = ['dl', 'db', 'do'].map(k => num(c[k]) ?? 1).reduce((x, y) => x * y, 1);
+    const red = A / Math.pow(A + N.A1.value, N.n.value), Q = {}, Kp = {};
+    HYDRO_QMAX_P.forEach(p => { const k = hydroKp(parseFloat(p) / 100, Cv, Cs), mu = (N.mu.value || {})[p] ?? 1; Kp[p] = round(k, 3); Q[p] = N.K0.value * N.h0.value * k * mu * d * red; });
+    const fix = v => (v >= 100 ? round(v, 0) : v >= 10 ? round(v, 1) : round(v, 2));
+    Object.keys(Q).forEach(p => { Q[p] = fix(Q[p]); });
+    return Object.assign({ ok: true, A, KCv, Cv: round(Cv, 3), Cs: round(Cs, 3), Kp, Q }, finishW(warnings, used));
+  }
+  function hydroQmin(c, norms) {
+    const N = (norms || hydroNorms()).qmin, A = num(c.A);
+    if (A == null || !(A > 0)) return { ok: false, warnings: ['⛔ Нет площади водосбора A'], blocking: true };
+    const Q = {}; HYDRO_QMIN_P.forEach(p => { const ab = (N.ab.value || {})[p]; if (ab) { const v = ab[0] * Math.pow(A, ab[1]); Q[p] = v >= 1 ? round(v, 2) : +v.toPrecision(v >= 0.001 ? 2 : 1); } });
+    return Object.assign({ ok: true, A, Q }, finishW([], [N.ab]));
+  }
+
   /* ══════════ Схема СТО (модуль «Расчёт предельного размыва») ══════════ */
   const CLASS = { NONE: 'NONE', LPPR: 'LPPR', PPR_REDUCED: 'PPR_REDUCED', PPR_FULL: 'PPR_FULL', LPPR_RAVINE: 'LPPR_RAVINE', LAKE: 'LAKE_THERMOABRASION' };
   const CLASS_RU = { NONE: 'не определяется', LPPR: 'ЛППР', PPR_REDUCED: 'ППР (сокращённая схема)', PPR_FULL: 'ППР (полная схема)', LPPR_RAVINE: 'ЛППР дна оврага', LAKE_THERMOABRASION: 'термоабразия (озеро)' };
@@ -298,7 +356,7 @@
     return Object.assign(res, finishW(warnings, used));
   }
 
-  const api = { HYDRO_NORMS_DEFAULT: NORMS, hydroNorms, hydroScour, hydroBankShift, hydroManning, hydroManningAt, hydroClassify, hydroEnvelope, hydroScourSTO, hydroInterp1: interp1, hydroInterp2: interp2, hydroNum: num, hydroRound: round, HYDRO_CLASS: CLASS, HYDRO_CLASS_RU: CLASS_RU };
+  const api = { HYDRO_NORMS_DEFAULT: NORMS, hydroNorms, hydroScour, hydroBankShift, hydroManning, hydroManningAt, hydroClassify, hydroEnvelope, hydroScourSTO, hydroKp, hydroQmax, hydroQmin, HYDRO_QMAX_P, HYDRO_QMIN_P, hydroInterp1: interp1, hydroInterp2: interp2, hydroNum: num, hydroRound: round, HYDRO_CLASS: CLASS, HYDRO_CLASS_RU: CLASS_RU };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

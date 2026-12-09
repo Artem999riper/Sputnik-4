@@ -325,6 +325,11 @@ async function getDb() {
   ta("CREATE TABLE IF NOT EXISTS pgk_brigade_bases (brigade_id TEXT NOT NULL, base_id TEXT NOT NULL, PRIMARY KEY (brigade_id, base_id))");
   ta("CREATE TABLE IF NOT EXISTS pgk_brigade_sites (brigade_id TEXT NOT NULL, site_id TEXT NOT NULL, PRIMARY KEY (brigade_id, site_id))");
   ta("ALTER TABLE field_samples ADD COLUMN depth_top_m REAL");
+  // правка скважины (PUT /api/field/boreholes/:uuid) пишет мёрзлость, цвет, льдистость слоя и описание УГВ — столбцы для старых баз
+  ta("ALTER TABLE field_soil_layers ADD COLUMN frozenness TEXT");
+  ta("ALTER TABLE field_soil_layers ADD COLUMN color TEXT");
+  ta("ALTER TABLE field_soil_layers ADD COLUMN ice_content TEXT");
+  ta("ALTER TABLE field_ugv ADD COLUMN description TEXT");
   ta("ALTER TABLE field_samples ADD COLUMN depth_bottom_m REAL");
   ta("ALTER TABLE volumes ADD COLUMN visible INTEGER DEFAULT 1");
   // Объёмы на слоях KML (routes/volume-sync.js)

@@ -17,7 +17,7 @@ function hySectionOf(d) {
 function hyHydOf(r) {
   const d = (r && r.data) || {}, sec = hySectionOf(d);
   if (sec.length < 3) return null;
-  return hydroManning({ section: sec, segments: d.segments || [], Q: d.Q || {}, step: d.hyd_step }, HY.norms);
+  return hydroManning({ section: sec, segments: d.segments || [], Q: typeof hyQForHyd === 'function' ? hyQForHyd(r) : (d.Q || {}), step: d.hyd_step }, HY.norms);
 }
 // Н5% для размыва: из гидравлики, если выбран источник «расчёт»
 function hyDataForScour(r) {
@@ -61,8 +61,8 @@ function hyHydMain(r) {
       <button class="btn bs bxs" style="margin-top:4px" onclick="hySegAdd()">＋ участок</button>
       <span class="vl-hint" style="margin-left:8px">Пусто в «начале/конце» — весь поперечник. На границе участка — вертикальная стенка, как в программе расчёта отчёта.</span></div>
     <div class="hy-box"><div class="hy-bt">Расчётные расходы, м³/с <span class="hy-src">${HY_SRC[src.Q] || ''}</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${HY_P.map(p => `<label class="hy-q">Q${p}<input value="${escAttr((d.Q || {})[p] ?? '')}" onchange="hyQSet('${p}',this.value)"></label>`).join('')}</div>
-      <div class="vl-hint">Из Приложений Г / Д (появятся на этапе 4) или ввод.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${HY_P.map(p => { const calc = src.Q === 'calc', v = calc ? hyQForHyd(r)[p] : (d.Q || {})[p]; return `<label class="hy-q">Q${p}<input value="${escAttr(v ?? '')}" ${calc ? 'readonly title="Из расчёта (подвкладка «Расходы»)"' : ''} onchange="hyQSet('${p}',this.value)"></label>`; }).join('')}</div>
+      <div class="vl-hint">${src.Q === 'calc' ? '🧮 Из расчёта максимальных расходов (подвкладка «Расходы», Прил. Г/Д). <a href="#" onclick="hyQToHyd(HY.sel,false);return false">ввести вручную</a>' : 'Ввод или из подвкладки «Расходы» (галочка «→ Ж»).'}</div></div>
     ${h ? hyHydResult(r, h) : '<div class="empty" style="padding:20px">Задайте поперечник — 📡 по рельефу или таблицей.</div>'}`;
 }
 function hyHydResult(r, h) {

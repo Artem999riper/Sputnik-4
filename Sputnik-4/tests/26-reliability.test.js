@@ -85,3 +85,13 @@ test('главная страница: файлы с версией, долги�
   const r2 = await fetch(S.base + '/', { headers: { 'If-None-Match': r.headers.get('etag') } });
   assert.strictEqual(r2.status, 304);
 });
+
+test('полевые данные: правка скважины со слоями и УГВ сохраняется (столбцы есть в базе)', async () => {
+  const Database = require('better-sqlite3');
+  const db = new Database(require('path').join(S.dir, 'test.db'));
+  db.prepare("INSERT INTO field_boreholes(uuid, name) VALUES('bh-1','Скв-1')").run(); db.close();
+  const r = await S.api('PUT', '/api/field/boreholes/bh-1', { name: 'Скв-1', layers: [{ depth_m: 1.2, soil_type: 'песок', frozenness: 'мёрзлый', color: 'серый', ice_content: 'слабольдистый' }], ugv: [{ depth_m: 0.8, description: 'появился' }] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  const b = (await S.api('GET', '/api/field/boreholes/bh-1')).body;
+  assert.ok(JSON.stringify(b).includes('слабольдистый') && JSON.stringify(b).includes('появился'));
+});

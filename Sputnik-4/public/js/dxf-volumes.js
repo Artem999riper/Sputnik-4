@@ -301,8 +301,9 @@ function _dxfDownload(dxfStr, filename){
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  // ссылка — в документе и живёт несколько секунд: иначе браузер теряет имя файла («download»)
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 function _collectDxfFeatures(site, sys, selectedIds){

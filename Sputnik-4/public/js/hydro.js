@@ -10,7 +10,7 @@ const HY_SRC = { manual: '✏️ вручную', import: '📥 загружен
 const HY_TABS = [
   ['list', '📋 Створы'], ['scour', '⬇️ Размыв (Прил. И)'],
   ['hydraulics', '🌊 Гидравлика (Прил. Ж)'], ['bank', '↔️ Берега (табл. 5.23)'],
-  ['qmax', '📈 Расходы (Прил. Г, Д)', 'этап 4'], ['qmin', '📉 Мин. сток (Прил. К)', 'этап 4'],
+  ['qmax', '📈 Расходы (Прил. Г, Д)'], ['qmin', '📉 Мин. сток (Прил. К)'], ['out', '📦 Выгрузка'],
 ];
 // поля размыва: ключ → [подпись, единица, подсказка]
 const HY_SCOUR_F = [
@@ -74,7 +74,7 @@ function hyRender() {
   </div>`;
   const b = document.getElementById('hy-body');
   if (!HY.siteId) { b.innerHTML = '<div class="empty">Сначала создайте объект на карте — створы привязываются к объекту.</div>'; return; }
-  b.innerHTML = HY.tab === 'scour' ? hyScourHtml() : HY.tab === 'hydraulics' ? hyHydHtml() : HY.tab === 'bank' ? hyBankHtml() : hyListHtml();
+  b.innerHTML = HY.tab === 'scour' ? hyScourHtml() : HY.tab === 'hydraulics' ? hyHydHtml() : HY.tab === 'bank' ? hyBankHtml() : HY.tab === 'qmax' ? hyQmaxHtml() : HY.tab === 'qmin' ? hyQminHtml() : HY.tab === 'out' ? hyOutHtml() : hyListHtml();
 }
 
 // ── перечень створов ──
@@ -366,6 +366,14 @@ function hyNormsOpen() {
       <div class="fg" style="grid-column:1/-1"><label>k по углу α₀ (угол:k через пробел) ${N.bank.kTable.verified === false ? '<span style="color:#b45309">⚠ не проверено — сверить с ВСН 163-83 / СТО табл. 9.6</span>' : ''}</label>
         <input id="hn-k" value="${escAttr(N.bank.kTable.points.map(p => p.join(':')).join(' '))}" ${dis}>
         <label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500;margin-top:4px"><input type="checkbox" id="hn-k-ok" ${N.bank.kTable.verified ? 'checked' : ''} ${dis}> сверено с оригиналом</label></div></div>
+    <div class="hy-sec">📈 Максимальные расходы (Приложения Г, Д)</div>
+    <div class="hy-grid">${row('hn-h0', 'h₀, мм', N.qmax.h0)}${row('hn-K0', 'K₀', N.qmax.K0)}${row('hn-Cv', 'Cv', N.qmax.Cv)}${row('hn-CsCv', 'Cs/Cv', N.qmax.CsCv)}${row('hn-n', 'n — показатель редукции', N.qmax.n)}${row('hn-A1', 'A₁, км²', N.qmax.A1)}
+      ${row('hn-mu', 'μ по обеспеченности (1%:… через пробел)', { value: Object.entries(N.qmax.mu.value).map(([p, v]) => p.replace('%', '') + ':' + v).join(' '), verified: N.qmax.mu.verified, source: N.qmax.mu.source })}
+      ${row('hn-kcv', 'KCv: «до площади:значение» через пробел', { value: N.qmax.kcv.value.map(([a, v]) => (a >= 1e11 ? '∞' : a) + ':' + v).join(' '), verified: N.qmax.kcv.verified, source: N.qmax.kcv.source })}
+      <div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500"><input type="checkbox" id="hn-q-ok" ${N.qmax.n.verified && N.qmax.mu.verified && N.qmax.kcv.verified ? 'checked' : ''} ${dis}> параметры сверены с методикой</label></div></div>
+    <div class="hy-sec">📉 Минимальный сток (Приложение К): Q = a·A^b</div>
+    <div class="fg"><label>${HYDRO_QMIN_P.join(', ')} — «a:b» через пробел ${N.qmin.ab.verified === false ? '<span style="color:#b45309">⚠ не проверено</span>' : ''}</label><input id="hn-qmin" value="${escAttr(HYDRO_QMIN_P.map(p => (N.qmin.ab.value[p] || []).join(':')).join(' '))}" ${dis}>
+      <label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500;margin-top:4px"><input type="checkbox" id="hn-qmin-ok" ${N.qmin.ab.verified ? 'checked' : ''} ${dis}> сверено с методикой</label></div>
   </div>`, [{ label: adm ? 'Отмена' : 'Закрыть', cls: 'bs', fn: closeModal }, ...(adm ? [{ label: '↺ По умолчанию', cls: 'bs', fn: () => hyNormsSave({}) }, { label: '💾 Сохранить', cls: 'bp', fn: () => hyNormsSave() }] : [])]);
   hyWide(640);
 }
@@ -377,6 +385,13 @@ async function hyNormsSave(over) {
     const pts = g('hn-k').split(/\s+/).map(s => s.split(':').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite)).sort((a, b) => a[0] - b[0]);
     over = { scour: { kg: { value: n('hn-kg') }, A: { value: n('hn-A') }, delta: { value: n('hn-delta') }, minDh: { value: n('hn-min'), enabled: !!document.getElementById('hn-min-on').checked } },
       bank: { periods: { value: g('hn-per').split(/[,;\s]+/).map(Number).filter(v => v > 0) }, kTable: { points: pts.length >= 2 ? pts : HY.norms.bank.kTable.points, verified: !!document.getElementById('hn-k-ok').checked } } };
+    const qok = !!document.getElementById('hn-q-ok').checked, mu = {}, kcv = [], ab = {};
+    g('hn-mu').split(/\s+/).forEach(t => { const [p, v] = t.split(':'); if (p && Number.isFinite(+v)) mu[p.replace('%', '') + '%'] = +v; });
+    g('hn-kcv').split(/\s+/).forEach(t => { const [a, v] = t.split(':'); const A = a === '∞' ? 1e12 : +a; if (Number.isFinite(A) && Number.isFinite(+v)) kcv.push([A, +v]); });
+    const abv = g('hn-qmin').split(/\s+/).map(t => t.split(':').map(Number)); HYDRO_QMIN_P.forEach((p, i) => { if (abv[i] && abv[i].length === 2 && abv[i].every(Number.isFinite)) ab[p] = abv[i]; });
+    over.qmax = { h0: { value: n('hn-h0') }, K0: { value: n('hn-K0') }, Cv: { value: n('hn-Cv') }, CsCv: { value: n('hn-CsCv') }, n: { value: n('hn-n'), verified: qok }, A1: { value: n('hn-A1'), verified: qok },
+      mu: { value: Object.keys(mu).length ? mu : HY.norms.qmax.mu.value, verified: qok }, kcv: { value: kcv.length ? kcv.sort((a, b) => a[0] - b[0]) : HY.norms.qmax.kcv.value, verified: qok } };
+    over.qmin = { ab: { value: Object.keys(ab).length === HYDRO_QMIN_P.length ? ab : HY.norms.qmin.ab.value, verified: !!document.getElementById('hn-qmin-ok').checked } };
   }
   const r = await fetch(`${API}/hydro/norms`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(over) });
   if (!r.ok) return;
