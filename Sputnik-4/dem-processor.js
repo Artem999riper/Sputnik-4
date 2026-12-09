@@ -478,7 +478,9 @@ async function _sampleElevationsAtPoints(points, opts = {}) {
 
     await runGDAL('gdalbuildvrt', ['-vrtnodata', '-9999', vrtFile, ...tiles]);
     await runGDAL('gdalwarp', [
-      '-te', String(minLng), String(minLat), String(maxLng), String(maxLat),
+      // рамка — в градусах, результат — в WGS-84 (тайлы ArcticDEM — в полярной EPSG:3413, в метрах:
+      // без -te_srs/-t_srs рамка читалась как метры у полюса → пустая вырезка, все высоты null)
+      '-te', String(minLng), String(minLat), String(maxLng), String(maxLat), '-te_srs', 'EPSG:4326', '-t_srs', 'EPSG:4326',
       '-r', 'bilinear', '-dstnodata', '-9999', vrtFile, clipped,
     ]);
 

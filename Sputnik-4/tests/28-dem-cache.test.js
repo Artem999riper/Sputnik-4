@@ -21,3 +21,24 @@ test('пустой тайл кэша откладывается, полный �
     assert.ok(!t2.isLocal, 'частичное покрытие кэшем — не локально');
   } finally { D.setDemTilesDir(prev); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// профиль высот по тайлам в полярной проекции ArcticDEM (EPSG:3413): рамка вырезки — в градусах
+let pyOk = false; for (const py of ['python3.12', 'python3']) { try { execFileSync(py, ['-c', 'from osgeo import gdal'], { stdio: 'ignore' }); pyOk = py; break; } catch (e) {} }
+test('профиль высот по тайлу EPSG:3413 (как ArcticDEM) — высоты есть', { skip: !(gdalOk && pyOk) && 'нет GDAL/Python' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dem3413_'));
+  execFileSync(pyOk, ['-c', `
+from osgeo import gdal, osr
+import numpy as np
+osr.UseExceptions()
+s=osr.SpatialReference(); s.ImportFromEPSG(3413)
+w=osr.SpatialReference(); w.ImportFromEPSG(4326); w.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+x,y,_=osr.CoordinateTransformation(w,s).TransformPoint(71.93,68.74)
+ds=gdal.GetDriverByName('GTiff').Create(r'${path.join(dir, 'arctic_3413.tif').replace(/\\/g, '/')}',600,600,1,gdal.GDT_Float32)
+ds.SetGeoTransform((x-3000,10,0,y+3000,0,-10)); ds.SetProjection(s.ExportToWkt())
+b=ds.GetRasterBand(1); b.WriteArray(np.full((600,600),12.5,dtype=np.float32)); b.SetNoDataValue(-9999); ds=None`], { stdio: 'ignore' });
+  const D = require('../dem-processor.js'), prev = D.getDemTilesDir(); D.setDemTilesDir(dir);
+  try {
+    const r = await D.getElevationProfile([{ lat: 68.7405, lng: 71.925 }, { lat: 68.7405, lng: 71.935 }]);
+    assert.ok(r && r.values.length === 2 && r.values.every(v => v != null && Math.abs(v - 12.5) < 30), JSON.stringify(r));
+  } finally { D.setDemTilesDir(prev); fs.rmSync(dir, { recursive: true, force: true }); }
+});
