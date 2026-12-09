@@ -1,34 +1,37 @@
 // ═══════════════════════════════════════════════════════════
-// hydro-out.js — подвкладка «📦 Выгрузка»: все приложения гидрологической главы в одном месте
+// hydro-out.js — окно «📦 Выгрузки»: все ведомости и листы гидрологической главы в одном месте
 // и DXF для наложения на продольные профили трасс: у каждого створа по его ПК — линия Нразм
 // (отметка предельного размыва) в пределах русла и линии смещения берега Lб по срокам прогноза.
 // Координаты DXF: X — пикетаж, Y — отметка (в метрах) либо в мм листа по масштабам профиля.
 // ═══════════════════════════════════════════════════════════
 function hyOutHtml() {
-  const has = f => HY.rows.some(f), withScour = HY.rows.filter(r => hyScourOf(r).ok).length;
-  const btn = (fn, t, ok = true) => `<button class="btn bs bsm" onclick="${fn}" ${ok ? '' : 'disabled'}>${t}</button>`;
+  const has = f => HY.rows.some(f), withScour = HY.rows.filter(r => hyScourOf(r).ok).length, bankOn = r => (r.data || {}).bank && r.data.bank.on;
+  const btn = (fn, t, ok = true) => `<button class="btn bs bxs" onclick="${fn}" ${ok ? '' : 'disabled'}>${t}</button>`;
   const routes = [...new Set(HY.rows.map(r => r.route_name || ''))];
   let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_dxf') || '{}'); } catch (e) {}
-  return `<div class="hy-out">
-    <div class="hy-box"><div class="hy-bt">Приложения</div><table class="hy-tbl" style="width:auto">
-      <tr><td>Приложение Г — максимальные расходы, водотоки</td><td>${btn("hyExportQ('G','xlsx')", '📤 Excel', has(r => !hyIsLog(r)))} ${btn("hyExportQ('G','docx')", '📄 Word', has(r => !hyIsLog(r)))}</td></tr>
-      <tr><td>Приложение Д — максимальные расходы, ложбины</td><td>${btn("hyExportQ('D','xlsx')", '📤 Excel', has(hyIsLog))} ${btn("hyExportQ('D','docx')", '📄 Word', has(hyIsLog))}</td></tr>
-      <tr><td>Приложение Ж — морфометрические профили и гидравлический расчёт</td><td>${btn('hySheetsWord()', '📄 Word (все листы)', has(r => (hyHydOf(r) || {}).ok))}</td></tr>
-      <tr><td>Приложение И — расчёт наибольшего размыва дна</td><td>${btn("hyExportScour('xlsx')", '📤 Excel', withScour)} ${btn("hyExportScour('docx')", '📄 Word', withScour)}</td></tr>
-      <tr><td>Приложение К — минимальные расходы</td><td>${btn("hyExportQ('K','xlsx')", '📤 Excel', has(r => !hyIsLog(r)))} ${btn("hyExportQ('K','docx')", '📄 Word', has(r => !hyIsLog(r)))}</td></tr>
-      <tr><td>Таблица 5.23 — смещение берега</td><td>${btn("hyExportBank('xlsx')", '📤 Excel', has(r => (r.data || {}).bank && r.data.bank.on))} ${btn("hyExportBank('docx')", '📄 Word', has(r => (r.data || {}).bank && r.data.bank.on))} ${btn('hyExportBankText()', '📝 Текст', has(r => (r.data || {}).bank && r.data.bank.on))}</td></tr>
-    </table></div>
-    <div class="hy-box"><div class="hy-bt">📐 DXF на продольные профили трасс</div>
-      <div class="vl-hint">У каждого створа по его ПК: линия <b>Нразм</b> в пределах русла (ширина — по урезу из гидравлики, иначе 20 м) и вертикали смещения берега <b>Lб</b> от урезов по всем срокам прогноза. Слои: ГИДРО_РАЗМЫВ, ГИДРО_БЕРЕГ, ГИДРО_ПОДПИСИ. Отдельный файл на каждую трассу.</div>
+  const row = (k, what, btns) => `<tr><td style="white-space:normal"><div style="font-size:11px;color:var(--tx3)">${what}</div>
+      <input value="${escAttr(hyTitle(k))}" onchange="hyTitleSet('${k}',this.value)" style="width:100%;font-size:12px;padding:3px 5px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx)" title="Заголовок в документе — можно дописать номер приложения своего отчёта"></td><td>${btns}</td></tr>`;
+  return `<div class="vl-hint">Заголовок каждого документа можно поправить под свой отчёт (например, дописать «Приложение Г»). Программа его запомнит.</div>
+    <table class="hy-tbl" style="width:100%">
+      ${row('qmaxG', 'Максимальные расходы — водотоки', btn("hyExportQ('G','xlsx')", '📤 Excel', has(r => !hyIsLog(r))) + ' ' + btn("hyExportQ('G','docx')", '📄 Word', has(r => !hyIsLog(r))))}
+      ${row('qmaxD', 'Максимальные расходы — ложбины', btn("hyExportQ('D','xlsx')", '📤 Excel', has(hyIsLog)) + ' ' + btn("hyExportQ('D','docx')", '📄 Word', has(hyIsLog)))}
+      ${row('sheets', 'Листы гидравлического расчёта створов (поперечник, кривые, уровни)', btn('hySheetsWord()', '📄 Word', has(r => (hyHydOf(r) || {}).ok)))}
+      ${row('scour', 'Расчёт наибольшего размыва дна', btn("hyExportScour('xlsx')", '📤 Excel', withScour) + ' ' + btn("hyExportScour('docx')", '📄 Word', withScour))}
+      ${row('qmin', 'Минимальный сток', btn("hyExportQ('K','xlsx')", '📤 Excel', has(r => !hyIsLog(r))) + ' ' + btn("hyExportQ('K','docx')", '📄 Word', has(r => !hyIsLog(r))))}
+      ${row('bank', 'Смещение берега', btn("hyExportBank('xlsx')", '📤 Excel', has(bankOn)) + ' ' + btn("hyExportBank('docx')", '📄 Word', has(bankOn)) + ' ' + btn('hyExportBankText()', '📝 Текст', has(bankOn)))}
+      ${row('note', 'Примечание под таблицами (пусто — без примечания)', '')}
+    </table>
+    <div class="hy-box" style="margin-top:10px"><div class="hy-bt">📐 DXF на продольные профили трасс</div>
+      <div class="vl-hint">У каждого водотока по его ПК: линия наибольшего размыва в пределах русла и линии смещения берега. Слои ГИДРО_РАЗМЫВ, ГИДРО_БЕРЕГ, ГИДРО_ПОДПИСИ; файл на каждую трассу.</div>
       <div class="hy-grid3" style="margin-top:6px">
-        <div class="fg"><label>Единицы</label><select id="hy-dx-u"><option value="m" ${o.u !== 'mm' ? 'selected' : ''}>метры: X — пикетаж, Y — отметка</option><option value="mm" ${o.u === 'mm' ? 'selected' : ''}>мм листа по масштабам профиля</option></select></div>
+        <div class="fg"><label>Единицы</label><select id="hy-dx-u"><option value="m" ${o.u !== 'mm' ? 'selected' : ''}>метры (X — пикетаж, Y — отметка)</option><option value="mm" ${o.u === 'mm' ? 'selected' : ''}>мм листа по масштабам</option></select></div>
         <div class="fg"><label>Масштаб по горизонтали 1:</label><input id="hy-dx-h" value="${escAttr(o.h || 2000)}"></div>
         <div class="fg"><label>Масштаб по вертикали 1:</label><input id="hy-dx-v" value="${escAttr(o.v || 200)}"></div>
-        <div class="fg"><label>ПК начала чертежа, м (X = 0)</label><input id="hy-dx-x0" value="${escAttr(o.x0 || 0)}"></div>
-        <div class="fg"><label>Условный горизонт, м (Y = 0)</label><input id="hy-dx-y0" value="${escAttr(o.y0 || 0)}"></div>
+        <div class="fg"><label>ПК начала чертежа, м</label><input id="hy-dx-x0" value="${escAttr(o.x0 || 0)}"></div>
+        <div class="fg"><label>Условный горизонт, м</label><input id="hy-dx-y0" value="${escAttr(o.y0 || 0)}"></div>
         <div class="fg"><label>Трасса</label><select id="hy-dx-r"><option value="*">все (файл на каждую)</option>${routes.map(r => `<option value="${escAttr(r)}">${esc(r || '— без трассы —')}</option>`).join('')}</select></div>
       </div>
-      <button class="btn bp bsm" onclick="hyProfilesDxf()" ${withScour ? '' : 'disabled'}>📐 Скачать DXF</button></div></div>`;
+      <button class="btn bp bsm" onclick="hyProfilesDxf()" ${withScour ? '' : 'disabled'}>📐 Скачать DXF</button></div>`;
 }
 // ширина русла по урезу (Ув) из поперечника; null — нет данных
 function hyWetWidth(r) {

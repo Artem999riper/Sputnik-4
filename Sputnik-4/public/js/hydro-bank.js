@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// hydro-bank.js — подвкладка «↔️ Берега (табл. 5.23)»: смещение береговой линии в створе излучины
+// hydro-bank.js — шаг «↔️ Берега» карточки водотока: смещение береговой линии в створе излучины
 // (ВСН 163-83 п. 6.6): Lб = k·Cмакс·Тпр·(Нмакс − Н)/(Нпл − Н), α₀ = α₁ + α₂, k — по α₀ (нормативы).
 // 📡 «Спутник»: по линии русла на карте — углы α₁ (до вершины) и α₂ (от вершины), шаг излучины
 // и удаление вершины от трассы. Текст для главы — с подставленными числами (можно править).
@@ -10,27 +10,10 @@ function hyBankOf(r) {
   if (!b || !b.on) return null;
   return hydroBankShift(b, HY.norms);
 }
-function hyBankHtml() {
-  if (!HY.rows.length) return '<div class="empty" style="padding:40px">Нет створов — добавьте их на вкладке «Створы».</div>';
-  if (!HY.bsel || !HY.rows.some(r => r.id === HY.bsel)) HY.bsel = (HY.rows.find(r => (r.data || {}).bank && r.data.bank.on) || HY.rows[0]).id;
-  let n = 0;
-  const list = hyOrdered().map(g => (g.route ? `<div class="hy-lg">${esc(g.route)}</div>` : '') + g.items.map(r => {
-    const on = (r.data || {}).bank && r.data.bank.on, res = on ? hyBankOf(r) : null;
-    const st = !on ? '<span style="color:var(--tx3)" title="Плановые деформации не рассчитываются">—</span>' : res.blocking ? `<span title="${escAttr(res.warnings.join('\n'))}">⛔</span>` : res.warnings.length ? `<span title="${escAttr(res.warnings.join('\n'))}">⚠️</span>` : '✅';
-    return `<div class="hy-li${r.id === HY.bsel ? ' on' : ''}" onclick="HY.bsel=${jsq(r.id)};hyRender()"><span>${++n}. ${r.num ? 'створ ' + esc(r.num) + ' — ' : ''}${esc(r.name || '')}</span>${st}</div>`;
-  }).join('')).join('');
-  const nOn = HY.rows.filter(r => (r.data || {}).bank && r.data.bank.on).length;
-  return `<div class="hy-split"><div class="hy-side">${list}
-      <div style="padding:8px;display:flex;flex-direction:column;gap:5px">
-        <button class="btn bs bsm" onclick="hyExportBank('xlsx')" ${nOn ? '' : 'disabled'}>📤 Табл. 5.23 — Excel</button>
-        <button class="btn bs bsm" onclick="hyExportBank('docx')" ${nOn ? '' : 'disabled'}>📄 Табл. 5.23 — Word</button>
-        <button class="btn bs bsm" onclick="hyExportBankText()" ${nOn ? '' : 'disabled'} title="Абзацы про излучины с подставленными числами">📝 Текст главы — Word</button></div></div>
-    <div class="hy-main">${hyBankMain(HY.rows.find(r => r.id === HY.bsel))}</div></div>`;
-}
-function hyBankMain(r) {
+function hyBankMain(r, inCard) {
   const b = Object.assign({ on: false, side: 'Оба' }, (r.data || {}).bank), src = b.src || {}, N = HY.norms.bank;
-  const head = `<div class="hy-h2">${r.num ? 'Створ ' + esc(r.num) + ' — ' : ''}${esc(r.name || '')}</div>
-    <label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:600;font-size:13px;margin-bottom:8px"><input type="checkbox" ${b.on ? 'checked' : ''} onchange="hyBankSet('on',this.checked)"> Рассчитывать плановые деформации (смещение берега) для этого створа</label>`;
+  const head = (inCard ? '' : `<div class="hy-h2">${r.num ? 'Створ ' + esc(r.num) + ' — ' : ''}${esc(r.name || '')}</div>`) + `
+    <label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:600;font-size:13px;margin-bottom:8px"><input type="checkbox" ${b.on ? 'checked' : ''} onchange="hyBankSet('on',this.checked)"> Считать смещение берега для этого водотока</label>`;
   if (!b.on) return head + '<div class="vl-hint">Обычно — только для створов, где при обследовании отмечены признаки плановых деформаций (излучины, подмыв берегов). Для остальных линия максимального смещения берега проводится до характерных форм рельефа.</div>';
   const res = hydroBankShift(b, HY.norms), a0 = res.a0;
   const inp = (k, l, u, o = {}) => `<div class="fg"><label>${l}${u ? ', ' + u : ''}${src[k] === 'sputnik' ? ' <span class="hy-src">📡 Спутник</span>' : ''}</label><input value="${escAttr(b[k] ?? '')}" ${o.ph ? `placeholder="${escAttr(o.ph)}"` : ''} onchange="hyBankSet('${k}',this.value)"></div>`;
@@ -105,16 +88,16 @@ function _hyBankRows() {
   }));
   return rows;
 }
-function _hyBankNotes() { const sup = ['¹', '²', '³', '⁴', '⁵']; return ['Примечание:', ...HY.norms.bank.periods.value.map((T, i) => `${sup[i] || ''}- период прогноза составляет ${plRu(T, 'год', 'года', 'лет')};`), 'Нумерация створов соответствует Приложению П']; }
+function _hyBankNotes() { const sup = ['¹', '²', '³', '⁴', '⁵'], nt = hyTitle('note').replace(/^Примечание:\s*/i, ''); return ['Примечание:', ...HY.norms.bank.periods.value.map((T, i) => `${sup[i] || ''}- период прогноза составляет ${plRu(T, 'год', 'года', 'лет')};`), ...(nt ? [nt] : [])]; }
 const HY_BANK_HEAD = ['Водоток', 'α₁,˚', 'α₂,˚', 'α₀,˚', 'k', 'Нмакс, м', 'Нпл, м', 'Н, м', 'Cmax, м/год', 'Cmax аналог', 'Lб, м', 'Берег'];
 async function hyExportBank(fmt) {
   const rows = _hyBankRows(); if (!rows.length) { toast('Нет створов с плановыми деформациями', 'err'); return; }
-  const title = 'Таблица 5.23 – Результаты расчета максимального смещения берега', notes = _hyBankNotes(), fn = _hyFileName('Таблица 5.23');
+  const title = hyTitle('bank'), notes = _hyBankNotes(), fn = _hyFileName('Смещение берега');
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   if (fmt === 'docx') {
     const r = await fetch(`${API}/export/docx-table`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: fn, title, head: HY_BANK_HEAD, rows, after: notes, landscape: true, widths: [17, 5, 5, 5, 5, 6, 6, 6, 8, 15, 6, 8] }) });
     if (!r.ok) { toast('Не удалось сформировать Word', 'err'); return; }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = fn + '.docx'; document.body.appendChild(a); a.click(); a.remove(); toast('📄 Таблица 5.23 — Word', 'ok'); return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = fn + '.docx'; document.body.appendChild(a); a.click(); a.remove(); toast('📄 Смещение берега — Word', 'ok'); return;
   }
   const aoa = [[title], HY_BANK_HEAD, ...rows, ...notes.map(n => [n])], ws = XLSX.utils.aoa_to_sheet(aoa), nC = HY_BANK_HEAD.length;
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: nC - 1 } }, ...notes.map((n, i) => ({ s: { r: 2 + rows.length + i, c: 0 }, e: { r: 2 + rows.length + i, c: nC - 1 } }))];
@@ -122,7 +105,7 @@ async function hyExportBank(fmt) {
   const thin = { style: 'thin', color: { rgb: '000000' } }, border = { top: thin, bottom: thin, left: thin, right: thin };
   for (let R = 1; R < 2 + rows.length; R++) for (let C = 0; C < nC; C++) { const ref = XLSX.utils.encode_cell({ r: R, c: C }); if (!ws[ref]) ws[ref] = { t: 's', v: '' }; ws[ref].s = { border, font: { sz: 9, bold: R === 1 }, alignment: { horizontal: C === 0 || C === 9 ? 'left' : 'center', vertical: 'center', wrapText: true } }; }
   ws.A1.s = { font: { bold: true, sz: 11 } };
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Табл. 5.23'); XLSX.writeFile(wb, fn + '.xlsx'); toast('📤 Таблица 5.23 — Excel', 'ok');
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Смещение берега'); XLSX.writeFile(wb, fn + '.xlsx'); toast('📤 Смещение берега — Excel', 'ok');
 }
 function hyExportBankText() {
   const ps = [];

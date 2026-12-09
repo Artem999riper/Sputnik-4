@@ -448,6 +448,7 @@ function switchView(v){
   if(v==='conv'){closePanel();if(typeof loadCoordConvert==='function')loadCoordConvert();}
   if(v==='pers'){closePanel();if(typeof loadPersonnel==='function')loadPersonnel();}
   if(v==='brigades'){closePanel();if(typeof loadBrigades==='function')loadBrigades();}
+  if(typeof hyModeSet==='function')hyModeSet(v==='hydro');   // гидрология — карта + панель справа
   if(v==='hydro'){closePanel();if(typeof loadHydro==='function')loadHydro();}
 }
 

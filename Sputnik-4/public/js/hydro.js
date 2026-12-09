@@ -1,17 +1,12 @@
 // ═══════════════════════════════════════════════════════════
-// hydro.js — вкладка «💧 Гидрология»: створы пересечений водотоков по объекту и расчёты
-// гидрологической главы ИГМИ (расчёт — hydro-calc.js, выгрузки — hydro-export.js).
+// hydro.js — «💧 Гидрология»: данные водотоков (створов) объекта, сводная таблица размыва, импорт из Excel,
+// нормативы. Интерфейс от карты и карточка по шагам — hydro-panel.js; расчёт — hydro-calc.js.
 // Каждая исходная величина помнит источник: ✏️ вручную · 📥 загружено · 📡 «Спутник» · 🧮 расчёт.
 // Загруженное и введённое руками программа сама не перезаписывает.
 // ═══════════════════════════════════════════════════════════
-const HY = { siteId: null, rows: [], tab: 'list', normsOver: null, norms: null, mapLayer: null };
+const HY = { siteId: null, rows: [], card: null, step: 'place', normsOver: null, norms: null, mapLayer: null };
 const HY_KINDS = ['водоток', 'река', 'протока', 'ручей', 'ложбина', 'озеро', 'овраг'];
 const HY_SRC = { manual: '✏️ вручную', import: '📥 загружено', sputnik: '📡 Спутник', calc: '🧮 расчёт' };
-const HY_TABS = [
-  ['list', '📋 Створы'], ['scour', '⬇️ Размыв (Прил. И)'],
-  ['hydraulics', '🌊 Гидравлика (Прил. Ж)'], ['bank', '↔️ Берега (табл. 5.23)'],
-  ['qmax', '📈 Расходы (Прил. Г, Д)'], ['qmin', '📉 Мин. сток (Прил. К)'], ['out', '📦 Выгрузка'],
-];
 // поля размыва: ключ → [подпись, единица, подсказка]
 const HY_SCOUR_F = [
   ['Uv', 'Отметка уровня воды в створе (Ув)', 'мБС', 'На день русловой съёмки'],
@@ -41,7 +36,6 @@ async function hyLoadRows() {
   try { HY.rows = asArr(await fetch(`${API}/hydro/crossings?site=${encodeURIComponent(HY.siteId)}`).then(r => r.json()), []); } catch (e) { HY.rows = []; }
 }
 function hySetSite(id) { HY.siteId = id; try { localStorage.setItem('hydro_site', id); } catch (e) {} loadHydro(); }
-function hySetTab(t) { HY.tab = t; hyRender(); }
 // порядок как в отчёте: по трассам (в порядке появления), внутри — по sort
 function hyOrdered() {
   const routes = [];
@@ -56,54 +50,14 @@ function hyStatus(res) {
   return '<span title="Расчёт выполнен">✅</span>';
 }
 
-function hyRender() {
-  const pg = document.getElementById('hydro-page'); if (!pg) return;
-  const list = (sites || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
-  pg.innerHTML = `<div class="hy-wrap">
-    <div class="hy-head">
-      <div class="hy-title">💧 Гидрология</div>
-      <select class="hy-site" onchange="hySetSite(this.value)" title="Объект">${list.length ? list.map(s => `<option value="${escAttr(s.id)}" ${s.id === HY.siteId ? 'selected' : ''}>${esc(s.name)}</option>`).join('') : '<option value="">— нет объектов —</option>'}</select>
-      <div style="flex:1"></div>
-      <button class="btn bp bsm" onclick="hyEdit(null)" ${HY.siteId ? '' : 'disabled'}>＋ Створ</button>
-      <button class="btn bs bsm" onclick="hyImportOpen()" ${HY.siteId ? '' : 'disabled'} title="Перечень створов и исходные данные из Excel или вставкой из буфера (можно прямо таблицу Приложения И)">📥 Из Excel</button>
-      <button class="btn bs bsm" onclick="hyShowOnMap()" title="Створы с координатами — на карту">🗺 На карте</button>
-      <button class="btn bs bsm" onclick="hyNormsOpen()" title="Коэффициенты и таблицы методик">⚙ Нормативы</button>
-    </div>
-    <div class="hy-tabs">${HY_TABS.map(([k, l, soon]) => `<button class="hy-tab${HY.tab === k ? ' on' : ''}" ${soon ? `disabled title="Будет на следующем этапе (${soon})"` : `onclick="hySetTab('${k}')"`}>${l}${soon ? ` <small>${soon}</small>` : ''}</button>`).join('')}</div>
-    <div class="hy-body" id="hy-body"></div>
-  </div>`;
-  const b = document.getElementById('hy-body');
-  if (!HY.siteId) { b.innerHTML = '<div class="empty">Сначала создайте объект на карте — створы привязываются к объекту.</div>'; return; }
-  b.innerHTML = HY.tab === 'scour' ? hyScourHtml() : HY.tab === 'hydraulics' ? hyHydHtml() : HY.tab === 'bank' ? hyBankHtml() : HY.tab === 'qmax' ? hyQmaxHtml() : HY.tab === 'qmin' ? hyQminHtml() : HY.tab === 'out' ? hyOutHtml() : hyListHtml();
-}
-
-// ── перечень створов ──
-function hyListHtml() {
-  if (!HY.rows.length) return `<div class="empty" style="padding:40px">Створов пока нет.<br><br>
-    <button class="btn bp bsm" onclick="hyEdit(null)">＋ Добавить створ</button> <button class="btn bs bsm" onclick="hyImportOpen()">📥 Загрузить из Excel</button>
-    <div class="vl-hint" style="max-width:520px;margin:14px auto 0">Можно вставить прямо таблицу «Приложение И» из прошлого отчёта: программа узнает столбцы и строки-заголовки трасс.</div></div>`;
-  let n = 0;
-  const rows = hyOrdered().map(g => (g.route ? `<tr class="hy-grp"><td colspan="11">${esc(g.route)}</td></tr>` : '') + g.items.map(r => {
-    const d = r.data || {}, res = hyScourOf(r);
-    return `<tr onclick="hyEdit(${jsq(r.id)})">
-      <td class="c">${++n}</td><td>${esc(r.name || '')}</td><td class="c">${esc(r.num || '')}</td><td>${esc(r.pk || '')}</td><td>${esc(r.kind || '')}</td>
-      <td class="r">${hyF(d.Uv)}</td><td class="r">${hyF(d.Zbed)}</td><td class="r">${hyF(d.h_max_uch)}</td><td class="r">${hyF(d.H5)}</td>
-      <td class="c">${r.lat != null ? '📍' : ''}</td><td class="c">${hyStatus(res)}</td></tr>`;
-  }).join('')).join('');
-  return `<div class="hy-scroll"><table class="hy-tbl">
-    <thead><tr><th>№</th><th>Водоток</th><th>Створ</th><th>ПК</th><th>Тип</th><th>Ув, мБС</th><th>Дно, мБС</th><th>hмакс.уч, м</th><th>Н5%, мБС</th><th title="Координаты створа">📍</th><th>Расчёт</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>
-    <div class="vl-hint" style="margin-top:8px">Щелчок по строке — карточка створа. Порядок и группы — как в ведомостях отчёта (по трассам).</div>`;
-}
-
-// ── Приложение И: таблица расчёта ──
+// ── сводная таблица размыва (все водотоки) ──
 function hyScourHtml() {
-  if (!HY.rows.length) return '<div class="empty" style="padding:40px">Нет створов — добавьте их на вкладке «Створы».</div>';
+  if (!HY.rows.length) return '<div class="empty" style="padding:40px">Нет водотоков.</div>';
   let n = 0, bad = 0;
   const body = hyOrdered().map(g => (g.route ? `<tr class="hy-grp"><td colspan="15">${esc(g.route)}</td></tr>` : '') + g.items.map(r => {
     const s = hyScourOf(r); if (s.blocking) bad++;
     const v = k => (s.ok ? hyF(s[k]) : '');
-    return `<tr onclick="hyEdit(${jsq(r.id)})" class="${s.blocking ? 'hy-bad' : ''}">
+    return `<tr onclick="closeModal();HY._sumOpen=false;hyOpen(${jsq(r.id)},'scour')" class="${s.blocking ? 'hy-bad' : ''}">
       <td class="c">${++n}</td><td>${esc(r.name || '')}</td><td class="c">${esc(r.num || '')}</td><td>${esc(r.pk || '')}</td>
       <td class="r">${hyF((r.data || {}).Uv)}</td><td class="r">${hyF((r.data || {}).Zbed)}</td><td class="r">${v('h_izm')}</td><td class="r">${v('h_max_uch')}</td>
       <td class="r">${v('H1')}</td><td class="r">${hyF((r.data || {}).H5)}</td><td class="r">${v('Dg')}</td><td class="r">${s.ok ? hyF(s.delta) : ''}</td>
@@ -115,104 +69,15 @@ function hyScourHtml() {
       <button class="btn bs bsm" onclick="hyExportScour('xlsx')">📤 Excel</button>
       <button class="btn bs bsm" onclick="hyExportScour('docx')">📄 Word</button>
     </div>
-    ${bad ? `<div class="hy-warn">⛔ Не хватает исходных данных у ${plObj(bad).replace('объект', 'створ')} — они в выгрузку попадут пустыми. Щелчок по строке — заполнить.</div>` : ''}
+    ${bad ? `<div class="hy-warn">Не хватает исходных данных: ${bad} — в выгрузке будут пустыми. Щелчок по строке — заполнить.</div>` : ''}
     <div class="hy-scroll"><table class="hy-tbl hy-tbl-i">
     <thead><tr><th>№ пп</th><th>Наименование водотока</th><th>№ створа</th><th>ПК</th><th>Отметка уровня воды в створе, мБС<br><i>Нств</i></th><th>Отметка дна мин. в створе, мБС<br><i>Низм</i></th><th>Макс. глубина в створе, м<br><i>hизм</i></th><th>Макс. глубина на участке, м<br><i>hмакс.уч</i></th>
       <th>Н₁ = Нств − hмакс.уч, мБС</th><th>Отметка уровня, мБС<br><i>Н5%</i></th><th>Dг = ${hyF(N.A.value * N.kg.value, 2).replace(/0+$/, '')}·(h5% − hизм)</th><th>Точность измерений, м</th><th>Нразм, мБС</th><th>hразм, м</th><th></th></tr></thead>
     <tbody>${body}</tbody></table></div>
-    <div class="vl-hint" style="margin-top:6px">Примечание: Нумерация створов соответствует Приложению П</div>`;
+    `;
 }
 
-// ── карточка створа ──
-function hyEdit(id) {
-  const r = id ? HY.rows.find(x => x.id === id) : null;
-  if (id && !r) return;
-  const d = JSON.parse(JSON.stringify((r && r.data) || {})), src = d.src || {};
-  HY._edit = { id, d, lat: r ? r.lat : null, lng: r ? r.lng : null };
-  const routes = [...new Set(HY.rows.map(x => x.route_name).filter(Boolean))];
-  const fld = ([k, l, u, hint]) => `<div class="fg"><label title="${escAttr(hint)}">${l}, ${u}</label>
-    <div style="display:flex;gap:4px"><input id="hy-f-${k}" type="text" inputmode="decimal" value="${escAttr(d[k] ?? '')}" oninput="hyCardCalc('${k}')" style="flex:1">
-    <select id="hy-s-${k}" title="Источник значения" style="width:118px" onchange="hyCardCalc()">${Object.entries(HY_SRC).filter(([s]) => s !== 'sputnik' && (s !== 'calc' || k === 'H5')).map(([s, t]) => `<option value="${s}" ${(src[k] || 'manual') === s ? 'selected' : ''} ${s === 'calc' ? 'title="Уровень 5 % из гидравлического расчёта створа (подвкладка «Гидравлика»)"' : ''}>${t}</option>`).join('')}</select></div></div>`;
-  showModal(id ? `💧 Створ ${r.num || ''} — ${r.name || ''}` : '💧 Новый створ', `<div>
-    <div class="hy-grid">
-      <div class="fg" style="grid-column:1/-1"><label>Трасса (группа в ведомостях)</label><input id="hy-route" list="hy-routes" value="${escAttr(r ? r.route_name || '' : routes[0] || '')}" placeholder="например: Трасса газопровода, метанолопровода (в одной траншее)"><datalist id="hy-routes">${routes.map(x => `<option value="${escAttr(x)}">`).join('')}</datalist></div>
-      <div class="fg"><label>Водоток</label><input id="hy-name" value="${escAttr(r ? r.name || '' : '')}" placeholder="р.Пойлова-Яха"></div>
-      <div class="fg"><label>№ створа (по Прил. П)</label><input id="hy-num" value="${escAttr(r ? r.num || '' : '')}"></div>
-      <div class="fg"><label>Тип</label><select id="hy-kind">${HY_KINDS.map(k => `<option ${r && r.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-      <div class="fg"><label>ПК</label><div style="display:flex;gap:4px"><input id="hy-pk" value="${escAttr(r ? r.pk || '' : '')}" placeholder="333+29.23" style="flex:1"><button class="btn bs bsm" onclick="hyPkFromRoute()" title="ПК по линии трассы на карте (по координатам створа)">📡</button></div></div>
-      <div class="fg" style="grid-column:1/-1"><label>Координаты створа</label><div style="display:flex;gap:6px;align-items:center"><span id="hy-ll" style="font-size:12px;flex:1">${HY._edit.lat != null ? `${(+HY._edit.lat).toFixed(6)}, ${(+HY._edit.lng).toFixed(6)}` : '<span style="color:var(--tx3)">не заданы</span>'}</span>
-        <button class="btn bs bsm" onclick="hyPickPoint()">📍 Указать на карте</button></div></div>
-    </div>
-    <div class="hy-sec">⬇️ Размыв дна (Приложение И)</div>
-    <div class="hy-grid">${HY_SCOUR_F.map(fld).join('')}
-      <div class="fg"><label>Дата съёмки (уровня)</label><input id="hy-f-Uv_date" type="date" value="${escAttr(d.Uv_date || '')}"></div></div>
-    <div id="hy-calc" class="hy-calc"></div>
-    <div class="fg"><label>Примечание</label><input id="hy-note" value="${escAttr(d.note || '')}"></div>
-  </div>`, [
-    ...(id ? [{ label: '🗑', cls: 'bd', fn: () => hyDelete(id) }] : []),
-    { label: 'Отмена', cls: 'bs', fn: closeModal },
-    { label: '💾 Сохранить', cls: 'bp', fn: () => hySave() }]);
-  hyWide(700); hyCardCalc();
-}
-// значение поменяли руками — источник «вручную»
-function hyCardCalc(changed) {
-  if (changed) { const s = document.getElementById('hy-s-' + changed); if (s && s.value !== 'manual') s.value = 'manual'; }
-  const d = {}; HY_SCOUR_F.forEach(([k]) => { d[k] = (document.getElementById('hy-f-' + k) || {}).value; });
-  const sH5 = document.getElementById('hy-s-H5'), iH5 = document.getElementById('hy-f-H5');
-  if (sH5 && iH5) {
-    const r = HY._edit && HY._edit.id ? HY.rows.find(x => x.id === HY._edit.id) : null, h = r && typeof hyHydOf === 'function' ? hyHydOf(r) : null, v = h && h.ok && h.levels['5%'] ? h.levels['5%'].H : null;
-    iH5.readOnly = sH5.value === 'calc';
-    if (sH5.value === 'calc') { iH5.value = v != null ? v : ''; d.H5 = iH5.value; if (v == null && !HY._edit._h5warn) { HY._edit._h5warn = 1; toast('У створа нет гидравлического расчёта с Q5% — заполните «Гидравлику»', 'warn'); } }
-  }
-  const s = hydroScour(d, HY.norms), el = document.getElementById('hy-calc'); if (!el) return;
-  el.innerHTML = s.ok
-    ? `<div class="hy-res"><span>hизм = <b>${hyF(s.h_izm)}</b> м</span><span>Н₁ = <b>${hyF(s.H1)}</b></span><span>Dг = <b>${hyF(s.Dg)}</b> м</span><span>δг = ${s.delta}</span><span>Нразм = <b>${hyF(s.Hr)}</b> мБС</span><span>hразм = <b>${hyF(s.hr)}</b> м</span></div>`
-    + (s.warnings.length ? `<div class="hy-wl">${s.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : '')
-    : `<div class="hy-wl">${s.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>`;
-}
-async function hySave() {
-  const e = HY._edit, d = e.d; d.src = d.src || {};
-  const gv = id => (document.getElementById(id) || {}).value;
-  HY_SCOUR_F.forEach(([k]) => { const v = String(gv('hy-f-' + k) || '').trim().replace(',', '.'); if (v === '') delete d[k]; else d[k] = Number.isFinite(+v) ? +v : v; d.src[k] = gv('hy-s-' + k) || 'manual'; });
-  d.Uv_date = gv('hy-f-Uv_date') || ''; d.note = String(gv('hy-note') || '').trim();
-  const body = { site_id: HY.siteId, route_name: String(gv('hy-route') || '').trim(), name: String(gv('hy-name') || '').trim(), num: String(gv('hy-num') || '').trim(),
-    kind: gv('hy-kind'), pk: String(gv('hy-pk') || '').trim(), lat: e.lat, lng: e.lng, data: d, user_name: typeof un === 'function' ? un() : '' };
-  if (!body.name && !body.num && !body.pk) { toast('Укажите хотя бы водоток, № створа или ПК', 'err'); return; }
-  const r = await fetch(e.id ? `${API}/hydro/crossings/${encodeURIComponent(e.id)}` : `${API}/hydro/crossings`, { method: e.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (!r.ok) return;
-  closeModal(); await hyLoadRows(); hyRender(); toast(e.id ? 'Створ сохранён' : 'Створ добавлен', 'ok');
-}
-async function hyDelete(id) {
-  closeModal();
-  await apiDelUndo(`/hydro/crossings/${encodeURIComponent(id)}`, 'Створ удалён', async () => { await hyLoadRows(); hyRender(); });
-  await hyLoadRows(); hyRender();
-}
-
-// ── точка на карте и ПК по трассе ──
-let _hyPickFn = null;
-function hyPickPoint() {
-  const keep = HY._edit;
-  // запоминаем введённое в карточке — после выбора точки она откроется снова
-  const gv = id => (document.getElementById(id) || {}).value;
-  keep.form = {}; ['hy-route', 'hy-name', 'hy-num', 'hy-kind', 'hy-pk', 'hy-note', 'hy-f-Uv_date'].concat(HY_SCOUR_F.flatMap(([k]) => ['hy-f-' + k, 'hy-s-' + k])).forEach(i => { keep.form[i] = gv(i); });
-  closeModal(); switchView('map');
-  setTimeout(() => {
-    map.getContainer().style.cursor = 'crosshair';
-    toast('📍 Щёлкните створ на карте · Esc — отмена', 'ok');
-    _hyPickFn = ev => { map.off('click', _hyPickFn); _hyPickFn = null; map.getContainer().style.cursor = ''; keep.lat = +ev.latlng.lat.toFixed(7); keep.lng = +ev.latlng.lng.toFixed(7); hyReopen(); };
-    map.on('click', _hyPickFn);
-  }, 150);
-}
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && _hyPickFn) { map.off('click', _hyPickFn); _hyPickFn = null; map.getContainer().style.cursor = ''; toast('Выбор точки отменён', 'ok'); hyReopen(); } });
-function hyReopen() {
-  const keep = HY._edit; switchView('hydro');
-  setTimeout(() => {
-    hyEdit(keep.id); const e = HY._edit; e.lat = keep.lat; e.lng = keep.lng; e.d = keep.d;
-    Object.entries(keep.form || {}).forEach(([i, v]) => { const el = document.getElementById(i); if (el && v != null) el.value = v; });
-    const ll = document.getElementById('hy-ll'); if (ll && e.lat != null) ll.textContent = `${e.lat.toFixed(6)}, ${e.lng.toFixed(6)}`;
-    hyCardCalc();
-  }, 200);
-}
+let _hyPickFn = null;   // идёт выбор точки на карте (hydro-panel.js)
 // ПК створа: ближайшая точка на линиях слоёв (трассах) — с учётом начального пикета слоя и _pk0 кусков
 function hyPkAt(lat, lng) {
   let best = null;
@@ -236,29 +101,6 @@ function hyPkAt(lat, lng) {
   });
   return best;
 }
-function hyPkFromRoute() {
-  const e = HY._edit;
-  if (e.lat == null) { toast('Сначала укажите створ на карте (📍)', 'err'); return; }
-  const b = hyPkAt(e.lat, e.lng);
-  if (!b || b.dist > 500) { toast(b ? `Ближайшая линия «${b.layer}» дальше 500 м — ПК не подставлен` : 'На карте нет линий трасс', 'err'); return; }
-  const pk = Math.floor(b.s / 100) + '+' + (b.s % 100).toFixed(2).padStart(5, '0');   // как в отчёте: 333+29.23
-  const el = document.getElementById('hy-pk'); if (el) el.value = pk;
-  toast(`📡 ПК по линии «${b.layer}» (${Math.round(b.dist)} м от линии)`, 'ok');
-}
-function hyShowOnMap() {
-  const pts = HY.rows.filter(r => r.lat != null && r.lng != null);
-  if (!pts.length) { toast('У створов нет координат — укажите их в карточке (📍)', 'err'); return; }
-  switchView('map');
-  setTimeout(() => {
-    try { if (HY.mapLayer) map.removeLayer(HY.mapLayer); } catch (e) {}
-    HY.mapLayer = L.layerGroup(pts.map(r => L.circleMarker([r.lat, r.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#0891b2', fillOpacity: 1 })
-      .bindTooltip(`💧 ${esc(r.num ? 'створ ' + r.num + ' — ' : '')}${esc(r.name || '')}${r.pk ? ' · ПК ' + esc(r.pk) : ''}`, { permanent: true, direction: 'right', className: 'mlbl' })
-      .on('click', () => { switchView('hydro'); setTimeout(() => hyEdit(r.id), 200); }))).addTo(map);
-    map.fitBounds(L.latLngBounds(pts.map(r => [r.lat, r.lng])).pad(0.3), { maxZoom: 15 });
-    toast('💧 Створы на карте · щелчок по точке — карточка', 'ok');
-  }, 150);
-}
-
 // ── импорт: вставка из буфера / файл Excel; узнаёт столбцы (в т.ч. таблицу Приложения И) ──
 const HY_COLS = [
   ['skip', '— не брать —'], ['route_name', 'Трасса'], ['name', 'Водоток'], ['num', '№ створа'], ['pk', 'ПК'], ['kind', 'Тип'],

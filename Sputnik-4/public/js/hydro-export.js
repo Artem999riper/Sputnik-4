@@ -1,10 +1,8 @@
 // ═══════════════════════════════════════════════════════════
 // hydro-export.js — выгрузки вкладки «💧 Гидрология» в разметке отчёта ИГМИ:
-//   Приложение И «Расчет наибольшего размыва дна» — Excel (оформленный) и Word (.docx, альбомный).
+//   ведомость «Расчёт наибольшего размыва дна» — Excel (оформленный) и Word (.docx, альбомный); заголовок — hyTitle('scour').
 // Группы по трассам — строкой на всю ширину; внизу «Примечание: Нумерация створов соответствует Приложению П».
 // ═══════════════════════════════════════════════════════════
-const HY_I_TITLE = 'Приложение И Расчет наибольшего размыва дна';
-const HY_NOTE_P = 'Примечание: Нумерация створов соответствует Приложению П';
 function _hyIHead(N) {
   const c = (N.scour.A.value * N.scour.kg.value).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return {
@@ -37,18 +35,18 @@ async function hyExportScour(fmt) {
   if (fmt === 'docx') {
     const head = H.top.map((t, i) => H.sub[i] ? `${t} ${H.sub[i]}` : t);
     const r = await fetch(`${API}/export/docx-table`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file: _hyFileName('Приложение И'), title: HY_I_TITLE, head, rows, after: [HY_NOTE_P], landscape: true, widths: [4, 14, 5, 8, 8, 8, 7, 7, 7, 7, 8, 6, 7, 6] }) });
+      body: JSON.stringify({ file: _hyFileName('Размыв дна'), title: hyTitle('scour'), head, rows, after: hyTitle('note') ? [hyTitle('note')] : [], landscape: true, widths: [4, 14, 5, 8, 8, 8, 7, 7, 7, 7, 8, 6, 7, 6] }) });
     if (!r.ok) { toast('Не удалось сформировать Word', 'err'); return; }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = _hyFileName('Приложение И') + '.docx'; document.body.appendChild(a); a.click(); a.remove();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = _hyFileName('Размыв дна') + '.docx'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast('📄 Приложение И — Word', 'ok'); return;
+    toast('📄 Размыв дна — Word', 'ok'); return;
   }
   // Excel: заголовок, двухстрочная шапка, группы, примечание; рамки, перенос, ширины
-  const nC = H.top.length, aoa = [[HY_I_TITLE], H.top, H.sub];
+  const nC = H.top.length, aoa = [[hyTitle('scour')], H.top, H.sub];
   const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: nC - 1 } }];
   H.sub.forEach((s, c) => { if (!s) merges.push({ s: { r: 1, c }, e: { r: 2, c } }); });
   rows.forEach(r => { if (Array.isArray(r)) aoa.push(r.map((v, i) => (i >= 4 && v !== '' && Number.isFinite(+v) ? +v : v))); else { merges.push({ s: { r: aoa.length, c: 0 }, e: { r: aoa.length, c: nC - 1 } }); aoa.push([r.group]); } });
-  merges.push({ s: { r: aoa.length, c: 0 }, e: { r: aoa.length, c: nC - 1 } }); aoa.push([HY_NOTE_P]);
+  merges.push({ s: { r: aoa.length, c: 0 }, e: { r: aoa.length, c: nC - 1 } }); aoa.push([hyTitle('note')]);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!merges'] = merges;
   ws['!cols'] = [5, 24, 7, 11, 12, 12, 10, 10, 11, 10, 12, 10, 10, 9].map(w => ({ wch: w }));
@@ -62,7 +60,7 @@ async function hyExportScour(fmt) {
   }
   ws.A1.s = { font: { bold: true, sz: 12 }, alignment: { horizontal: 'left' } };
   const last = XLSX.utils.encode_cell({ r: aoa.length - 1, c: 0 }); ws[last].s = { font: { sz: 9, italic: true } };
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Прил. И');
-  XLSX.writeFile(wb, _hyFileName('Приложение И') + '.xlsx');
-  toast('📤 Приложение И — Excel', 'ok');
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Размыв дна');
+  XLSX.writeFile(wb, _hyFileName('Размыв дна') + '.xlsx');
+  toast('📤 Размыв дна — Excel', 'ok');
 }

@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// hydro-hyd.js — подвкладка «🌊 Гидравлика (Прил. Ж)» вкладки «Гидрология».
+// hydro-hyd.js — поперечник и уровни (шаги «📐 Поперечник» и «🌊 Уровни» карточки водотока).
 // Поперечник створа — 📡 по рельефу «Спутника» (линия на карте → высоты ArcticDEM, БСВ-77)
 // или 📥/✏️ таблицей (Пикет / Плюс / Отметка или Расстояние / Отметка; вставка из Excel).
 // Промеры русла (глубины от уровня воды) накладываются на поперечник: рельеф дно под водой не видит.
@@ -19,64 +19,11 @@ function hyHydOf(r) {
   if (sec.length < 3) return null;
   return hydroManning({ section: sec, segments: d.segments || [], Q: typeof hyQForHyd === 'function' ? hyQForHyd(r) : (d.Q || {}), step: d.hyd_step }, HY.norms);
 }
-// Н5% для размыва: из гидравлики, если выбран источник «расчёт»
+// Н5% для размыва: из уровней (шаг «Уровни»), если не введён вручную / не загружен
 function hyDataForScour(r) {
-  const d = Object.assign({}, r.data || {});
-  if ((d.src || {}).H5 === 'calc') { const h = hyHydOf(r); d.H5 = h && h.ok && h.levels['5%'] ? h.levels['5%'].H : null; }
+  const d = Object.assign({}, r.data || {}), s = (d.src || {}).H5;
+  if (!['manual', 'import'].includes(s) || d.H5 == null) { const h = hyHydOf(r); if (h && h.ok && h.levels['5%'] && (s === 'calc' || s == null || d.H5 == null)) d.H5 = h.levels['5%'].H; }
   return d;
-}
-
-function hyHydHtml() {
-  if (!HY.rows.length) return '<div class="empty" style="padding:40px">Нет створов — добавьте их на вкладке «Створы».</div>';
-  if (!HY.sel || !HY.rows.some(r => r.id === HY.sel)) HY.sel = HY.rows[0].id;
-  let n = 0;
-  const list = hyOrdered().map(g => (g.route ? `<div class="hy-lg">${esc(g.route)}</div>` : '') + g.items.map(r => {
-    const h = hyHydOf(r), st = !h ? '<span title="Нет поперечника" style="color:var(--tx3)">○</span>' : h.blocking ? `<span title="${escAttr(h.warnings.join('\n'))}">⛔</span>` : h.warnings.length ? `<span title="${escAttr(h.warnings.join('\n'))}">⚠️</span>` : '✅';
-    return `<div class="hy-li${r.id === HY.sel ? ' on' : ''}" onclick="HY.sel=${jsq(r.id)};hyRender()"><span>${++n}. ${r.num ? 'створ ' + esc(r.num) + ' — ' : ''}${esc(r.name || '')}</span>${st}</div>`;
-  }).join('')).join('');
-  return `<div class="hy-split"><div class="hy-side">${list}
-      <div style="padding:8px"><button class="btn bs bsm" style="width:100%" onclick="hySheetsWord()" title="Все листы створов с поперечником — в один документ Word">📄 Приложение Ж в Word</button></div></div>
-    <div class="hy-main" id="hy-hyd-main">${hyHydMain(HY.rows.find(r => r.id === HY.sel))}</div></div>`;
-}
-function hyHydMain(r) {
-  const d = r.data || {}, src = d.src || {}, sec = hySectionOf(d), h = hyHydOf(r);
-  const segs = (d.segments && d.segments.length) ? d.segments : [{ name: '1', x0: '', x1: '', I: '', n: '' }];
-  const secInfo = sec.length ? `${plRu(sec.length, 'точка', 'точки', 'точек')}, ${hyF(sec[sec.length - 1].x - sec[0].x, 0)} м, отметки ${hyF(Math.min(...sec.map(p => p.Z)))}…${hyF(Math.max(...sec.map(p => p.Z)))}` : 'не задан';
-  const pk = x => (x === '' || x == null ? '' : `${Math.floor(+x / 100)}+${(+x % 100).toFixed(2)}`);
-  return `<div class="hy-h2">${r.num ? 'Створ ' + esc(r.num) + ' — ' : ''}${esc(r.name || '')}${r.pk ? ` <span style="color:var(--tx3);font-weight:500">ПК ${esc(r.pk)}</span>` : ''}</div>
-    <div class="hy-box"><div class="hy-bt">Поперечник (морфоствор) <span class="hy-src">${HY_SRC[src.section] || (sec.length ? '✏️ вручную' : '')}</span></div>
-      <div style="font-size:12px;margin-bottom:6px">${secInfo}${d.section_note ? ` · <span style="color:var(--tx3)">${esc(d.section_note)}</span>` : ''}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn bs bsm" onclick="hySectionFromMap()" title="Провести линию створа на карте — отметки по рельефу ArcticDEM (БСВ-77)">📡 По рельефу «Спутника»</button>
-        <button class="btn bs bsm" onclick="hySectionTable()" title="Таблица: Пикет / Плюс / Отметка или Расстояние / Отметка — вставка из Excel">📥 Таблицей / из Excel</button>
-        <button class="btn bs bsm" onclick="hySoundings()" title="Глубины от уровня воды (Ув) по расстоянию — заменяют дно под водой">🌊 Промеры русла${(d.soundings || []).length ? ` (${d.soundings.length})` : ''}</button>
-      </div></div>
-    <div class="hy-box"><div class="hy-bt">Участки расчёта</div>
-      <table class="hy-tbl hy-in"><thead><tr><th>№</th><th>Название</th><th>Начало, ПК</th><th>Конец, ПК</th><th>Уклон I, ‰</th><th>Шероховатость n</th><th></th></tr></thead><tbody>
-      ${segs.map((s, i) => `<tr><td class="c">${i + 1}</td><td><input value="${escAttr(s.name ?? '')}" onchange="hySegSet(${i},'name',this.value)"></td>
-        <td><input value="${escAttr(pk(s.x0))}" placeholder="${sec.length ? pk(sec[0].x) : ''}" onchange="hySegSet(${i},'x0',this.value)"></td><td><input value="${escAttr(pk(s.x1))}" placeholder="${sec.length ? pk(sec[sec.length - 1].x) : ''}" onchange="hySegSet(${i},'x1',this.value)"></td>
-        <td><div style="display:flex;gap:3px"><input value="${escAttr(s.I ?? '')}" onchange="hySegSet(${i},'I',this.value)"><button class="btn bs bxs" onclick="hySlopeFromMap(${i})" title="📡 Уклон по рельефу: провести линию вдоль русла на карте">📡</button></div></td>
-        <td><input value="${escAttr(s.n ?? '')}" onchange="hySegSet(${i},'n',this.value)" placeholder="0.04"></td>
-        <td>${segs.length > 1 ? `<button class="btn bs bxs" onclick="hySegDel(${i})">✕</button>` : ''}</td></tr>`).join('')}</tbody></table>
-      <button class="btn bs bxs" style="margin-top:4px" onclick="hySegAdd()">＋ участок</button>
-      <span class="vl-hint" style="margin-left:8px">Пусто в «начале/конце» — весь поперечник. На границе участка — вертикальная стенка, как в программе расчёта отчёта.</span></div>
-    <div class="hy-box"><div class="hy-bt">Расчётные расходы, м³/с <span class="hy-src">${HY_SRC[src.Q] || ''}</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${HY_P.map(p => { const calc = src.Q === 'calc', v = calc ? hyQForHyd(r)[p] : (d.Q || {})[p]; return `<label class="hy-q">Q${p}<input value="${escAttr(v ?? '')}" ${calc ? 'readonly title="Из расчёта (подвкладка «Расходы»)"' : ''} onchange="hyQSet('${p}',this.value)"></label>`; }).join('')}</div>
-      <div class="vl-hint">${src.Q === 'calc' ? '🧮 Из расчёта максимальных расходов (подвкладка «Расходы», Прил. Г/Д). <a href="#" onclick="hyQToHyd(HY.sel,false);return false">ввести вручную</a>' : 'Ввод или из подвкладки «Расходы» (галочка «→ Ж»).'}</div></div>
-    ${h ? hyHydResult(r, h) : '<div class="empty" style="padding:20px">Задайте поперечник — 📡 по рельефу или таблицей.</div>'}`;
-}
-function hyHydResult(r, h) {
-  if (!h.ok) return `<div class="hy-wl" style="padding:8px">${h.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>`;
-  const lv = HY_P.filter(p => h.levels[p]), useH5 = ((r.data || {}).src || {}).H5 === 'calc';
-  let sheet = null; try { sheet = hydroSheetBuild(r, h); } catch (e) { console.error(e); }
-  return `${h.warnings.length ? `<div class="hy-wl">${h.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : ''}
-    <div class="hy-box"><div class="hy-bt">Уровни и скорости</div>
-      ${lv.length ? `<table class="hy-tbl" style="width:auto"><thead><tr><th>Обесп.</th><th>Q, м³/с</th><th>H, мБС</th><th>W, м²</th><th>B, м</th><th>Vср, м/с</th></tr></thead><tbody>
-      ${lv.map(p => { const l = h.levels[p]; return `<tr><td class="c">${p}</td><td class="r">${hyF(l.Q)}</td><td class="r"><b>${hyF(l.H)}</b></td><td class="r">${hyF(l.W)}</td><td class="r">${hyF(l.B)}</td><td class="r">${hyF(l.V)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="vl-hint">Введите расходы — уровни снимутся с кривой Q(H).</div>'}
-      ${h.levels['5%'] ? `<label style="display:flex;gap:6px;align-items:center;margin-top:6px;text-transform:none;font-weight:500;font-size:12px"><input type="checkbox" ${useH5 ? 'checked' : ''} onchange="hyUseH5(this.checked)"> Н5% = ${hyF(h.levels['5%'].H)} → в расчёт размыва (Приложение И), источник «🧮 расчёт»</label>` : ''}</div>
-    <div class="hy-box"><div class="hy-bt" style="display:flex;align-items:center;gap:6px">Лист «Профиль морфометрического створа»<span style="flex:1"></span>
-      <button class="btn bs bxs" onclick="hySheetOut('pdf')">🖨 PDF</button><button class="btn bs bxs" onclick="hySheetOut('png')">🖼 PNG</button><button class="btn bs bxs" onclick="hySheetOut('dxf')">📐 DXF</button></div>
-      <div class="hy-sheet">${sheet ? hydroSheetSvg(sheet) : ''}</div></div>`;
 }
 
 // ── сохранение данных створа (полностью data — сервер хранит как есть) ──
@@ -146,10 +93,11 @@ function hySoundings() {
 // ── 📡 «Спутник»: линия на карте → высоты по рельефу ──
 let _hyDraw = null;
 function hyDrawLine(msg, done) {
-  switchView('map');
+  const inHy = document.body.classList.contains('hy-mode');   // вкладка «Гидрология» — карта уже на экране
+  if (!inHy) switchView('map');
   setTimeout(() => {
     const pts = [], line = L.polyline([], { color: '#0891b2', weight: 3, dashArray: '6 4' }).addTo(map), mk = L.layerGroup().addTo(map);
-    const fin = ok => { map.off('click', onC); map.off('dblclick', onD); document.removeEventListener('keydown', onK, true); map.getContainer().style.cursor = ''; try { map.doubleClickZoom.enable(); } catch (e) {} map.removeLayer(line); map.removeLayer(mk); _hyDraw = null; switchView('hydro'); setTimeout(() => done(ok ? pts.slice() : null), 150); };
+    const fin = ok => { map.off('click', onC); map.off('dblclick', onD); document.removeEventListener('keydown', onK, true); map.getContainer().style.cursor = ''; try { map.doubleClickZoom.enable(); } catch (e) {} map.removeLayer(line); map.removeLayer(mk); _hyDraw = null; if (!inHy) switchView('hydro'); setTimeout(() => done(ok ? pts.slice() : null), inHy ? 0 : 150); };
     const onC = e => { pts.push([e.latlng.lat, e.latlng.lng]); line.setLatLngs(pts); L.circleMarker(e.latlng, { radius: 4, color: '#0891b2' }).addTo(mk); };
     const onD = () => { if (pts.length >= 2) fin(true); };
     const onK = e => { if (e.key === 'Escape') { e.stopPropagation(); fin(false); } if (e.key === 'Enter' && pts.length >= 2) { e.stopPropagation(); fin(true); } };
@@ -225,7 +173,7 @@ function hySlopeFromMap(i) {
 function _hySheetOf(r) { const h = hyHydOf(r); return h && h.ok ? hydroSheetBuild(r, h) : null; }
 async function hySheetOut(fmt) {
   const r = hySelRow(), sh = r && _hySheetOf(r); if (!sh) { toast('Нет расчёта для листа', 'err'); return; }
-  const nm = `Прил. Ж — створ ${String(r.num || r.name || '').replace(/[\\/:*?"<>|]+/g, '_')}`;
+  const nm = `Гидравлический расчёт — ${String(r.name || '')}${r.num ? ' (створ ' + r.num + ')' : ''}`.replace(/[\\/:*?"<>|]+/g, '_');
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   if (fmt === 'dxf') { _dxfDownload(hydroSheetDxf(sh), nm + '.dxf'); toast('📐 Лист створа — DXF', 'ok'); return; }
   if (fmt === 'png') { const a = document.createElement('a'); a.href = await hydroSheetPng(sh); a.download = nm + '.png'; document.body.appendChild(a); a.click(); a.remove(); toast('🖼 Лист створа — PNG', 'ok'); return; }
@@ -242,9 +190,9 @@ async function hySheetsWord() {
   const rows = []; hyOrdered().forEach(g => g.items.forEach(r => { const s = _hySheetOf(r); if (s) rows.push(s); }));
   if (!rows.length) { toast('Ни у одного створа нет гидравлического расчёта', 'err'); return; }
   toast('⏳ Листы Приложения Ж…', 'ok');
-  let body = '<p style="font-weight:bold;font-size:13pt">Приложение Ж Морфометрические профили и гидравлический расчет</p>';
+  let body = `<p style="font-weight:bold;font-size:13pt">${esc(hyTitle('sheets'))}</p>`;
   for (const s of rows) body += `<p style="text-align:center"><img src="${await hydroSheetPng(s, 1800)}" width="620"></p><br clear="all" style="page-break-before:always">`;
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   const s0 = (sites || []).find(x => x.id === HY.siteId);
-  _srWord(body, `Приложение Ж — ${String(s0 ? s0.name : '').replace(/[\\/:*?"<>|]+/g, '_')}`);
+  _srWord(body, `${hyTitle('sheets').slice(0, 60)} — ${String(s0 ? s0.name : '').replace(/[\\/:*?"<>|]+/g, '_')}`.replace(/[\\/:*?"<>|]+/g, '_'));
 }
