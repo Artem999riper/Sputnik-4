@@ -197,27 +197,24 @@ async function hyImportGo() {
 // ── нормативы ──
 function hyNormsOpen() {
   const N = HY.norms, adm = typeof isAdminClient === 'function' && isAdminClient(), dis = adm ? '' : 'disabled';
-  const row = (id, l, o, hint) => `<div class="fg"><label title="${escAttr(o.source || '')}">${l}${o.verified === false ? ' <span style="color:#b45309" title="Не сверено с оригиналом">⚠ не проверено</span>' : ''}</label><input id="${id}" value="${escAttr(o.value)}" ${dis}>${hint ? `<div class="vl-hint">${hint}</div>` : ''}</div>`;
+  const row = (id, l, o, full) => `<div class="fg"${full ? ' style="grid-column:1/-1"' : ''}><label title="${escAttr(o.source || '')}">${l}</label><input id="${id}" value="${escAttr(o.value)}" ${dis}></div>`;
+  // блок: заголовок + состояние «проверено» справа; тумблер «проверено по методике» внизу
+  const block = (icon, title, ok, body, swId, swText) => `<div class="hyn-b"><div class="hyn-h"><span>${icon} ${title}</span>
+      <span class="hyn-st ${ok ? 'ok' : 'no'}">${ok ? '✓ проверено' : '⚠ не проверено'}</span></div>${body}
+    ${swId ? `<label class="hy-switch"><input type="checkbox" id="${swId}" ${ok ? 'checked' : ''} ${dis} onchange="this.closest('.hyn-b').querySelector('.hyn-st').className='hyn-st '+(this.checked?'ok':'no');this.closest('.hyn-b').querySelector('.hyn-st').textContent=this.checked?'✓ проверено':'⚠ не проверено'"><span class="hy-sw"></span>${swText}</label>` : ''}</div>`;
+  const qok = N.qmax.n.verified && N.qmax.mu.verified && N.qmax.kcv.verified;
   showModal('⚙ Нормативы гидрологических расчётов', `<div>
-    ${adm ? '' : '<div class="hy-warn">Менять нормативы может только администратор.</div>'}
-    <div class="hy-sec">⬇️ Размыв дна (Приложение И)</div>
-    <div class="hy-grid">${row('hn-kg', 'kг — коэффициент высоты гряд', N.scour.kg)}${row('hn-A', 'Множитель в Δг', N.scour.A)}${row('hn-delta', 'δг — точность измерений, м', N.scour.delta)}
-      <div class="fg"><label>Минимальный размыв (Книга 4)</label><div style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hn-min-on" ${N.scour.minDh.enabled ? 'checked' : ''} ${dis}><input id="hn-min" value="${escAttr(N.scour.minDh.value)}" style="width:70px" ${dis}> м</div><div class="vl-hint">В отчёте по ВСН 163-83 не применяется</div></div></div>
-    <div class="hy-sec">↔️ Смещение берега (табл. 5.23)</div>
-    <div class="hy-grid">${row('hn-per', 'Сроки прогноза, лет (через запятую)', { value: N.bank.periods.value.join(', '), source: N.bank.periods.source })}
-      <div class="fg" style="grid-column:1/-1"><label>k по углу α₀ (угол:k через пробел) ${N.bank.kTable.verified === false ? '<span style="color:#b45309">⚠ не проверено — сверить с ВСН 163-83 / СТО табл. 9.6</span>' : ''}</label>
-        <input id="hn-k" value="${escAttr(N.bank.kTable.points.map(p => p.join(':')).join(' '))}" ${dis}>
-        <label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500;margin-top:4px"><input type="checkbox" id="hn-k-ok" ${N.bank.kTable.verified ? 'checked' : ''} ${dis}> сверено с оригиналом</label></div></div>
-    <div class="hy-sec">📈 Максимальные расходы (Приложения Г, Д)</div>
-    <div class="hy-grid">${row('hn-h0', 'h₀, мм', N.qmax.h0)}${row('hn-K0', 'K₀', N.qmax.K0)}${row('hn-Cv', 'Cv', N.qmax.Cv)}${row('hn-CsCv', 'Cs/Cv', N.qmax.CsCv)}${row('hn-n', 'n — показатель редукции', N.qmax.n)}${row('hn-A1', 'A₁, км²', N.qmax.A1)}
-      ${row('hn-mu', 'μ по обеспеченности (1%:… через пробел)', { value: Object.entries(N.qmax.mu.value).map(([p, v]) => p.replace('%', '') + ':' + v).join(' '), verified: N.qmax.mu.verified, source: N.qmax.mu.source })}
-      ${row('hn-kcv', 'KCv: «до площади:значение» через пробел', { value: N.qmax.kcv.value.map(([a, v]) => (a >= 1e11 ? '∞' : a) + ':' + v).join(' '), verified: N.qmax.kcv.verified, source: N.qmax.kcv.source })}
-      <div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500"><input type="checkbox" id="hn-q-ok" ${N.qmax.n.verified && N.qmax.mu.verified && N.qmax.kcv.verified ? 'checked' : ''} ${dis}> параметры сверены с методикой</label></div></div>
-    <div class="hy-sec">📉 Минимальный сток (Приложение К): Q = a·A^b</div>
-    <div class="fg"><label>${HYDRO_QMIN_P.join(', ')} — «a:b» через пробел ${N.qmin.ab.verified === false ? '<span style="color:#b45309">⚠ не проверено</span>' : ''}</label><input id="hn-qmin" value="${escAttr(HYDRO_QMIN_P.map(p => (N.qmin.ab.value[p] || []).join(':')).join(' '))}" ${dis}>
-      <label style="display:flex;gap:5px;align-items:center;text-transform:none;font-weight:500;margin-top:4px"><input type="checkbox" id="hn-qmin-ok" ${N.qmin.ab.verified ? 'checked' : ''} ${dis}> сверено с методикой</label></div>
+    <div class="vl-hint" style="margin-bottom:8px">Коэффициенты методик для всех водотоков. «Проверено» — значения сверены с текстом методики; пока не проверено, в расчётах и выгрузках стоит ⚠.${adm ? '' : ' <b>Менять может только администратор.</b>'}</div>
+    ${block('⬇️', 'Размыв дна', true, `<div class="hy-grid3">${row('hn-kg', 'kг — высота гряд', N.scour.kg)}${row('hn-A', 'Множитель в Δг', N.scour.A)}${row('hn-delta', 'δг — точность глубин, м', N.scour.delta)}</div>
+      <label class="hy-switch"><input type="checkbox" id="hn-min-on" ${N.scour.minDh.enabled ? 'checked' : ''} ${dis}><span class="hy-sw"></span>Не меньше минимального размыва <input id="hn-min" class="hyn-small" value="${escAttr(N.scour.minDh.value)}" ${dis}> м <span class="hyn-note">(Книга 4 Программы; по ВСН 163-83 не применяется)</span></label>`)}
+    ${block('↔️', 'Смещение берега', N.bank.kTable.verified !== false, `<div class="hy-grid">${row('hn-per', 'Сроки прогноза, лет (через запятую)', { value: N.bank.periods.value.join(', '), source: N.bank.periods.source })}
+      ${row('hn-k', 'k по углу разворота излучины α₀ — «угол:k» через пробел', { value: N.bank.kTable.points.map(p => p.join(':')).join(' '), source: N.bank.kTable.source }, true)}</div>`, 'hn-k-ok', 'Таблица k сверена с ВСН 163-83 / СТО (табл. 9.6)')}
+    ${block('🌧', 'Максимальные расходы', qok, `<div class="hy-grid3">${row('hn-h0', 'h₀, мм', N.qmax.h0)}${row('hn-K0', 'K₀', N.qmax.K0)}${row('hn-Cv', 'Cv', N.qmax.Cv)}${row('hn-CsCv', 'Cs/Cv', N.qmax.CsCv)}${row('hn-n', 'n — редукция', N.qmax.n)}${row('hn-A1', 'A₁, км²', N.qmax.A1)}</div>
+      <div class="hy-grid">${row('hn-mu', 'μ по обеспеченности — «1:0.98 2:0.98 …»', { value: Object.entries(N.qmax.mu.value).map(([p, v]) => p.replace('%', '') + ':' + v).join(' '), source: N.qmax.mu.source }, true)}
+      ${row('hn-kcv', 'KCv по площади водосбора — «до площади:значение»', { value: N.qmax.kcv.value.map(([a, v]) => (a >= 1e11 ? '∞' : a) + ':' + v).join(' '), source: N.qmax.kcv.source }, true)}</div>`, 'hn-q-ok', 'n, A₁, μ и KCv сверены с методикой (СП 33-101-2003)')}
+    ${block('💧', 'Минимальный сток', N.qmin.ab.verified !== false, `<div class="hy-grid">${row('hn-qmin', `Q = a·A^b для ${HYDRO_QMIN_P.join(', ')} — «a:b» через пробел`, { value: HYDRO_QMIN_P.map(p => (N.qmin.ab.value[p] || []).join(':')).join(' '), source: N.qmin.ab.source }, true)}</div>`, 'hn-qmin-ok', 'Коэффициенты сверены с методикой')}
   </div>`, [{ label: adm ? 'Отмена' : 'Закрыть', cls: 'bs', fn: closeModal }, ...(adm ? [{ label: '↺ По умолчанию', cls: 'bs', fn: () => hyNormsSave({}) }, { label: '💾 Сохранить', cls: 'bp', fn: () => hyNormsSave() }] : [])]);
-  hyWide(640);
+  hyWide(700);
 }
 // окно шире обычного (showModal сам сбрасывает ширину при следующем открытии)
 function hyWide(w) { const m = document.getElementById('modal'); if (m) m.style.width = `min(${w}px, 95vw)`; }

@@ -91,7 +91,8 @@ function _hyBankRows() {
 function _hyBankNotes() { const sup = ['¹', '²', '³', '⁴', '⁵'], nt = hyTitle('note').replace(/^Примечание:\s*/i, ''); return ['Примечание:', ...HY.norms.bank.periods.value.map((T, i) => `${sup[i] || ''}- период прогноза составляет ${plRu(T, 'год', 'года', 'лет')};`), ...(nt ? [nt] : [])]; }
 const HY_BANK_HEAD = ['Водоток', 'α₁,˚', 'α₂,˚', 'α₀,˚', 'k', 'Нмакс, м', 'Нпл, м', 'Н, м', 'Cmax, м/год', 'Cmax аналог', 'Lб, м', 'Берег'];
 async function hyExportBank(fmt) {
-  const rows = _hyBankRows(); if (!rows.length) { toast('Нет створов с плановыми деформациями', 'err'); return; }
+  if (!(await hyReadyGate('bank'))) return;
+  const rows = _hyBankRows(); if (!rows.length) return;
   const title = hyTitle('bank'), notes = _hyBankNotes(), fn = _hyFileName('Смещение берега');
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   if (fmt === 'docx') {
@@ -107,7 +108,8 @@ async function hyExportBank(fmt) {
   ws.A1.s = { font: { bold: true, sz: 11 } };
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Смещение берега'); XLSX.writeFile(wb, fn + '.xlsx'); toast('📤 Смещение берега — Excel', 'ok');
 }
-function hyExportBankText() {
+async function hyExportBankText() {
+  if (!(await hyReadyGate('bank', 'Абзацы будут только для готовых.'))) return;
   const ps = [];
   hyOrdered().forEach(g => g.items.forEach(r => { const b = (r.data || {}).bank; if (!b || !b.on) return; const s = hydroBankShift(b, HY.norms); ps.push(b.text || hyBankText(r, s, s.ok ? Math.max(...s.L.map(x => x.L)) : null)); }));
   if (!ps.length) { toast('Нет створов с плановыми деформациями', 'err'); return; }

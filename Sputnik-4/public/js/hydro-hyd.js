@@ -186,13 +186,48 @@ function hyPrintSheets(sheets, title) {
   setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) {} setTimeout(() => fr.remove(), 60000); }, 300);
   toast('Открыта печать — выберите «Сохранить как PDF»', 'ok');
 }
+// Word: по каждому водотоку — читаемые графики (профиль, кривые Q/W/V) и таблицы Word, а не картинка листа
+const _hyTd = 'border:1px solid #000;padding:2px 5px;font-size:9.5pt', _hyTh = _hyTd + ';background:#e7eef8;font-weight:bold;text-align:center';
+function _hyWTable(head, rows, w) {
+  return `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:4pt 0 8pt;${w ? 'width:' + w : ''}"><tr>${head.map(h => `<td style="${_hyTh}">${h}</td>`).join('')}</tr>${rows.map(r => `<tr>${r.map((v, i) => `<td style="${_hyTd};text-align:${i ? 'right' : 'center'}">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;
+}
+async function hyHydWordBody(r, h) {
+  const d = r.data || {}, pk = x => `${Math.floor(x / 100)}+${(x % 100).toFixed(2)}`;
+  const [pPng, qPng, wPng, vPng] = await Promise.all([hydroChartPng(hydroProfileChart(r, h), 1000, 420), hydroChartPng(hydroCurveChart(h, 'Q'), 1000, 420), hydroChartPng(hydroCurveChart(h, 'W', { w: 1000, h: 360 }), 1000, 360), hydroChartPng(hydroCurveChart(h, 'V', { w: 1000, h: 360 }), 1000, 360)]);
+  const lv = HY_P.filter(p => h.levels[p]), C = h.chart || h.curve, sec = h.section;
+  // поперечник — в три колонки «пикет | плюс | отметка»
+  const third = Math.ceil(sec.length / 3), cols = [0, 1, 2].map(k => sec.slice(k * third, (k + 1) * third));
+  const secRows = Array.from({ length: third }, (_, i) => cols.flatMap(c => (c[i] ? [String(Math.floor(c[i].x / 100)), (c[i].x % 100).toFixed(2), c[i].Z.toFixed(2)] : ['', '', ''])));
+  return `<p style="font-size:12pt;font-weight:bold;margin:0 0 2pt">${esc(r.name || 'Водоток')}${r.num ? ` (створ ${esc(r.num)})` : ''}</p>
+    <p style="font-size:10pt;margin:0 0 6pt;color:#444">${[r.pk && 'ПК ' + esc(r.pk), r.route_name && esc(r.route_name)].filter(Boolean).join(' · ')}</p>
+    <p style="text-align:center;margin:0"><img src="${pPng}" width="640" height="269"></p>
+    <p style="text-align:center;margin:4pt 0 0"><img src="${qPng}" width="640" height="269"></p>
+    <p style="text-align:center;margin:4pt 0 0"><img src="${wPng}" width="640" height="230"></p>
+    <p style="text-align:center;margin:4pt 0 0"><img src="${vPng}" width="640" height="230"></p>
+    <p style="font-size:10pt;font-weight:bold;margin:6pt 0 0">Уровни и скорости при расчётных расходах</p>
+    ${lv.length ? _hyWTable(['Обеспеченность', 'Расход Q, м³/с', 'Уровень H, мБС', 'Площадь W, м²', 'Ширина B, м', 'Скорость V, м/с'], lv.map(p => { const l = h.levels[p]; return [p, fx2(l.Q), fx2(l.H), fx2(l.W), fx2(l.B), fx2(l.V)]; })) : '<p style="font-size:10pt">Расходы не заданы.</p>'}
+    <p style="font-size:10pt;font-weight:bold;margin:6pt 0 0">Участки расчёта</p>
+    ${_hyWTable(['№', 'Название', 'Начало', 'Конец', 'Уклон I, ‰', 'Шероховатость n'], h.segments.map((g, i) => [String(i + 1), g.name && g.name !== String(i + 1) ? g.name : '', 'ПК' + pk(g.x0), 'ПК' + pk(g.x1), String(g.I), String(g.n)]))}
+    <p style="font-size:10pt;font-weight:bold;margin:6pt 0 0">Кривая расходов (суммарно по участкам)</p>
+    ${_hyWTable(['Уровень H, мБС', 'Площадь W, м²', 'Ширина B, м', 'Средняя глубина, м', 'Скорость V, м/с', 'Расход Q, м³/с'], C.map(c => [fx2(c.H), fx2(c.W), fx2(c.B), fx2(c.h), fx2(c.V), fx2(c.Q)]))}
+    <p style="font-size:10pt;font-weight:bold;margin:6pt 0 0">Поперечник (топографические данные по профилю)${d.section_note ? ` — ${esc(d.section_note)}` : ''}</p>
+    ${_hyWTable(['Пикет', 'Плюс', 'Отметка', 'Пикет', 'Плюс', 'Отметка', 'Пикет', 'Плюс', 'Отметка'], secRows)}
+    <p style="font-size:9pt;color:#444">Коэффициент Шези — по формуле Маннинга (степенной коэффициент 1/6): V = R^(2/3)·√I / n, Q = W·V.</p>`;
+}
+const fx2 = v => (v == null || !Number.isFinite(+v) ? '' : (+v).toFixed(2));
 async function hySheetsWord() {
-  const rows = []; hyOrdered().forEach(g => g.items.forEach(r => { const s = _hySheetOf(r); if (s) rows.push(s); }));
-  if (!rows.length) { toast('Ни у одного створа нет гидравлического расчёта', 'err'); return; }
-  toast('⏳ Листы Приложения Ж…', 'ok');
+  const list = []; hyOrdered().forEach(g => g.items.forEach(r => { const h = hyHydOf(r); if (h && h.ok) list.push([r, h]); }));
+  if (!(await hyReadyGate('sheets'))) return;
+  toast('⏳ Графики и таблицы гидравлического расчёта…', 'ok');
   let body = `<p style="font-weight:bold;font-size:13pt">${esc(hyTitle('sheets'))}</p>`;
-  for (const s of rows) body += `<p style="text-align:center"><img src="${await hydroSheetPng(s, 1800)}" width="620"></p><br clear="all" style="page-break-before:always">`;
+  for (let i = 0; i < list.length; i++) body += (i ? '<br clear="all" style="page-break-before:always">' : '') + await hyHydWordBody(list[i][0], list[i][1]);
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   const s0 = (sites || []).find(x => x.id === HY.siteId);
-  _srWord(body, `${hyTitle('sheets').slice(0, 60)} — ${String(s0 ? s0.name : '').replace(/[\\/:*?"<>|]+/g, '_')}`.replace(/[\\/:*?"<>|]+/g, '_'));
+  _srWord(body, `${hyTitle('sheets').slice(0, 60)} — ${String(s0 ? s0.name : '')}`.replace(/[\\/:*?"<>|]+/g, '_'));
+}
+// все листы «как в отчёте» — одной печатью (PDF)
+function hySheetsPdf() {
+  const sh = []; hyOrdered().forEach(g => g.items.forEach(r => { const s = _hySheetOf(r); if (s) sh.push(s); }));
+  if (!sh.length) { hyReadyGate('sheets'); return; }
+  hyPrintSheets(sh, hyTitle('sheets'));
 }

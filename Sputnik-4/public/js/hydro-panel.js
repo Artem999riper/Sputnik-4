@@ -153,7 +153,9 @@ function hyLevelsResult(r, h) {
   return `${h.warnings.length ? `<div class="hy-wl">${h.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : ''}
     ${lv.length ? `<table class="hy-tbl hyp-t" style="margin-top:8px"><thead><tr><th>Обесп.</th><th>Q, м³/с</th><th>Уровень, мБС</th><th>Площадь, м²</th><th>Ширина, м</th><th>V, м/с</th></tr></thead><tbody>
       ${lv.map(p => { const l = h.levels[p]; return `<tr><td class="c">${p}</td><td class="r">${hyF(l.Q)}</td><td class="r"><b>${hyF(l.H)}</b></td><td class="r">${hyF(l.W)}</td><td class="r">${hyF(l.B)}</td><td class="r">${hyF(l.V)}</td></tr>`; }).join('')}</tbody></table>` : ''}
-    ${hySecSvg(r, h.section)}
+    <div class="hyp-chart">${hydroProfileChart(r, h, { w: 640, h: 340 })}</div>
+    <div class="hyp-chart">${hydroCurveChart(h, 'Q', { w: 640, h: 360 })}</div>
+    <details class="hyp-det"><summary>Кривые площади и скорости</summary><div class="hyp-chart">${hydroCurveChart(h, 'W', { w: 640, h: 360 })}</div><div class="hyp-chart">${hydroCurveChart(h, 'V', { w: 640, h: 360 })}</div></details>
     <details class="hyp-det"><summary>Лист гидравлического расчёта (как в отчёте)</summary>
       <div style="display:flex;gap:6px;margin:6px 0"><button class="btn bs bxs" onclick="hySheetOut('pdf')">🖨 PDF</button><button class="btn bs bxs" onclick="hySheetOut('png')">🖼 PNG</button><button class="btn bs bxs" onclick="hySheetOut('dxf')">📐 DXF</button></div>
       <div class="hy-sheet">${sheet ? hydroSheetSvg(sheet) : ''}</div></details>`;

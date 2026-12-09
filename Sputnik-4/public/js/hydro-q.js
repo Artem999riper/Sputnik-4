@@ -86,6 +86,7 @@ async function hyBasin(id) {
 
 // ── выгрузки Г, Д, К ──
 async function hyExportQ(which, fmt) {
+  if (!(await hyReadyGate(which === 'G' ? 'qmaxG' : which === 'D' ? 'qmaxD' : 'qmin', which === 'K' ? 'Неготовые в таблицу не попадут.' : undefined))) return;
   const N = HY.norms.qmax, f = v => (v == null || v === '' ? '' : String(v));
   let title, head, rows = [], widths, fn;
   if (which === 'G' || which === 'D') {

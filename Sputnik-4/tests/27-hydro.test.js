@@ -143,3 +143,24 @@ test('Приложения Г, Д, К: расходы — как в отчёте
   [[4800, 7.84, 1.61], [4220, 6.33, 1.31], [153, 0.026, 0.006]].forEach(([A, q75, q97]) => { const r = H.hydroQmin({ A }); rel(r.Q['75%'], q75, 'Q75 ' + A); assert.ok(Math.abs(r.Q['97%'] - q97) / q97 < 0.02, 'Q97 ' + A); });
   assert.ok(H.hydroQmax({}).blocking, 'без площади — ошибка');
 });
+
+test('графики гидравлики (профиль, кривые) и готовность выгрузок', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-bank.js', 'public/js/hydro-out.js'],
+    { plRu: (n, a, b, c) => n + ' ' + c, jsq: s => JSON.stringify(String(s)), API: '' });
+  const sec = [[0, 7.5], [83, 4.5], [324, 4], [536, 3.5], [571, 3.31], [603, 3.5], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
+  const full = { id: 'a', name: 'ложбина', kind: 'ложбина', pk: '150+20', data: { Uv: 3.35, Zbed: 3.31, qmax: { A: 1.9 }, section: sec, segments: [{ x0: 571, x1: 1066, I: 20.1, n: 0.2 }] } };
+  const noA = { id: 'b', name: 'р. Неяха', kind: 'река', data: {} };
+  const HY = W.get('HY'); HY.norms = W.get('hydroNorms')(); HY.rows = [full, noA];
+  const h = W.get('hyHydOf')(full);
+  assert.ok(h.ok && h.levels['5%'], 'расходы по площади → уровни');
+  const prof = W.get('hydroProfileChart')(full, h), q = W.get('hydroCurveChart')(h, 'Q');
+  assert.ok(/Расстояние по створу, м/.test(prof) && /Уровень 1%: 3\.80 мБС/.test(prof) && /Уровень 5%: 3\.75/.test(prof), 'профиль: оси и легенда уровней');
+  assert.ok(/Кривая расходов/.test(q) && /5%: Q = 3\.98 м³\/с, H = 3\.75/.test(q), 'кривая Q: легенда уровней');
+  const ready = W.get('hyReady');
+  let x = ready('scour'); assert.strictEqual(x.total, 2); assert.strictEqual(x.n, 1); assert.strictEqual(x.missing[0].r.id, 'b');
+  x = ready('qmaxG'); assert.strictEqual(x.total, 1); assert.strictEqual(x.n, 0); assert.deepStrictEqual([x.missing[0].step, x.missing[0].text], ['flow', 'нет площади водосбора']);
+  x = ready('sheets'); assert.strictEqual(x.missing[0].step, 'section', 'без поперечника — шаг «Поперечник»');
+  x = ready('bank'); assert.strictEqual(x.total, 0, 'смещение берега нигде не включено');
+  x = ready('dxf'); assert.strictEqual(x.n, 1);
+});

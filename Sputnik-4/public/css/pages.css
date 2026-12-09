@@ -579,3 +579,22 @@ html[data-theme=dark] .hyp-big{background:#0f2e1b;border-color:#166534}
 .hyp-t{width:100%}.hyp-t td,.hyp-t th{padding:4px 5px}
 .hyp-det{margin-top:8px}.hyp-det summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--tx2)}
 .hyp-nav{display:flex;justify-content:space-between;margin-top:14px;padding-top:10px;border-top:1px solid var(--bd)}
+/* нормативы: блоки и тумблеры (флажок не растягивается на всю строку) */
+.fg input[type=checkbox],.fg input[type=radio]{width:auto;padding:0}
+.hyn-b{border:1px solid var(--bd);border-radius:8px;padding:9px 11px 10px;margin-bottom:10px;background:var(--s)}
+.hyn-h{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:800;margin-bottom:6px}
+.hyn-st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px}
+.hyn-st.ok{background:#dcfce7;color:#166534}.hyn-st.no{background:#fef3c7;color:#92400e}
+html[data-theme=dark] .hyn-st.ok{background:#14532d;color:#bbf7d0}html[data-theme=dark] .hyn-st.no{background:#451a03;color:#fde68a}
+.hyn-b .fg label{text-transform:none;font-size:11px;letter-spacing:0}
+.hy-switch{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--tx);cursor:pointer;margin-top:6px;text-transform:none;letter-spacing:0;flex-wrap:wrap}
+.hy-switch>input[type=checkbox]{position:absolute;opacity:0;width:0;height:0}
+.hy-sw{width:32px;height:18px;border-radius:9px;background:var(--bd);position:relative;flex-shrink:0;transition:background .15s}
+.hy-sw::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.hy-switch>input:checked+.hy-sw{background:#16a34a}.hy-switch>input:checked+.hy-sw::after{left:16px}
+.hy-switch>input:disabled+.hy-sw{opacity:.5}
+.hyn-small{width:56px;padding:2px 5px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx);font-size:12px}
+.hyn-note{font-weight:400;color:var(--tx3);font-size:11px}
+.hyp-chart{margin:8px 0;border:1px solid var(--bd);border-radius:6px;overflow:hidden;background:#fff}.hyp-chart svg{display:block;width:100%;height:auto}
+.hyo-st{font-size:11.5px;font-weight:700;margin-top:4px}.hyo-st.ok{color:#15803d}.hyo-st.part,.hyo-st.no{color:#b45309}
+.hyo-miss{font-size:11.5px;margin:2px 0 0 10px;color:var(--tx2)}

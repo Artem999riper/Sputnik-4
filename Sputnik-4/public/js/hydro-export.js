@@ -28,9 +28,8 @@ function _hyFileName(what) {
   return `${what} — ${String(s ? s.name : '').replace(/[\\/:*?"<>|]+/g, '_')} ${localDay()}`.trim();
 }
 async function hyExportScour(fmt) {
-  if (!HY.rows.length) { toast('Нет створов', 'err'); return; }
-  const H = _hyIHead(HY.norms), rows = _hyIRows(), bad = HY.rows.filter(r => hyScourOf(r).blocking).length;
-  if (bad && !await confirmDlg(`У ${bad} створ(ов) не хватает данных — в таблице они будут с пустыми расчётными столбцами. Выгрузить?`)) return;
+  if (!(await hyReadyGate('scour', 'Остальные будут в ведомости с пустыми расчётными столбцами.'))) return;
+  const H = _hyIHead(HY.norms), rows = _hyIRows();
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   if (fmt === 'docx') {
     const head = H.top.map((t, i) => H.sub[i] ? `${t} ${H.sub[i]}` : t);
