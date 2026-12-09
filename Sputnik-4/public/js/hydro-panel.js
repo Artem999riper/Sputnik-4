@@ -71,6 +71,7 @@ function hyCtx(ev, id) {
 // ── карточка водотока ──
 function hyOpen(id, step) {
   const r = HY.rows.find(x => x.id === id); if (!r) return;
+  if (HY._basinTarget && HY._basinTarget !== id) HY._basinTarget = null;   // «Водосбор точки» был открыт для другого водотока
   HY.card = id; HY.sel = id; HY.bsel = id;
   HY.step = step || HY_STEPS.find(([k]) => !['done', 'skip'].includes(hyStepState(r, k)))?.[0] || 'scour';
   if (document.querySelector('.nt.on')?.dataset.v !== 'hydro') switchView('hydro');
@@ -280,7 +281,7 @@ function hyModeSet(on) {
   if (was !== !!on) setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 280);
   if (typeof map === 'undefined' || !map) return;
   if (on) hyMarkers();
-  else { hyAddMode(false); try { if (HY.mapLayer) map.removeLayer(HY.mapLayer); } catch (e) {} HY.mapLayer = null; try { map.closePopup(); } catch (e) {} }
+  else { HY._basinTarget = null; hyAddMode(false); try { if (HY.mapLayer) map.removeLayer(HY.mapLayer); } catch (e) {} HY.mapLayer = null; try { map.closePopup(); } catch (e) {} }
 }
 // кнопка нижней панели: войти в гидрологию / вернуться к карте
 function hyToggle() { switchView(document.body.classList.contains('hy-mode') ? 'map' : 'hydro'); }
@@ -310,6 +311,9 @@ function hyMarkers() {
       .on('click', e => { L.DomEvent.stop(e); if (HY._hoverPop) { map.closePopup(HY._hoverPop); HY._hoverPop = null; } hyOpen(r.id); })
       .on('contextmenu', e => { L.DomEvent.stop(e); if (e.originalEvent) e.originalEvent.preventDefault(); if (HY._hoverPop) { map.closePopup(HY._hoverPop); HY._hoverPop = null; } hyCtx(e.originalEvent, r.id); });
   })).addTo(map);
+  // линии уклона — на шаге «Уровни» (точки можно двигать)
+  const sr = HY.card && HY.step === 'levels' ? HY.rows.find(x => x.id === HY.card) : null, sl = sr && typeof hySlopeLayer === 'function' ? hySlopeLayer(sr) : null;
+  if (sl) HY.mapLayer.addLayer(sl);
   // водосбор — на шаге «Расходы» (или после «👁 На карте»)
   const br = HY.card && (HY.step === 'flow' || HY.basinShow === HY.card) ? HY.rows.find(x => x.id === HY.card) : null, bl = br && typeof hyBasinLayer === 'function' ? hyBasinLayer(br) : null;
   if (bl) HY.mapLayer.addLayer(bl);

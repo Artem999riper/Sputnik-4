@@ -77,6 +77,7 @@ function onMapClick(e){
 }
 function onMapRClick(e){
   e.originalEvent.preventDefault();
+  if(window._hyDrawCtx){window._hyDrawCtx(e);return;}   // рисование в гидрологии — своё меню (завершить/отменить)
   if(typeof _epActive!=='undefined'&&_epActive){_epFinish(e);return;}
   if(typeof _kmvActive!=='undefined'&&_kmvActive){_kmvCancel();return;}
   if(typeof _kdActive!=='undefined'&&_kdActive){_kdRClick(e);return;}

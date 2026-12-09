@@ -163,6 +163,7 @@ async function terrainRun() {
     if (!r.ok) throw new Error(j.error || 'Ошибка сервера');
     j.mode = TA.mode; TA.res = j;
     _taDraw();
+    if (TA.mode === 'watershed' && typeof hyBasinFromTA === 'function') hyBasinFromTA(j);   // открыт из гидрологии — площадь в водоток
   } catch (e) { if (e.name === 'AbortError') toast('⏹ Расчёт отменён', 'ok'); else toast('❌ ' + e.message, 'err'); }
   finally { sse.close(); TA.busy = false; TA.ac = null; openTerrainPanel(); }
 }

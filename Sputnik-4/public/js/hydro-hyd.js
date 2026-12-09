@@ -145,12 +145,22 @@ function hyDrawLine(msg, done, opt = {}) {
   setTimeout(() => {
     const pts = [], line = L.polyline([], { color: '#0891b2', weight: 3, dashArray: '6 4' }).addTo(map), mk = L.layerGroup().addTo(map);
     const ban = document.createElement('div'); ban.className = 'hy-ban'; document.body.appendChild(ban);
-    const upd = () => { ban.innerHTML = `<div>${msg}</div><div class="hy-ban2">Поставлено точек: <b>${pts.length}</b>${pts.length >= min ? ' · <b>двойной щелчок</b> или Enter — готово' : ` · нужно минимум ${min}`} · ${pts.length ? '<a href="#" onclick="_hyDrawUndo();return false">↶ убрать последнюю</a> · ' : ''}<a href="#" onclick="_hyDraw&&_hyDraw(false);return false">Esc — отмена</a></div>`; };
-    const fin = ok => { map.off('click', onC); map.off('dblclick', onD); document.removeEventListener('keydown', onK, true); map.getContainer().style.cursor = ''; try { map.doubleClickZoom.enable(); } catch (e) {} map.removeLayer(line); map.removeLayer(mk); ban.remove(); _hyDraw = null; window._hyDrawUndo = null; if (!inHy) switchView('hydro'); setTimeout(() => done(ok ? pts.slice() : null), inHy ? 0 : 150); };
-    const onC = e => { pts.push([e.latlng.lat, e.latlng.lng]); line.setLatLngs(pts); L.circleMarker(e.latlng, { radius: 5, color: '#fff', weight: 2, fillColor: '#0891b2', fillOpacity: 1 }).bindTooltip(String(pts.length), { permanent: true, direction: 'top', className: 'mlbl' }).addTo(mk); upd(); if (opt.max && pts.length >= opt.max) fin(true); };
+    const upd = () => { ban.innerHTML = `<div>${msg}</div><div class="hy-ban2"><b>ЛКМ</b> — точка · точки можно <b>перетаскивать</b> · <b>ПКМ</b> — меню (завершить, убрать последнюю, отменить) · поставлено: <b>${pts.length}</b>${pts.length < min ? ` из ${min} нужных` : ''}</div>`; };
+    // точки — перетаскиваемые маркеры с номером
+    const redraw = () => { mk.clearLayers(); pts.forEach((p, k) => { const m = L.marker(p, { draggable: true, icon: L.divIcon({ className: 'hy-vx', html: `<span>${k + 1}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }) });
+      m.on('drag', ev => { const q = ev.target.getLatLng(); pts[k] = [q.lat, q.lng]; line.setLatLngs(pts); }); m.on('contextmenu', ev => { L.DomEvent.stop(ev); onR(ev); }); mk.addLayer(m); }); line.setLatLngs(pts); upd(); };
+    const fin = ok => { map.off('click', onC); map.off('dblclick', onD); document.removeEventListener('keydown', onK, true); map.getContainer().style.cursor = ''; try { map.doubleClickZoom.enable(); } catch (e) {} try { hideCtx(); } catch (e) {} map.removeLayer(line); map.removeLayer(mk); ban.remove(); _hyDraw = null; window._hyDrawUndo = null; window._hyDrawCtx = null; if (!inHy) switchView('hydro'); setTimeout(() => done(ok ? pts.slice() : null), inHy ? 0 : 150); };
+    const onC = e => { pts.push([e.latlng.lat, e.latlng.lng]); redraw(); if (opt.max && pts.length >= opt.max) fin(true); };
     const onD = () => { if (pts.length >= min) fin(true); };
     const onK = e => { if (e.key === 'Escape') { e.stopPropagation(); fin(false); } if (e.key === 'Enter' && pts.length >= min) { e.stopPropagation(); fin(true); } };
-    window._hyDrawUndo = () => { pts.pop(); line.setLatLngs(pts); const ls = mk.getLayers(); if (ls.length) mk.removeLayer(ls[ls.length - 1]); upd(); };
+    // ПКМ — меню рисования
+    const onR = e => { const oe = e.originalEvent || e; if (oe.preventDefault) oe.preventDefault();
+      showCtx(oe.clientX, oe.clientY, [
+        pts.length >= min ? { i: '✓', l: `Завершить (${pts.length} ${pts.length === 1 ? 'точка' : pts.length < 5 ? 'точки' : 'точек'})`, f: () => fin(true) } : { i: 'ℹ️', l: `Нужно ещё точек: ${min - pts.length}`, f: () => {} },
+        ...(pts.length ? [{ i: '↶', l: 'Убрать последнюю точку', f: () => window._hyDrawUndo && window._hyDrawUndo() }] : []),
+        { sep: true }, { i: '✕', l: 'Отменить рисование', cls: 'dan', f: () => fin(false) }]); };
+    window._hyDrawUndo = () => { pts.pop(); redraw(); };
+    window._hyDrawCtx = onR;
     try { map.doubleClickZoom.disable(); } catch (e) {}
     map.getContainer().style.cursor = 'crosshair';
     map.on('click', onC); map.on('dblclick', onD); document.addEventListener('keydown', onK, true);
@@ -293,20 +303,37 @@ function hySectionFromMap() {
 }
 function hySlopeFromMap(i) {
   const r = hySelRow(); if (!r) return;
-  hyDrawLine('📡 <b>Уклон:</b> ставьте точки <b>по середине реки вдоль течения</b> — сверху вниз, участок 300–1000 м через створ. По отметкам воды вдоль этой линии посчитается уклон.', async ll => {
-    if (!ll) return;
-    const s = await hySampleLine(ll, 5);
-    if (s.noServer || s.pts.length < 3) { toast(s.noServer ? 'Рельеф недоступен на сервере — введите уклон вручную' : 'По этой линии нет данных рельефа — введите уклон вручную', 'err'); return; }
-    // наклон прямой по МНК (отметки воды/дна по рельефу шумные)
-    const n = s.pts.length, mx = s.pts.reduce((a, p) => a + p.x, 0) / n, mz = s.pts.reduce((a, p) => a + p.Z, 0) / n;
-    const k = s.pts.reduce((a, p) => a + (p.x - mx) * (p.Z - mz), 0) / (s.pts.reduce((a, p) => a + (p.x - mx) ** 2, 0) || 1);
-    const I = +Math.abs(k * 1000).toFixed(2);
-    const d = r.data = r.data || {}; d.segments = (d.segments && d.segments.length) ? d.segments : [{ name: '1' }];
-    d.segments[i] = Object.assign(d.segments[i] || {}, { I }); (d.src = d.src || {})['I' + i] = 'sputnik';
-    hySaveData(r, `📡 Уклон по рельефу: ${I} ‰ (линия ${hyF(s.len, 0)} м)`);
-  });
+  hyDrawLine('📡 <b>Уклон:</b> ставьте точки <b>по середине реки вдоль течения</b> — сверху вниз, участок 300–1000 м через створ. По отметкам воды вдоль этой линии посчитается уклон.', ll => { if (ll) hySlopeApply(r, i, ll); });
 }
-
+// уклон по рельефу вдоль линии (МНК по отметкам — рельеф над водой шумный); линия сохраняется в участке
+async function hySlopeApply(r, i, ll) {
+  toast('⏳ Уклон по рельефу…', 'ok');
+  const s = await hySampleLine(ll, 5);
+  if (s.noServer || s.pts.length < 3) { toast(s.noServer ? 'Рельеф недоступен на сервере — введите уклон вручную' : 'По этой линии нет данных рельефа — введите уклон вручную', 'err'); return; }
+  const n = s.pts.length, mx = s.pts.reduce((a, p) => a + p.x, 0) / n, mz = s.pts.reduce((a, p) => a + p.Z, 0) / n;
+  const k = s.pts.reduce((a, p) => a + (p.x - mx) * (p.Z - mz), 0) / (s.pts.reduce((a, p) => a + (p.x - mx) ** 2, 0) || 1);
+  const I = +Math.abs(k * 1000).toFixed(2);
+  const d = r.data = r.data || {}; d.segments = (d.segments && d.segments.length) ? d.segments : [{ name: '1' }];
+  d.segments[i] = Object.assign(d.segments[i] || {}, { I, slope_line: ll, slope_len: Math.round(s.len), slope_dz: +(Math.abs(k) * s.len).toFixed(2) }); (d.src = d.src || {})['I' + i] = 'sputnik';
+  hySaveData(r, `📡 Уклон по рельефу: ${I} ‰ (линия ${hyF(s.len, 0)} м) — точки линии можно двигать на карте`);
+}
+// линии уклона на карте (шаг «Уровни»): перетаскивание точки → уклон пересчитывается
+function hySlopeLayer(r) {
+  const segs = ((r.data || {}).segments || []); if (!segs.some(g => g.slope_line) || typeof L === 'undefined') return null;
+  const g = L.layerGroup();
+  segs.forEach((sg, i) => {
+    if (!sg.slope_line || sg.slope_line.length < 2) return;
+    const ll = sg.slope_line.map(p => p.slice()), pl = L.polyline(ll, { color: '#7c3aed', weight: 3 }).bindTooltip(`уклон${segs.length > 1 ? ' участка ' + (i + 1) : ''}: ${hyF(sg.I)} ‰${sg.slope_len ? ` · ${sg.slope_len} м` : ''}`, { permanent: true, direction: 'center', className: 'mlbl' });
+    g.addLayer(pl);
+    ll.forEach((p, k) => {
+      const m = L.marker(p, { draggable: true, title: 'Перетащите — уклон пересчитается', icon: L.divIcon({ className: 'hy-vx hy-vx2', html: `<span>${k === 0 ? '▲' : k === ll.length - 1 ? '▼' : k + 1}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }) });
+      m.on('drag', ev => { const q = ev.target.getLatLng(); ll[k] = [q.lat, q.lng]; pl.setLatLngs(ll); });
+      m.on('dragend', () => hySlopeApply(r, i, ll));
+      g.addLayer(m);
+    });
+  });
+  return g;
+}
 // ── лист: PDF (печать) / PNG / DXF; Word — все листы ──
 function _hySheetOf(r) { const h = hyHydOf(r); return h && h.ok ? hydroSheetBuild(r, h) : null; }
 async function hySheetOut(fmt) {

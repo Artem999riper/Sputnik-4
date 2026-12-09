@@ -638,3 +638,5 @@ body:not(.hy-mode) .hy-ban{right:12px}
 .hy-kl-i:hover{background:var(--s2)}.hy-kl-i input{width:auto}.hy-kl-i span:nth-child(2){flex:1}
 .hyp-basin{border:1px solid #bae6fd;background:#f0f9ff;border-radius:8px;padding:8px 10px;margin:6px 0 8px;font-size:12.5px}
 html[data-theme=dark] .hyp-basin{background:#0c2a3a;border-color:#075985}
+.hy-vx span{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#0891b2;color:#fff;font:700 10px Arial;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);box-sizing:border-box;cursor:grab}
+.hy-vx2 span{background:#7c3aed}

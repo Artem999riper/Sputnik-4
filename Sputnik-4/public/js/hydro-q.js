@@ -65,6 +65,24 @@ function hyQToHyd(id, on) { const r = HY.rows.find(x => x.id === id); if (!r) re
 function hyBasin(id) {
   const r = HY.rows.find(x => x.id === id); if (!r) return;
   if (r.lat == null) { toast('Сначала укажите точку створа на карте (шаг «Место» → 📍)', 'err'); return; }
+  if (typeof openTerrainPanel !== 'function' || typeof TA === 'undefined') { _hyBasinOwn(id); return; }
+  // ровно функция «Анализ рельефа → Водосбор точки»: точка = створ, результат запишется в водоток
+  HY._basinTarget = id;
+  TA.mode = 'watershed'; TA.point = [r.lng, r.lat]; try { _taSave(); _taClear(); } catch (e) {}
+  openTerrainPanel();
+  toast(_demBbox ? '🏞 Водосбор точки: створ уже указан — проверьте область и нажмите «▶ Рассчитать». Площадь запишется в водоток' : '🏞 Водосбор точки: выберите область (прямоугольник/полигон вокруг всего водосбора), затем «▶ Рассчитать». Площадь запишется в водоток', 'ok');
+}
+// результат «Водосбора точки» (terrainRun) → в водоток, для которого его открыли
+async function hyBasinFromTA(j) {
+  const id = HY._basinTarget, r = id && HY.rows.find(x => x.id === id); if (!r || !j || !j.stats || !j.polygon) return;
+  const S = j.stats, A = +(+S.area_km2).toFixed(3);
+  const q = (r.data = r.data || {}).qmax = Object.assign({}, r.data.qmax, { A: A >= 10 ? +A.toFixed(1) : A }); (q.src = q.src || {}).A = 'sputnik';
+  q.basin = j.polygon; q.basin_stats = { area_km2: A, outlet: j.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap: S.snap_m, at: localDay(), by: 'terrain' };
+  await hySaveData(r, `🏞 Водосбор ${A} км² записан в водоток «${r.name || 'без названия'}»`);
+}
+// запасной вариант без модуля «Анализ рельефа»
+function _hyBasinOwn(id) {
+  const r = HY.rows.find(x => x.id === id); if (!r) return;
   let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_basin') || '{}'); } catch (e) {}
   showModal('📡 Водосбор по рельефу', `<div class="hyd">
     <div class="hyd-help">Водосбор — вся площадь, с которой вода стекает в створ. Считается по рельефу ArcticDEM так же, как «Водосбор точки» в «Анализе рельефа»: от точки створа вверх по склонам до водоразделов.</div>
