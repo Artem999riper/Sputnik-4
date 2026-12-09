@@ -60,28 +60,92 @@ async function hyQSetF(id, k, v) {
   hySaveData(r);
 }
 function hyQToHyd(id, on) { const r = HY.rows.find(x => x.id === id); if (!r) return; const d = r.data = r.data || {}; (d.src = d.src || {}).Q = on ? 'calc' : 'manual'; if (on) { const q = hyQmaxOf(r); if (q.ok) d.Q = Object.assign({}, q.Q); } hySaveData(r, on ? 'Расходы → в гидравлику створа' : 'Расходы гидравлики — вручную'); }
-// 📡 водосбор по рельефу (нужен GDAL и ArcticDEM на сервере)
-async function hyBasin(id) {
+// 📡 водосбор по рельефу — как «Водосбор точки» (Анализ рельефа): POST /api/dem/analysis mode=watershed,
+// притягивание к руслу, ход расчёта; «авто» — если водосбор упёрся в рамку, рамка увеличивается и расчёт повторяется
+function hyBasin(id) {
   const r = HY.rows.find(x => x.id === id); if (!r) return;
-  if (r.lat == null) { toast('Сначала укажите точку створа на карте (карточка створа → 📍)', 'err'); return; }
-  const km = await new Promise(ok => {
-    showModal('📡 Водосбор по рельефу', `<div class="vl-hint">Водосбор строится по рельефу ArcticDEM от точки створа (точка «притягивается» к руслу в пределах 100 м). Рамка поиска — не больше 1500 км²; для больших рек введите площадь вручную.</div>
-      <div class="fg"><label>Размер рамки вокруг створа, км</label><select id="hy-bs-km">${[5, 10, 20, 30].map(v => `<option ${v === 10 ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`,
-      [{ label: 'Отмена', cls: 'bs', fn: () => { closeModal(); ok(null); } }, { label: '📡 Построить', cls: 'bp', fn: () => { const v = +document.getElementById('hy-bs-km').value; closeModal(); ok(v); } }]);
-  });
-  if (!km) return;
-  const dLat = km / 2 / 111.32, dLng = km / 2 / (111.32 * Math.cos(r.lat * Math.PI / 180)), bbox = { minLat: r.lat - dLat, maxLat: r.lat + dLat, minLng: r.lng - dLng, maxLng: r.lng + dLng };
-  toast('⏳ Водосбор по рельефу… (может занять минуту)', 'ok');
-  const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'watershed', bbox, point: [r.lng, r.lat], snap_m: 100 }) }).catch(() => null);
-  const j = resp ? await resp.json().catch(() => ({})) : {};
-  if (!resp || !resp.ok || !j.stats) { toast('Водосбор не построен: ' + (j.error || 'нужен GDAL и тайлы ArcticDEM на сервере') + ' — введите площадь вручную', 'err'); return; }
-  const A = +(+j.stats.area_km2).toFixed(2);
-  // упирается в рамку — водосбор может быть больше
-  let edge = false;
-  try { const xs = [], ys = []; const walk = c => { if (typeof c[0] === 'number') { xs.push(c[0]); ys.push(c[1]); } else c.forEach(walk); }; (j.polygon.features || []).forEach(f => walk(f.geometry.coordinates));
-    const tl = 0.003; edge = Math.min(...xs) - bbox.minLng < tl || bbox.maxLng - Math.max(...xs) < tl || Math.min(...ys) - bbox.minLat < tl || bbox.maxLat - Math.max(...ys) < tl; } catch (e) {}
-  const q = (r.data = r.data || {}).qmax = Object.assign({}, r.data.qmax, { A }); (q.src = q.src || {}).A = 'sputnik'; q.basin = j.polygon;
-  await hySaveData(r, `📡 Водосбор: A = ${A} км² (сетка ${j.stats.res} м${j.stats.shift_m ? `, точка сдвинута к руслу на ${Math.round(j.stats.shift_m)} м` : ''})${edge ? ' — упирается в рамку, возьмите рамку больше' : ''}`);
+  if (r.lat == null) { toast('Сначала укажите точку створа на карте (шаг «Место» → 📍)', 'err'); return; }
+  let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_basin') || '{}'); } catch (e) {}
+  showModal('📡 Водосбор по рельефу', `<div class="hyd">
+    <div class="hyd-help">Водосбор — вся площадь, с которой вода стекает в створ. Считается по рельефу ArcticDEM так же, как «Водосбор точки» в «Анализе рельефа»: от точки створа вверх по склонам до водоразделов.</div>
+    <div class="hy-grid">
+      <div class="fg"><label>Притянуть створ к руслу</label><select id="hy-bs-snap">${[[0, 'нет — ровно в точке'], [50, 'до 50 м'], [100, 'до 100 м'], [200, 'до 200 м']].map(([v, t]) => `<option value="${v}" ${(o.snap ?? 100) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <div class="vl-hint">Если точка чуть в стороне от русла, водосбор выйдет крошечным (только склон). Притягивание ищет рядом место с наибольшим стоком.</div></div>
+      <div class="fg"><label>Область поиска</label><select id="hy-bs-km">${[['auto', 'авто — увеличивать, пока водосбор не поместится'], [5, '5 × 5 км'], [10, '10 × 10 км'], [20, '20 × 20 км'], [30, '30 × 30 км']].map(([v, t]) => `<option value="${v}" ${String(o.km || 'auto') === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <div class="vl-hint">Не больше 1500 км² — для больших рек введите площадь вручную.</div></div></div>
+    <div id="hy-bs-st" class="hyp-ok" style="min-height:18px"></div></div>`,
+    [{ label: 'Закрыть', cls: 'bs', fn: () => { if (HY._bsAc) HY._bsAc.abort(); closeModal(); } }, { label: '📡 Построить', cls: 'bp', fn: () => _hyBasinRun(r) }]);
+  hyWide(620);
+}
+async function _hyBasinRun(r) {
+  const snap = +document.getElementById('hy-bs-snap').value, kmSel = document.getElementById('hy-bs-km').value, st = document.getElementById('hy-bs-st');
+  try { localStorage.setItem('hydro_basin', JSON.stringify({ snap, km: kmSel })); } catch (e) {}
+  document.querySelectorAll('#mft .btn').forEach((b, i) => { if (i) b.disabled = true; });
+  const say = t => { if (st) st.innerHTML = t; };
+  const sse = new EventSource(`${location.origin}/api/events?aux=1`);
+  sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'flood_progress' || (d.type === 'dem_progress' && !d.job)) say(`⏳ ${esc(d.text)} (${d.pct}%)`); } catch (x) {} };
+  HY._bsAc = new AbortController();
+  const auto = kmSel === 'auto', sizes = auto ? [6, 12, 24, 38] : [+kmSel];
+  let res = null, bbox = null, edge = false, err = '';
+  try {
+    for (const km of sizes) {
+      const dLat = km / 2 / 111.32, dLng = km / 2 / (111.32 * Math.cos(r.lat * Math.PI / 180));
+      bbox = { minLat: r.lat - dLat, maxLat: r.lat + dLat, minLng: r.lng - dLng, maxLng: r.lng + dLng };
+      say(`⏳ Водосбор в области ${km} × ${km} км…`);
+      const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'watershed', bbox, point: [r.lng, r.lat], snap_m: snap }), signal: HY._bsAc.signal });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok || !j.stats) { err = j.error || 'нужен GDAL и тайлы ArcticDEM на сервере'; break; }
+      res = j;
+      const xs = [], ys = []; const walk = c => { if (typeof c[0] === 'number') { xs.push(c[0]); ys.push(c[1]); } else c.forEach(walk); };
+      (j.polygon && j.polygon.features || []).forEach(f => walk(f.geometry.coordinates));
+      const tl = Math.max(0.002, (j.stats.res || 20) / 111320 * 2);
+      edge = xs.length && (Math.min(...xs) - bbox.minLng < tl / Math.cos(r.lat * Math.PI / 180) || bbox.maxLng - Math.max(...xs) < tl / Math.cos(r.lat * Math.PI / 180) || Math.min(...ys) - bbox.minLat < tl || bbox.maxLat - Math.max(...ys) < tl);
+      if (!edge || !auto) break;
+    }
+  } catch (e) { err = e.name === 'AbortError' ? 'отменено' : e.message; }
+  finally { sse.close(); HY._bsAc = null; document.querySelectorAll('#mft .btn').forEach(b => { b.disabled = false; }); }
+  if (!res) { say(`<span style="color:#b45309">Водосбор не построен: ${esc(err)}. Введите площадь вручную.</span>`); return; }
+  const S = res.stats, A = +(+S.area_km2).toFixed(3);
+  const q = (r.data = r.data || {}).qmax = Object.assign({}, r.data.qmax, { A: A >= 10 ? +A.toFixed(1) : A }); (q.src = q.src || {}).A = 'sputnik';
+  q.basin = res.polygon; q.basin_stats = { area_km2: A, outlet: res.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap, edge: !!edge, at: localDay() };
+  closeModal();
+  await hySaveData(r, `📡 Водосбор: ${A} км²${edge ? ' — упирается в край области: площадь может быть больше' : ''}`);
+  hyBasinShow(r.id);
+}
+// контур водосбора на карте (вместе с точками водотоков)
+function hyBasinLayer(r) {
+  const q = (r.data || {}).qmax || {}, b = q.basin, st = q.basin_stats || {}; if (!b || typeof L === 'undefined') return null;
+  const g = L.layerGroup([L.geoJSON(b, { style: { color: '#0369a1', weight: 2.5, fillColor: '#38bdf8', fillOpacity: 0.18 } }).bindTooltip(`Водосбор ${st.area_km2 ?? q.A} км²`, { sticky: true })]);
+  if (st.outlet) {
+    g.addLayer(L.circleMarker([st.outlet[1], st.outlet[0]], { radius: 7, color: '#fff', weight: 2, fillColor: '#0369a1', fillOpacity: 1 }).bindTooltip('створ водосбора', { direction: 'top' }));
+    if (st.shift_m > (st.res || 0) && r.lat != null) g.addLayer(L.polyline([[r.lat, r.lng], [st.outlet[1], st.outlet[0]]], { color: '#0369a1', dashArray: '4 4', weight: 1.5 }));
+  }
+  return g;
+}
+function hyBasinShow(id) {
+  const r = HY.rows.find(x => x.id === id), lay = r && hyBasinLayer(r); if (!lay) return;
+  HY.basinShow = id; hyMarkers();
+  try { map.fitBounds(L.geoJSON(r.data.qmax.basin).getBounds().pad(0.1)); } catch (e) {}
+}
+function _hyBasinFeats(r) {
+  const q = r.data.qmax || {}, st = q.basin_stats || {}, nm = `Водосбор — ${r.name || 'водоток'}${r.num ? ' (створ ' + r.num + ')' : ''}`;
+  const feats = ((q.basin && q.basin.features) || []).map(f => ({ type: 'Feature', geometry: f.geometry, properties: { name: nm, 'Площадь, км²': st.area_km2 ?? q.A, 'Отметка в створе, м': st.outlet_h, 'Наивысшая точка, м': st.max_h } }));
+  if (st.outlet) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: st.outlet }, properties: { name: 'Створ водосбора', 'Отметка, м': st.outlet_h } });
+  return { feats, nm };
+}
+async function hyBasinSaveLayer(id) {
+  const r = HY.rows.find(x => x.id === id); if (!r || !(r.data.qmax || {}).basin) return;
+  const { feats, nm } = _hyBasinFeats(r), name = (prompt('Название слоя:', nm) || '').trim(); if (!name) return;
+  const resp = await fetch(`${API}/layers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, color: '#0369a1', geojson: JSON.stringify({ type: 'FeatureCollection', features: feats }) }) });
+  if (!resp.ok) return;
+  layers = asArr(await fetch(`${API}/layers`).then(x => x.json()).catch(() => layers), layers);
+  try { renderLP(); renderLayerGroups(); } catch (e) {}
+  toast(`💾 Слой «${name}» создан`, 'ok');
+}
+function hyBasinExport(id) {
+  const r = HY.rows.find(x => x.id === id); if (!r || !(r.data.qmax || {}).basin) return;
+  const { feats, nm } = _hyBasinFeats(r);
+  kmlExportDialog([{ key: 'all', label: nm, parts: [{ name: 'ВОДОСБОР', color: '#0369a1', features: feats }] }], nm.replace(/[^\wа-яё0-9.,-]+/gi, '_'));
 }
 
 // ── выгрузки Г, Д, К ──

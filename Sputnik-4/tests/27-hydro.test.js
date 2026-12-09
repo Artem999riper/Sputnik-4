@@ -164,3 +164,21 @@ test('графики гидравлики (профиль, кривые) и го
   x = ready('bank'); assert.strictEqual(x.total, 0, 'смещение берега нигде не включено');
   x = ready('dxf'); assert.strictEqual(x.n, 1);
 });
+
+test('поперечник из линии KML (с высотами Z) и шкалы графика для увеличения', () => {
+  const { loadBrowser } = require('./helpers');
+  const line = { type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { name: 'Поперечник ПК5' }, geometry: { type: 'LineString', coordinates: [[71.93, 68.740, 7.5], [71.931, 68.740, 4.2], [71.932, 68.740, 3.3], [71.933, 68.740, 6.9]] } },
+    { type: 'Feature', properties: { name: 'точка' }, geometry: { type: 'Point', coordinates: [71.9, 68.7] } },
+    { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: [[[71.9, 68.7], [71.91, 68.7]], [[71.92, 68.7], [71.93, 68.7]]] } }] };
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js'],
+    { layers: [{ id: 'L1', name: 'Съёмка', geojson: JSON.stringify(line) }], _kaFeatures: l => JSON.parse(l.geojson).features, plRu: (n, a, b, c) => n + ' ' + c });
+  const ls = W.get('hyKmlLines')();
+  assert.strictEqual(ls.length, 3, 'линия + две части мультилинии; точки — не линии');
+  assert.ok(ls[0].hasZ && !ls[1].hasZ && ls[0].name === 'Поперечник ПК5');
+  const sec = W.get('hyLineZSection')(ls[0].coords);
+  assert.strictEqual(sec.length, 4); assert.strictEqual(sec[0].x, 0); assert.strictEqual(sec[2].Z, 3.3);
+  assert.ok(Math.abs(sec[3].x - 3 * 40.4) < 2, 'расстояние вдоль линии, м: ' + sec[3].x);
+  const svg = W.get('hydroProfileChart')({ data: {} }, { section: sec, levels: {}, segments: [] }, { w: 1200, h: 520 });
+  assert.ok(/data-k="profile"/.test(svg) && /data-x0="0"/.test(svg) && /data-w="1200"/.test(svg), 'шкалы записаны в svg');
+});

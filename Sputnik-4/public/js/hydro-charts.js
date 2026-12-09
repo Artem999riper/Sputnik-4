@@ -62,7 +62,7 @@
     s += legend(W, P, leg, sec[0].Z < sec[sec.length - 1].Z);
     s += `<text x="${P.l}" y="20" font-size="16" font-weight="bold" fill="#111827">Поперечный профиль створа${r && r.name ? ' — ' + esc(r.name) : ''}</text>`;
     s += `<text x="${P.l + 4}" y="${H - P.b - 8}" font-size="13" fill="#78350f">левый берег</text><text x="${W - P.r - 4}" y="${H - P.b - 8}" font-size="13" fill="#78350f" text-anchor="end">правый берег</text>`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${F}">${s}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${F}" data-k="profile" data-w="${W}" data-h="${H}" data-pl="${P.l}" data-pr="${P.r}" data-pt="${P.t}" data-pb="${P.b}" data-x0="${x0}" data-x1="${x1}" data-ya="${ya}" data-yb="${yb}">${s}</svg>`;
   }
   const CUR = { Q: ['Кривая расходов Q = f(H)', 'Расход Q, м³/с', '#dc2626'], W: ['Площадь сечения W = f(H)', 'Площадь W, м²', '#16a34a'], V: ['Средняя скорость V = f(H)', 'Скорость V, м/с', '#1d4ed8'] };
   function hydroCurveChart(m, key, o = {}) {
@@ -84,7 +84,7 @@
     });
     s += legend(W, P, leg, key !== 'Q' && key !== 'W' ? false : true);
     s += `<text x="${P.l}" y="20" font-size="16" font-weight="bold" fill="#111827">${esc(title)}</text>`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${F}">${s}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${F}" data-k="curve" data-key="${key}" data-w="${W}" data-h="${H}" data-pl="${P.l}" data-pr="${P.r}" data-pt="${P.t}" data-pb="${P.b}" data-xb="${xb}" data-h0="${h0}" data-h1="${h1}">${s}</svg>`;
   }
   function hydroChartPng(svg, w, h, k = 2) {
     return new Promise((ok, no) => {

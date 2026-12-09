@@ -625,3 +625,16 @@ body:not(.hy-mode) .hy-ban{right:12px}
 .hyp-seg-h{display:flex;align-items:center;gap:6px;margin-bottom:4px}.hyp-seg-h b{font-size:12px;white-space:nowrap}
 .hyp-seg-h input{flex:1;font-size:12px;padding:3px 6px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx)}
 .hyp-calc{font-size:12.5px;padding:7px 0}
+/* увеличение графиков гидрологии (hydro-zoom.js) */
+.hyp-zoomable{cursor:zoom-in;position:relative}.hyp-zoomable:hover::after{content:'🔍 увеличить';position:absolute;right:6px;top:6px;font-size:11px;background:rgba(15,23,42,.75);color:#fff;border-radius:4px;padding:2px 6px}
+.hy-zoom{position:fixed;inset:0;z-index:12000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+.hy-zoom-box{background:var(--s);border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.4);width:min(1240px,96vw);max-height:94vh;overflow:auto;padding:12px 14px}
+.hy-zoom-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;color:var(--tx2);margin-bottom:8px}
+.hy-zoom-c{background:#fff;border:1px solid var(--bd);border-radius:6px;cursor:crosshair}
+.hy-zoom-info{font-size:13.5px;margin-top:8px;min-height:20px;color:var(--tx)}
+.hy-kl{max-height:300px;overflow:auto;border:1px solid var(--bd);border-radius:6px}
+.hy-kl-gh{font-size:11px;font-weight:800;color:var(--tx3);background:var(--s2);padding:5px 9px;position:sticky;top:0}
+.hy-kl-i{display:flex;align-items:center;gap:8px;padding:5px 9px;cursor:pointer;font-size:12.5px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx);border-top:1px solid var(--bd)}
+.hy-kl-i:hover{background:var(--s2)}.hy-kl-i input{width:auto}.hy-kl-i span:nth-child(2){flex:1}
+.hyp-basin{border:1px solid #bae6fd;background:#f0f9ff;border-radius:8px;padding:8px 10px;margin:6px 0 8px;font-size:12.5px}
+html[data-theme=dark] .hyp-basin{background:#0c2a3a;border-color:#075985}

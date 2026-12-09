@@ -86,7 +86,8 @@ function hySectionTable() {
 function hySecPrev() {
   const el = document.getElementById('hy-sec-prev'); if (!el) return;
   const fmt = (document.querySelector('input[name=hy-fmt]:checked') || {}).value, P = hyParseRows(document.getElementById('hy-sec-txt').value, fmt), p = P.pts;
-  el.innerHTML = (p.length >= 2 ? `<div class="hyp-ok">✓ Понято точек: ${p.length} · длина ${hyF(p[p.length - 1].x - p[0].x, 1)} м · отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))} мБС</div>${hySecSvg({ data: {} }, p)}` : '<div class="hyp-todo">Пока нет точек.</div>')
+  if (p.length >= 2) hyZoomSet({ data: {} }, { section: p, levels: {}, segments: [] });
+  el.innerHTML = (p.length >= 2 ? `<div class="hyp-ok">✓ Понято точек: ${p.length} · длина ${hyF(p[p.length - 1].x - p[0].x, 1)} м · отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))} мБС</div><div class="hyp-zoomable" onclick="hyZoom('prev')" title="Щёлкните — увеличить">${hySecSvg({ data: {} }, p)}</div>` : '<div class="hyp-todo">Пока нет точек.</div>')
     + (P.bad.length ? `<div class="hy-wl">Не понял строки: ${P.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}${P.bad.length > 5 ? '…' : ''} — нужны числа через табуляцию, «;» или пробел.</div>` : '');
 }
 // промеры: глубины от уровня воды; расстояние — от начала поперечника или от левого уреза
@@ -128,7 +129,7 @@ function hySndPrev() {
   el.innerHTML = (x.Uv == null ? '<div class="hyp-todo">Укажите уровень воды — без него глубины не превратить в отметки дна.</div>' : '')
     + (x.ref === 'edge' && x.Uv != null && sec && !x.edgeOk ? '<div class="hyp-todo">На поперечнике не нашёл левый урез на этом уровне — выберите «от начала поперечника».</div>' : '')
     + (x.pts.length ? `<div class="hyp-ok">✓ Промеров: ${x.pts.length}${x.ref === 'edge' && x.edgeOk ? ` · левый урез на ${hyF(x.x0, 1)} м поперечника` : ''} · наибольшая глубина ${hyF(Math.max(...x.pts.map(p => p.H)))} м</div>` : '')
-    + (merged.length >= 2 && x.Uv != null ? hySecSvg(tmp, merged) : sec ? '' : '<div class="vl-hint">Поперечника ещё нет — промеры станут поперечником русла; берега добавьте по рельефу или таблицей.</div>')
+ + (merged.length >= 2 && x.Uv != null ? (hyZoomSet(tmp, { section: merged, levels: {}, segments: [] }), `<div class="hyp-zoomable" onclick="hyZoom('prev')" title="Щёлкните — увеличить">${hySecSvg(tmp, merged)}</div>`) : sec ? '' : '<div class="vl-hint">Поперечника ещё нет — промеры станут поперечником русла; берега добавьте по рельефу или таблицей.</div>')
     + (x.bad.length ? `<div class="hy-wl">Не понял строки: ${x.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}</div>` : '');
 }
 
@@ -183,6 +184,95 @@ function hySimplify(pts, tol) {
     if (best > tol) { keep[bi] = true; st.push([a, bi], [bi, b]); }
   }
   return pts.filter((p, i) => keep[i]);
+}
+// ── поперечник из готовой линии слоя KML: отметки — из Z вершин (3D-линия) или по рельефу ArcticDEM ──
+function hyKmlLines() {
+  const out = [];
+  (layers || []).forEach(l => {
+    let feats = []; try { feats = typeof _kaFeatures === 'function' ? _kaFeatures(l) : []; } catch (e) {}
+    feats.forEach((f, fi) => {
+      const g = f && f.geometry; if (!g) return;
+      const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      parts.forEach((c, pi) => {
+        if (!c || c.length < 2) return;
+        let len = 0; for (let i = 1; i < c.length; i++) len += _hyDist([c[i - 1][1], c[i - 1][0]], [c[i][1], c[i][0]]);
+        const hasZ = c.every(q => q.length > 2 && Number.isFinite(+q[2])) && c.some(q => +q[2] !== 0);
+        const pr = f.properties || {};
+        out.push({ lid: l.id, layer: l.name, fi, pi, name: String(pr.name || pr.Name || pr['Название'] || `линия ${fi + 1}${parts.length > 1 ? '.' + (pi + 1) : ''}`), coords: c, len, hasZ });
+      });
+    });
+  });
+  return out;
+}
+// поперечник по вершинам линии с отметками Z: расстояние вдоль линии · Z
+function hyLineZSection(coords) {
+  let acc = 0;
+  return coords.map((q, i) => { if (i) acc += _hyDist([coords[i - 1][1], coords[i - 1][0]], [q[1], q[0]]); return { x: +acc.toFixed(2), Z: +(+q[2]).toFixed(2) }; });
+}
+// ближайшая к точке экрана линия (в пикселях карты); null — дальше maxPx
+function hyNearestLine(latlng, lines, maxPx = 30) {
+  const p = map.latLngToContainerPoint(latlng); let best = null;
+  lines.forEach((ln, i) => {
+    for (let k = 1; k < ln.coords.length; k++) {
+      const a = map.latLngToContainerPoint([ln.coords[k - 1][1], ln.coords[k - 1][0]]), b = map.latLngToContainerPoint([ln.coords[k][1], ln.coords[k][0]]);
+      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0, d = Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+      if (d <= maxPx && (!best || d < best.d)) best = { d, i };
+    }
+  });
+  return best ? best.i : -1;
+}
+let _hyKmlHi = null;
+const _hyKmlHiOff = () => { if (_hyKmlHi) { try { map.removeLayer(_hyKmlHi); } catch (e) {} _hyKmlHi = null; } };
+function _hyKmlHiOn(ln) { _hyKmlHiOff(); if (!ln || typeof map === 'undefined') return; _hyKmlHi = L.layerGroup([L.polyline(ln.coords.map(q => [q[1], q[0]]), { color: '#f97316', weight: 6, opacity: .85 }), L.circleMarker([ln.coords[0][1], ln.coords[0][0]], { radius: 7, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).bindTooltip('начало', { permanent: true, direction: 'top', className: 'mlbl' })]).addTo(map); }
+function hySectionFromKml(pre) {
+  const r = hySelRow(); if (!r) return;
+  const lines = hyKmlLines(); HY._kmlLines = lines;
+  if (!lines.length) { toast('В слоях нет линий — загрузите KML с линией поперечника или проведите её на карте', 'err'); return; }
+  const sel = pre != null ? pre : lines.findIndex(l => l.hasZ) >= 0 ? lines.findIndex(l => l.hasZ) : 0;
+  const groups = []; lines.forEach((ln, i) => { let g = groups.find(x => x.lid === ln.lid); if (!g) groups.push(g = { lid: ln.lid, layer: ln.layer, items: [] }); g.items.push(i); });
+  showModal('📂 Поперечник из линии KML', `<div class="hyd">
+    <div class="hyd-help">Выберите линию поперечника из загруженных слоёв — программа возьмёт отметки вдоль неё. Если в KML у вершин есть высоты (3D-линия съёмки) — возьмёт их; иначе — по рельефу ArcticDEM. Выбранная линия подсвечивается на карте оранжевым, зелёная точка — её начало (левый берег).</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input id="hy-kl-q" placeholder="🔍 поиск по названию" oninput="_hyKmlFilter()" style="flex:1;font-size:12px;padding:5px 8px;border:1.5px solid var(--bd);border-radius:6px;background:var(--s2);color:var(--tx)">
+      <button class="btn bs bsm" onclick="_hyKmlPickMap()">🖱 Щёлкнуть линию на карте</button></div>
+    <div class="hy-kl" id="hy-kl">${groups.map(g => `<div class="hy-kl-g" data-n="${escAttr((g.layer || '').toLowerCase())}"><div class="hy-kl-gh">🗂 ${esc(g.layer || 'слой')}</div>${g.items.map(i => { const ln = lines[i]; return `<label class="hy-kl-i" data-n="${escAttr((ln.name + ' ' + ln.layer).toLowerCase())}"><input type="radio" name="hy-kl" value="${i}" ${i === sel ? 'checked' : ''} onchange="_hyKmlSel(${i})"><span>${esc(ln.name)}</span><span class="hyn-note">${ln.len >= 1000 ? hyF(ln.len / 1000, 2) + ' км' : hyF(ln.len, 0) + ' м'} · ${ln.coords.length} верш.${ln.hasZ ? ' · <b style="color:#15803d">есть высоты Z</b>' : ''}</span></label>`; }).join('')}</div>`).join('')}</div>
+    <div id="hy-kl-opt" style="margin-top:8px"></div></div>`,
+    [{ label: 'Отмена', cls: 'bs', fn: () => { _hyKmlHiOff(); closeModal(); } }, { label: '📐 Построить поперечник', cls: 'bp', fn: () => _hyKmlApply(r) }]);
+  hyWide(640); _hyKmlSel(sel);
+  const it = document.querySelector(`#hy-kl input[value="${sel}"]`); if (it) it.scrollIntoView({ block: 'nearest' });
+}
+function _hyKmlFilter() { const q = (document.getElementById('hy-kl-q').value || '').toLowerCase().trim(); document.querySelectorAll('#hy-kl .hy-kl-i').forEach(e => { e.style.display = !q || e.dataset.n.includes(q) ? '' : 'none'; }); document.querySelectorAll('#hy-kl .hy-kl-g').forEach(g => { g.style.display = [...g.querySelectorAll('.hy-kl-i')].some(e => e.style.display !== 'none') ? '' : 'none'; }); }
+function _hyKmlSel(i) {
+  const ln = (HY._kmlLines || [])[i], el = document.getElementById('hy-kl-opt'); if (!ln || !el) return;
+  _hyKmlHiOn(ln);
+  try { map.fitBounds(L.latLngBounds(ln.coords.map(q => [q[1], q[0]])).pad(0.6), { maxZoom: 17 }); } catch (e) {}
+  el.innerHTML = `${ln.hasZ ? `<div class="hy-grid"><label class="hyd-card"><input type="radio" name="hy-kl-z" value="z" checked><b>Отметки из KML (Z)</b><span>высоты вершин линии — как в съёмке</span></label><label class="hyd-card"><input type="radio" name="hy-kl-z" value="dem"><b>По рельефу ArcticDEM</b><span>отметки земли по рельефу вдоль линии</span></label></div>` : '<div class="vl-hint">У этой линии нет высот Z — отметки возьмутся по рельефу ArcticDEM (БСВ-77).</div>'}
+    <label class="hy-switch" style="margin-top:8px"><input type="checkbox" id="hy-kl-rev"><span class="hy-sw"></span>Развернуть: начать с другого конца (начало поперечника — левый берег по течению)</label>
+    ${ln.len > 5000 ? '<div class="hy-wl">Линия длиннее 5 км — это точно поперечник, а не трасса?</div>' : ''}`;
+}
+function _hyKmlPickMap() {
+  const lines = HY._kmlLines || []; closeModal();
+  map.getContainer().style.cursor = 'crosshair'; toast('🖱 Щёлкните по линии поперечника на карте · Esc — отмена', 'ok');
+  _hyPickFn = e => { map.off('click', _hyPickFn); _hyPickFn = null; map.getContainer().style.cursor = ''; const i = hyNearestLine(e.latlng, lines); if (i < 0) toast('Рядом с этим местом нет линии — щёлкните ближе к линии', 'err'); hySectionFromKml(i >= 0 ? i : undefined); };
+  setTimeout(() => map.on('click', _hyPickFn), 50);
+}
+async function _hyKmlApply(r) {
+  const i = +((document.querySelector('input[name=hy-kl]:checked') || {}).value), ln = (HY._kmlLines || [])[i];
+  if (!ln) { toast('Выберите линию', 'err'); return; }
+  const useZ = ln.hasZ && ((document.querySelector('input[name=hy-kl-z]:checked') || {}).value || 'z') === 'z', rev = !!(document.getElementById('hy-kl-rev') || {}).checked;
+  const coords = rev ? ln.coords.slice().reverse() : ln.coords, ll = coords.map(q => [q[1], q[0]]);
+  closeModal(); _hyKmlHiOff();
+  let pts, note;
+  if (useZ) { pts = hyLineZSection(coords); note = `по линии «${ln.name}» слоя «${ln.layer}», отметки из KML (Z)`; }
+  else {
+    toast('⏳ Отметки по рельефу вдоль линии…', 'ok');
+    const s = await hySampleLine(ll, 1);
+    if (s.noServer) { toast('Рельеф недоступен на сервере — у линии нет высот Z; загрузите поперечник таблицей', 'err'); return; }
+    if (s.pts.length < 3) { toast('Вдоль этой линии нет данных рельефа ArcticDEM', 'err'); return; }
+    pts = hySimplify(s.pts.map(p => ({ x: +p.x.toFixed(2), Z: +(+p.Z).toFixed(2) })), 0.05);
+    note = `по линии «${ln.name}» слоя «${ln.layer}», отметки по рельефу ArcticDEM${s.geoid ? ' (БСВ-77)' : ''}`;
+  }
+  r.data = r.data || {}; r.data.section = pts; r.data.section_line = ll; (r.data.src = r.data.src || {}).section = 'kml'; r.data.section_note = note;
+  hySaveData(r, `📂 Поперечник из KML: ${plRu(pts.length, 'точка', 'точки', 'точек')}`);
 }
 function hySectionFromMap() {
   const r = hySelRow(); if (!r) return;

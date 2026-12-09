@@ -1398,7 +1398,12 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
         steep: parseFloat(b.steep) || 10, min_area: parseFloat(b.minArea) || 200, threshold_km2: parseFloat(b.threshold_km2) || 0,
         point: b.point || null, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0 },
         (pct, text) => broadcast({ type: 'flood_progress', pct, text })));
-    } catch (e) { res.status(500).json({ error: e.message || 'Ошибка анализа рельефа' }); }
+    } catch (e) {
+      // нет доступа к тайлам ArcticDEM в интернете — понятным текстом вместо вывода GDAL
+      const m = String(e.message || '');
+      const err = /vsicurl|vsis3|Can't open|Skipping it|HTTP error|Could not resolve/i.test(m) ? 'Сервер не смог загрузить рельеф ArcticDEM (нет интернета на сервере или сервис недоступен). Выгрузите рельеф этого района заранее или введите значение вручную.' : (m || 'Ошибка анализа рельефа');
+      res.status(500).json({ error: err });
+    }
   });
 
   // ── ГИС-операции над слоями (gis_ops.py): буфер, обрезка, разность, отбор, слияние ──

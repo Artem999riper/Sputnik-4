@@ -44,7 +44,7 @@ function hyRender() {
 function hyListPanelHtml() {
   const prog = r => HY_STEPS.map(([k, ic, t]) => { const s = hyStepState(r, k); return `<span class="hyp-dot ${s}" title="${t}: ${s === 'done' ? 'готово' : s === 'warn' ? 'есть замечания' : s === 'skip' ? 'не нужно' : 'не заполнено'}"></span>`; }).join('');
   const res = r => { const s = hyScourOf(r); return s.ok ? `<span class="hyp-res">размыв ${hyF(s.hr)} м</span>` : ''; };
-  const items = hyOrdered().map(g => (g.route ? `<div class="hy-lg">${esc(g.route)}</div>` : '') + g.items.map(r => `<div class="hyp-it" onclick="hyOpen(${jsq(r.id)})">
+  const items = hyOrdered().map(g => (g.route ? `<div class="hy-lg">${esc(g.route)}</div>` : '') + g.items.map(r => `<div class="hyp-it" onclick="hyOpen(${jsq(r.id)})" oncontextmenu="event.preventDefault();hyCtx(event,${jsq(r.id)})" title="Щелчок — карточка · ПКМ — действия">
       <div class="hyp-n">${esc(r.name || 'без названия')}${r.num ? ` <span class="hyp-m">створ ${esc(r.num)}</span>` : ''}</div>
       <div class="hyp-sub">${r.pk ? 'ПК ' + esc(r.pk) : ''}${r.lat == null ? ' <span title="Нет точки на карте">📍?</span>' : ''} ${res(r)}<span style="flex:1"></span>${prog(r)}</div></div>`).join('')).join('');
   return `<button class="btn bp hyp-add" onclick="hyAddMode(true)">＋ Добавить водоток</button>
@@ -54,6 +54,18 @@ function hyListPanelHtml() {
       <button class="btn bs bsm" onclick="hyImportOpen()" title="Список створов и исходные данные из Excel или таблицы прошлого отчёта">📥 Загрузить список из Excel</button>
       ${HY.rows.length ? '<button class="btn bs bsm" onclick="hySummaryOpen()" title="Все водотоки в таблицах">📋 Сводные таблицы</button>' : ''}
       <button class="btn bs bsm" onclick="hyNewNoMap()" title="Без точки на карте — например, если знаете только ПК">＋ Без карты</button></div>`;
+}
+
+// ПКМ по водотоку (точка на карте или строка списка)
+function hyCtx(ev, id) {
+  const r = HY.rows.find(x => x.id === id); if (!r || !ev) return;
+  showCtx(ev.clientX, ev.clientY, [
+    { i: '📂', l: 'Открыть карточку', f: () => hyOpen(id) },
+    ...(r.lat != null ? [{ i: '🗺', l: 'Приблизить на карте', f: () => { try { map.setView([r.lat, r.lng], Math.max(map.getZoom(), 15)); } catch (e) {} } }] : []),
+    { i: '📍', l: r.lat != null ? 'Переставить точку' : 'Указать точку на карте', f: () => { hyOpen(id, 'place'); setTimeout(hyMovePoint, 50); } },
+    { sep: true },
+    { i: '🗑', l: 'Удалить водоток', cls: 'dan', f: () => hyDelete(id) },
+  ]);
 }
 
 // ── карточка водотока ──
@@ -101,12 +113,13 @@ function hyStepPlace(r) {
 // 📐 Поперечник
 function hyStepSection(r) {
   const d = r.data || {}, src = d.src || {}, sec = hySectionOf(d);
-  return hyHelp('Профиль поперёк русла через створ — по нему считаются уровни воды. <b>📡 По рельефу</b>: проведите на карте линию от берега до берега (с запасом на пойму) — отметки возьмутся из ArcticDEM. Рельеф не видит дна под водой — если есть промеры глубин, добавьте их. Или вставьте готовый поперечник таблицей.') + `
+  return hyHelp('Профиль поперёк русла через створ — по нему считаются уровни воды. <b>📂 Из KML</b>: выберите готовую линию поперечника из загруженного слоя — отметки возьмутся из высот линии (если она 3D) или по рельефу ArcticDEM. Можно провести линию на карте или вставить таблицей. Рельеф не видит дна под водой — если есть промеры глубин, добавьте их.') + `
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
-      <button class="btn bp bsm" onclick="hySectionFromMap()">📡 Провести линию на карте</button>
+      <button class="btn bp bsm" onclick="hySectionFromKml()" title="Готовая линия поперечника из загруженного слоя KML (с высотами Z или по рельефу)">📂 Выбрать линию из KML</button>
+      <button class="btn bs bsm" onclick="hySectionFromMap()">📡 Провести на карте</button>
       <button class="btn bs bsm" onclick="hySectionTable()">📥 Таблицей / из Excel</button>
       <button class="btn bs bsm" onclick="hySoundings()">🌊 Промеры глубин${(d.soundings || []).length ? ` (${d.soundings.length})` : ''}</button></div>
-    ${sec.length >= 3 ? `<div class="hyp-ok">✓ Поперечник: ${plRu(sec.length, 'точка', 'точки', 'точек')}, ${hyF(sec[sec.length - 1].x - sec[0].x, 0)} м · ${HY_SRC[src.section] || '✏️ вручную'}${d.section_note ? ` · ${esc(d.section_note)}` : ''}</div>${hySecSvg(r, sec)}` : '<div class="hyp-todo">Поперечника пока нет.</div>'}`;
+    ${sec.length >= 3 ? `<div class="hyp-ok">✓ Поперечник: ${plRu(sec.length, 'точка', 'точки', 'точек')}, ${hyF(sec[sec.length - 1].x - sec[0].x, 0)} м · ${HY_SRC[src.section] || '✏️ вручную'}${d.section_note ? ` · ${esc(d.section_note)}` : ''}</div><div class="hyp-zoomable" onclick="hyZoom()" title="Щёлкните — увеличить; под курсором — отметка">${hySecSvg(r, sec)}</div>` : '<div class="hyp-todo">Поперечника пока нет.</div>'}`;
 }
 // небольшой рисунок поперечника: земля, уровень на день съёмки и расчётные уровни
 function hySecSvg(r, sec) {
@@ -126,11 +139,20 @@ function hyStepFlow(r) {
   const inp = (k, l, ph) => `<div class="fg"><label>${l}</label><input value="${escAttr(q[k] ?? '')}" placeholder="${ph}" onchange="hyQSetF(${jsq(r.id)},'${k}',this.value)"></div>`;
   return hyHelp('Расходы воды 1–10 % обеспеченности считаются по площади водосбора (СП 33-101-2003). Площадь — <b>📡 по рельефу</b> от точки створа или введите. Если расходы уже посчитаны в другой программе — введите их вручную.') + `
     <div class="fg"><label>Площадь водосбора, км²${(q.src || {}).A === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : ''}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.A ?? '')}" onchange="hyQSetF(${jsq(r.id)},'A',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hyBasin(${jsq(r.id)})">📡 По рельефу</button></div></div>
+    ${hyBasinBlock(r)}
     <details class="hyp-det"><summary>Поправки (озёра, болота, леса, KCv)</summary><div class="hy-grid3">${inp('KCv', 'KCv', res.ok ? String(res.KCv) : 'авто')}${inp('fo', 'Озёрность fо, %', '0')}${inp('fb', 'Заболоченность fб, %', '0')}${inp('fl', 'Лесистость fл, %', '0')}${inp('do', 'δо', '1')}${inp('db', 'δб', '1')}${inp('dl', 'δл', '1')}</div></details>
     ${manual ? `<div class="hyp-ok">✏️ Расходы введены вручную: <a href="#" onclick="hyQToHyd(${jsq(r.id)},true);return false">считать по площади</a></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${HY_P.map(p => `<label class="hy-q">Q${p}, м³/с<input value="${escAttr((d.Q || {})[p] ?? '')}" onchange="hyQSet('${p}',this.value)"></label>`).join('')}</div>`
     : res.ok ? `<table class="hy-tbl hyp-t"><tr>${HY_P.map(p => `<th>Q${p}</th>`).join('')}</tr><tr>${HY_P.map(p => `<td class="r"><b>${res.Q[p]}</b></td>`).join('')}</tr></table><div class="vl-hint">м³/с · идут в расчёт уровней. <a href="#" onclick="hyQToHyd(${jsq(r.id)},false);return false">Ввести вручную</a></div>`
     : `<div class="hyp-todo">Укажите площадь водосбора — или <a href="#" onclick="hyQToHyd(${jsq(r.id)},false);return false">введите готовые расходы</a>.</div>`}`;
+}
+// результат водосбора по рельефу: цифры и сохранение
+function hyBasinBlock(r) {
+  const q = (r.data || {}).qmax || {}, st = q.basin_stats; if (!q.basin || !st) return '';
+  return `<div class="hyp-basin"><div><b>🏞 Водосбор по рельефу: ${String(st.area_km2).replace('.', ',')} км²</b> <span class="hyn-note">(${(st.area_km2 * 100).toFixed(1).replace('.', ',')} га)</span></div>
+    <div class="hyn-note">отметка в створе ${hyF(st.outlet_h)} м · наивысшая точка ${hyF(st.max_h)} м${st.shift_m > (st.res || 0) ? ` · створ притянут к руслу на ${Math.round(st.shift_m)} м` : ''} · сетка ${st.res} м${st.at ? ' · ' + st.at.split('-').reverse().join('.') : ''}</div>
+    ${st.edge ? '<div class="hy-wl">Водосбор упёрся в край области поиска — площадь может быть больше. Пересчитайте с бо́льшей областью.</div>' : ''}
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button class="btn bs bxs" onclick="hyBasinShow(${jsq(r.id)})">👁 На карте</button><button class="btn bs bxs" onclick="hyBasinSaveLayer(${jsq(r.id)})">💾 Сохранить слоем</button><button class="btn bs bxs" onclick="hyBasinExport(${jsq(r.id)})">📤 KML / DXF…</button></div></div>`;
 }
 // 🌊 Уровни
 function hyStepLevels(r) {
@@ -155,9 +177,9 @@ function hyLevelsResult(r, h) {
   return `${h.warnings.length ? `<div class="hy-wl">${h.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : ''}
     ${lv.length ? `<table class="hy-tbl hyp-t" style="margin-top:8px"><thead><tr><th>Обесп.</th><th>Q, м³/с</th><th>Уровень, мБС</th><th>Площадь, м²</th><th>Ширина, м</th><th>V, м/с</th></tr></thead><tbody>
       ${lv.map(p => { const l = h.levels[p]; return `<tr><td class="c">${p}</td><td class="r">${hyF(l.Q)}</td><td class="r"><b>${hyF(l.H)}</b></td><td class="r">${hyF(l.W)}</td><td class="r">${hyF(l.B)}</td><td class="r">${hyF(l.V)}</td></tr>`; }).join('')}</tbody></table>` : ''}
-    <div class="hyp-chart">${hydroProfileChart(r, h, { w: 640, h: 340 })}</div>
-    <div class="hyp-chart">${hydroCurveChart(h, 'Q', { w: 640, h: 360 })}</div>
-    <details class="hyp-det"><summary>Кривые площади и скорости</summary><div class="hyp-chart">${hydroCurveChart(h, 'W', { w: 640, h: 360 })}</div><div class="hyp-chart">${hydroCurveChart(h, 'V', { w: 640, h: 360 })}</div></details>
+    <div class="hyp-chart hyp-zoomable" onclick="hyZoom('profile')" title="Щёлкните — увеличить; под курсором — отметка">${hydroProfileChart(r, h, { w: 640, h: 340 })}</div>
+    <div class="hyp-chart hyp-zoomable" onclick="hyZoom('Q')" title="Щёлкните — увеличить">${hydroCurveChart(h, 'Q', { w: 640, h: 360 })}</div>
+    <details class="hyp-det"><summary>Кривые площади и скорости</summary><div class="hyp-chart hyp-zoomable" onclick="hyZoom('W')">${hydroCurveChart(h, 'W', { w: 640, h: 360 })}</div><div class="hyp-chart hyp-zoomable" onclick="hyZoom('V')">${hydroCurveChart(h, 'V', { w: 640, h: 360 })}</div></details>
     <details class="hyp-det"><summary>Лист гидравлического расчёта (как в отчёте)</summary>
       <div style="display:flex;gap:6px;margin:6px 0"><button class="btn bs bxs" onclick="hySheetOut('pdf')">🖨 PDF</button><button class="btn bs bxs" onclick="hySheetOut('png')">🖼 PNG</button><button class="btn bs bxs" onclick="hySheetOut('dxf')">📐 DXF</button></div>
       <div class="hy-sheet">${sheet ? hydroSheetSvg(sheet) : ''}</div></details>`;
@@ -285,8 +307,12 @@ function hyMarkers() {
       .bindTooltip(`💧 ${esc(r.name || 'водоток')}`, { permanent: true, direction: 'right', className: 'mlbl', offset: [8, 0] })
       .on('mouseover', function () { if (HY._hoverPop) map.closePopup(HY._hoverPop); HY._hoverPop = L.popup({ closeButton: false, autoPan: false, className: 'hyp-pop', offset: [0, -8], maxWidth: 320 }).setLatLng(this.getLatLng()).setContent(hyHoverHtml(r)).openOn(map); })
       .on('mouseout', () => { if (HY._hoverPop) { map.closePopup(HY._hoverPop); HY._hoverPop = null; } })
-      .on('click', e => { L.DomEvent.stop(e); if (HY._hoverPop) { map.closePopup(HY._hoverPop); HY._hoverPop = null; } hyOpen(r.id); });
+      .on('click', e => { L.DomEvent.stop(e); if (HY._hoverPop) { map.closePopup(HY._hoverPop); HY._hoverPop = null; } hyOpen(r.id); })
+      .on('contextmenu', e => { L.DomEvent.stop(e); if (e.originalEvent) e.originalEvent.preventDefault(); if (HY._hoverPop) { map.closePopup(HY._hoverPop); HY._hoverPop = null; } hyCtx(e.originalEvent, r.id); });
   })).addTo(map);
+  // водосбор — на шаге «Расходы» (или после «👁 На карте»)
+  const br = HY.card && (HY.step === 'flow' || HY.basinShow === HY.card) ? HY.rows.find(x => x.id === HY.card) : null, bl = br && typeof hyBasinLayer === 'function' ? hyBasinLayer(br) : null;
+  if (bl) HY.mapLayer.addLayer(bl);
   // измеренная излучина — на шаге «Берега» открытой карточки
   const cr = HY.card && HY.step === 'bank' ? HY.rows.find(x => x.id === HY.card) : null, ov = cr && typeof hyBankOverlay === 'function' ? hyBankOverlay(cr) : null;
   if (ov) HY.mapLayer.addLayer(ov);
