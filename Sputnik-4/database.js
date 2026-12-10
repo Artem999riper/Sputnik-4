@@ -267,6 +267,10 @@ async function getDb() {
     kind TEXT DEFAULT 'водоток', pk TEXT DEFAULT '', lat REAL, lng REAL, sort INTEGER DEFAULT 0, data_json TEXT DEFAULT '{}',
     created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))`);
   ta("CREATE INDEX IF NOT EXISTS idx_hydro_site ON hydro_crossings(site_id)");
+  // история правок водотока: кто, когда, что поменял; snap — состояние ДО правки (не чаще раза в 10 мин, routes/hydro.js)
+  ta(`CREATE TABLE IF NOT EXISTS hydro_history (id INTEGER PRIMARY KEY AUTOINCREMENT, crossing_id TEXT NOT NULL, at TEXT DEFAULT (datetime('now')),
+    user TEXT DEFAULT '', changed TEXT DEFAULT '', snap TEXT)`);
+  ta("CREATE INDEX IF NOT EXISTS idx_hydro_hist ON hydro_history(crossing_id, id)");
   ta("CREATE TABLE IF NOT EXISTS mto_items (id TEXT PRIMARY KEY, category TEXT DEFAULT '', name TEXT NOT NULL, quantity TEXT DEFAULT '', year TEXT DEFAULT '', condition TEXT DEFAULT 'Исправен', ownership TEXT DEFAULT '', notes TEXT DEFAULT '', sort_order INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))");
 
   // ── field_* tables (полевые материалы) ────────────────────

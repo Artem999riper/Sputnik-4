@@ -63,6 +63,7 @@ function hyCtx(ev, id) {
     { i: '📂', l: 'Открыть карточку', f: () => hyOpen(id) },
     ...(r.lat != null ? [{ i: '🗺', l: 'Приблизить на карте', f: () => { try { map.setView([r.lat, r.lng], Math.max(map.getZoom(), 15)); } catch (e) {} } }] : []),
     { i: '📍', l: r.lat != null ? 'Переставить точку' : 'Указать точку на карте', f: () => { hyOpen(id, 'place'); setTimeout(hyMovePoint, 50); } },
+    { i: '🕘', l: 'История правок', f: () => hyHistOpen(id) },
     { sep: true },
     { i: '🗑', l: 'Удалить водоток', cls: 'dan', f: () => hyDelete(id) },
   ]);
@@ -87,7 +88,7 @@ function hyCardHtml(r) {
   const prev = HY_STEPS[i - 1], next = HY_STEPS[i + 1];
   const B = { place: hyStepPlace, section: hyStepSection, flow: hyStepFlow, levels: hyStepLevels, scour: hyStepScour, bank: hyStepBank }[step[0]];
   return `<div class="hyp-back"><a href="#" onclick="hyClose();return false">← Все водотоки</a></div>
-    <div class="hyp-title">${esc(r.name || 'Водоток')}</div>
+    <div class="hyp-title">${esc(r.name || 'Водоток')}<a href="#" class="hyp-hist" onclick="hyHistOpen(${jsq(r.id)});return false" title="Кто и когда менял данные водотока; вернуть прежнее">🕘 История</a></div>
     <div class="hyp-sub2">${[r.num && 'створ ' + esc(r.num), r.pk && 'ПК ' + esc(r.pk), r.route_name && esc(r.route_name)].filter(Boolean).join(' · ') || '&nbsp;'}</div>
     ${hyChecksHtml(r)}
     <div class="hyp-steps">${nav}</div>
@@ -190,6 +191,25 @@ function hyLevelsResult(r, h) {
       ${sheet && sheet.warn.length ? `<div class="hy-wl">${sheet.warn.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : ''}
       <div style="display:flex;gap:6px;margin:6px 0"><button class="btn bs bxs" onclick="hySheetOut('pdf')">🖨 PDF</button><button class="btn bs bxs" onclick="hySheetOut('png')">🖼 PNG</button><button class="btn bs bxs" onclick="hySheetOut('dxf')">📐 DXF</button></div>
       <div class="hy-sheet">${sheet ? hydroSheetSvg(sheet) : ''}</div></details>`;
+}
+// 🕘 история правок водотока: кто, когда, что; «вернуть как было до этой правки» — где сохранено состояние
+async function hyHistOpen(id) {
+  const r = HY.rows.find(x => x.id === id); if (!r) return;
+  const list = await fetch(`${API}/hydro/crossings/${encodeURIComponent(id)}/history`).then(x => (x.ok ? x.json() : [])).catch(() => []);
+  const dt = s => { const d = new Date(String(s).replace(' ', 'T') + 'Z'); return isNaN(d) ? s : d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  showModal(`🕘 История — ${r.name || 'водоток'}`, `<div class="hyd">
+    <div class="hyd-help">Каждая правка: когда, кто и что поменял. Состояние водотока запоминается перед правкой (не чаще раза в 10 минут и при смене человека) — к нему можно вернуться кнопкой «↩». Возврат тоже попадает в историю, его можно отменить так же.</div>
+    ${list.length ? `<div class="hy-tblwrap" style="max-height:60vh;overflow:auto"><table class="hy-tbl" style="width:100%"><thead><tr><th>Когда</th><th>Кто</th><th>Что изменено</th><th></th></tr></thead><tbody>
+      ${list.map(h => `<tr><td style="white-space:nowrap">${esc(dt(h.at))}</td><td>${esc(h.user || '—')}</td><td>${esc(h.changed)}</td><td>${h.has_snap ? `<button class="btn bs bxs" onclick="hyHistRestore(${jsq(id)},${h.id},${jsq(dt(h.at))})" title="Вернуть данные водотока к состоянию перед этой правкой">↩ как было до</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty" style="padding:16px">Правок пока не было.</div>'}</div>`,
+    [{ label: 'Закрыть', cls: 'bs', fn: closeModal }]);
+  hyWide(760);
+}
+async function hyHistRestore(id, hist, when) {
+  if (!await confirmDlg(`Вернуть водоток к состоянию перед правкой ${when}?\nТекущее состояние сохранится в истории — можно будет вернуть.`, { okLabel: '↩ Вернуть', danger: false })) return;
+  const resp = await fetch(`${API}/hydro/crossings/${encodeURIComponent(id)}/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hist }) });
+  if (!resp.ok) { toast('Не удалось вернуть', 'err'); return; }
+  closeModal(); await hyLoadRows(); hyRender(); toast(`↩ Водоток возвращён к состоянию перед ${when}`, 'ok');
 }
 // масштаб профиля на листе (пусто — авто, наибольший, при котором помещается)
 function hySheetScale(k, v) {

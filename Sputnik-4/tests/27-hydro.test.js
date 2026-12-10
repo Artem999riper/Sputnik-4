@@ -292,3 +292,20 @@ test('проверка правдоподобия: замечания и сос�
   assert.ok(/шероховатость n = 0.5/.test(t) && /уклон 45 ‰/.test(t), 'n и уклон');
   assert.strictEqual(W.get('hyStatus')(ok), 'todo', 'без расчёта размыва — «не рассчитан»');
 });
+
+test('история правок водотока: кто, что изменено, возврат к состоянию до правки', async () => {
+  const site = (await S.api('POST', '/api/sites', { name: 'История' })).body.id;
+  const id = (await S.api('POST', '/api/hydro/crossings', { site_id: site, name: 'руч. А', data: { Uv: 3.1 } })).body.id;
+  await S.api('PUT', `/api/hydro/crossings/${id}`, { data: { Uv: 3.5, section: [{ x: 0, Z: 5 }, { x: 10, Z: 3 }, { x: 20, Z: 5 }], src: { Uv: 'manual' } } });
+  await S.api('PUT', `/api/hydro/crossings/${id}`, { name: 'руч. Б' });
+  await S.api('PUT', `/api/hydro/crossings/${id}`, { name: 'руч. Б' });   // без изменений — в историю не пишется
+  let h = (await S.api('GET', `/api/hydro/crossings/${id}/history`)).body;
+  assert.strictEqual(h.length, 2);
+  assert.strictEqual(h[0].changed, 'название'); assert.ok(/уровень воды/.test(h[1].changed) && /поперечник/.test(h[1].changed), h[1].changed);
+  assert.ok(h[1].has_snap, 'первая правка — состояние до неё сохранено'); assert.ok(!h[0].has_snap, 'вторая через минуту тем же человеком — без снимка');
+  await S.api('POST', `/api/hydro/crossings/${id}/restore`, { hist: h[1].id });
+  const r = (await S.api('GET', `/api/hydro/crossings?site=${site}`)).body.find(x => x.id === id);
+  assert.strictEqual(r.name, 'руч. А'); assert.strictEqual(r.data.Uv, 3.1); assert.ok(!r.data.section, 'вернулось состояние до первой правки');
+  h = (await S.api('GET', `/api/hydro/crossings/${id}/history`)).body;
+  assert.ok(/возврат/.test(h[0].changed) && h[0].has_snap, 'возврат — в истории, со снимком (можно передумать)');
+});

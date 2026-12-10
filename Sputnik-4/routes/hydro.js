@@ -8,6 +8,7 @@
 //   DELETE /api/hydro/crossings/:id         — с отменой (undo)
 //   POST   /api/hydro/import                — пакет створов {site_id, rows:[…], replace}
 //   GET/PUT /api/hydro/norms                — нормативы (правит только админ)
+//   GET    /api/hydro/crossings/:id/history — история правок (кто, когда, что); POST …/restore {hist} — вернуть состояние
 // ═══════════════════════════════════════════════════════════
 const { v4: uuid } = require('uuid');
 const { all, get, run } = require('../database');
@@ -18,6 +19,24 @@ const FIELDS = ['site_id', 'route_name', 'num', 'name', 'kind', 'pk', 'lat', 'ln
 const clip = (v, n = 200) => (v == null ? '' : String(v).slice(0, n));
 const fnum = v => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);
 const dataStr = d => { const s = typeof d === 'string' ? d : JSON.stringify(d || {}); if (s.length > 5e6) throw Object.assign(new Error('Слишком большие данные створа (больше 5 МБ)'), { status: 400 }); JSON.parse(s); return s; };
+
+// что поменялось — по-русски, для истории правок
+const HIST_TOP = { name: 'название', num: 'номер створа', kind: 'тип', pk: 'ПК', route_name: 'трасса', lat: 'точка на карте', lng: 'точка на карте', site_id: 'объект' };
+const HIST_DATA = { section: 'поперечник', section_line: 'поперечник', section_note: 'поперечник', soundings: 'промеры', snd_ref: 'промеры', Uv: 'уровень воды', Uv_date: 'дата съёмки',
+  Zbed: 'отметка дна', h_max_uch: 'наибольшая глубина', H5: 'Н5%', segments: 'участки (ПК, уклон, n)', Q: 'расходы', qmax: 'водосбор и расходы', bank: 'смещение берега', note: 'примечание', sheet: 'масштаб листа', hyd_step: 'шаг расчёта' };
+const HIST_SNAP_MIN = 10, HIST_KEEP = 300, HIST_SNAP_KEEP = 40;
+const uname = req => { let n = (req.get && req.get('X-User-Name')) || ''; try { n = decodeURIComponent(n); } catch (e) {} return String(n || (req.body || {}).user_name || '').trim().slice(0, 120); };
+const jsonEq = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+function histChanged(cur, next) {
+  const out = new Set();
+  Object.keys(HIST_TOP).forEach(f => { if (f in next && String(next[f] ?? '') !== String(cur[f] ?? '')) out.add(HIST_TOP[f]); });
+  if (next.data_json != null) {
+    let a = {}, b = {}; try { a = JSON.parse(cur.data_json || '{}'); } catch (e) {} try { b = JSON.parse(next.data_json || '{}'); } catch (e) {}
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { if (k !== 'src' && !jsonEq(a[k], b[k])) out.add(HIST_DATA[k] || k); });
+    if (!out.size && !jsonEq(a.src, b.src)) out.add('источники данных');
+  }
+  return [...out];
+}
 
 module.exports = (app, getDb, L, { isAdmin } = {}) => {
   const db = () => getDb();
@@ -56,10 +75,40 @@ module.exports = (app, getDb, L, { isAdmin } = {}) => {
       set.push(f + '=?');
       p.push(f === 'lat' || f === 'lng' ? fnum(b[f]) : f === 'sort' ? (+b[f] || 0) : f === 'site_id' ? (clip(b[f], 100) || null) : clip(b[f], f === 'num' || f === 'pk' || f === 'kind' ? 40 : 200));
     });
-    if ('data' in b) { set.push('data_json=?'); p.push(dataStr(b.data)); }
+    let dj = null; if ('data' in b) { dj = dataStr(b.data); set.push('data_json=?'); p.push(dj); }
     if (!set.length) return res.json({ success: true });
+    const next = {}; FIELDS.forEach(f => { if (f in b) next[f] = b[f]; }); if (dj != null) next.data_json = dj;
+    const changed = histChanged(cur, next);
     set.push("updated_at=datetime('now')");
     run(d, `UPDATE hydro_crossings SET ${set.join(',')} WHERE id=?`, [...p, req.params.id]);
+    if (changed.length) histAdd(d, cur, uname(req), changed.join(', '), false);
+    res.json({ success: true });
+  }));
+
+  // запись истории; состояние ДО правки — если последнее старше 10 мин, другой человек или force
+  function histAdd(d, cur, user, changed, force) {
+    const last = get(d, 'SELECT user, at FROM hydro_history WHERE crossing_id=? AND snap IS NOT NULL ORDER BY id DESC LIMIT 1', [cur.id]);
+    const old = !last || force || last.user !== user || get(d, `SELECT (julianday('now') - julianday(?)) * 1440 AS m`, [last.at]).m >= HIST_SNAP_MIN;
+    run(d, 'INSERT INTO hydro_history(crossing_id, user, changed, snap) VALUES(?,?,?,?)', [cur.id, user, changed, old ? JSON.stringify(cur) : null]);
+    run(d, `DELETE FROM hydro_history WHERE crossing_id=? AND id NOT IN (SELECT id FROM hydro_history WHERE crossing_id=? ORDER BY id DESC LIMIT ${HIST_KEEP})`, [cur.id, cur.id]);
+    run(d, `UPDATE hydro_history SET snap=NULL WHERE crossing_id=? AND snap IS NOT NULL AND id NOT IN (SELECT id FROM hydro_history WHERE crossing_id=? AND snap IS NOT NULL ORDER BY id DESC LIMIT ${HIST_SNAP_KEEP})`, [cur.id, cur.id]);
+  }
+  app.get('/api/hydro/crossings/:id/history', wrap((req, res) => {
+    res.json(all(db(), 'SELECT id, at, user, changed, snap IS NOT NULL AS has_snap FROM hydro_history WHERE crossing_id=? ORDER BY id DESC', [req.params.id]).map(h => Object.assign(h, { has_snap: !!h.has_snap })));
+  }));
+  // вернуть водоток к состоянию до правки hist (сама возвращаемая версия тоже попадает в историю — можно передумать)
+  app.post('/api/hydro/crossings/:id/restore', wrap((req, res) => {
+    const d = db(), cur = get(d, 'SELECT * FROM hydro_crossings WHERE id=?', [req.params.id]);
+    const h = cur && get(d, 'SELECT * FROM hydro_history WHERE id=? AND crossing_id=?', [+(req.body || {}).hist, req.params.id]);
+    if (!cur || !h || !h.snap) return res.status(404).json({ error: 'Версия не найдена' });
+    const s = JSON.parse(h.snap);
+    const tx = d.transaction(() => {
+      histAdd(d, cur, uname(req), `возврат к состоянию на ${h.at}`, true);
+      run(d, `UPDATE hydro_crossings SET route_name=?, num=?, name=?, kind=?, pk=?, lat=?, lng=?, data_json=?, updated_at=datetime('now') WHERE id=?`,
+        [s.route_name || '', s.num || '', s.name || '', s.kind || 'водоток', s.pk || '', s.lat, s.lng, s.data_json || '{}', cur.id]);
+    });
+    tx();
+    L(cur.site_id, null, 'Гидрология: возврат версии', [cur.num && 'створ ' + cur.num, cur.name].filter(Boolean).join(' — '), uname(req));
     res.json({ success: true });
   }));
 
