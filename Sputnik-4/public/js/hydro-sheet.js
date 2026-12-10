@@ -9,6 +9,20 @@ const HS_FONT = "'GOST type A','ISOCPEUR','Arial Narrow',Arial,sans-serif";
 const HS_COL = { k: '#000000', r: '#e3262b', g: '#16a34a', b: '#1d4ed8', gray: '#8a8a8a' };
 const HS_KIND_ACC = { 'водоток': 'водоток', 'река': 'реку', 'протока': 'протоку', 'ручей': 'ручей', 'ложбина': 'ложбину', 'озеро': 'озеро', 'овраг': 'овраг' };
 const hsF = (v, d = 2) => (v == null || !Number.isFinite(+v) ? '' : (+v).toFixed(d));
+const HS_DEN_H = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000], HS_DEN_V = [10, 20, 50, 100, 200, 500, 1000, 2000];
+// ширина надписи на листе (мм) с запасом под шрифты AutoCAD (txt/ГОСТ шире браузерных)
+const hsTW = (str, h) => String(str).length * h * 0.68;
+// ординаты для подписей под профилем: не ближе gap мм; края, дно и урезы — обязательно
+function hsPickOrd(xs, must, gap) {
+  const keep = [], M = new Set(must);
+  const nextMust = i => { for (let j = i + 1; j < xs.length; j++) if (M.has(j)) return xs[j]; return Infinity; };
+  for (let i = 0; i < xs.length; i++) {
+    const last = keep.length ? xs[keep[keep.length - 1]] : -Infinity;
+    if (M.has(i)) { while (keep.length && !M.has(keep[keep.length - 1]) && xs[i] - xs[keep[keep.length - 1]] < gap) keep.pop(); keep.push(i); continue; }
+    if (xs[i] - last >= gap && nextMust(i) - xs[i] >= gap) keep.push(i);
+  }
+  return keep;
+}
 const hsNice = v => { if (!(v > 0)) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; };
 
 function hydroSheetBuild(r, m) {
@@ -22,28 +36,39 @@ function hydroSheetBuild(r, m) {
   // ── профиль: масштабы по стандартному ряду ──
   const X0 = 50, X1 = 180, YB = 96, YT = 42;
   const xmin = sec[0].x, xmax = sec[sec.length - 1].x, D = Math.max(1, xmax - xmin);
-  const denH = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000].find(dn => D * 1000 / dn <= X1 - X0) || 100000;
+  // масштабы: заданные пользователем (data.sheet.h / .v) или наибольшие, при которых профиль помещается
+  const so = d.sheet || {}, zmin = Math.min(...sec.map(p => p.Z)), zmax = Math.max(...sec.map(p => p.Z));
+  const fitH = HS_DEN_H.find(dn => D * 1000 / dn <= X1 - X0) || 100000, fitV = HS_DEN_V.find(dn => (zmax - zmin) * 1000 / dn <= (YB - YT) - 10) || 2000;
+  const denH = +so.h > 0 ? +so.h : fitH, denV = +so.v > 0 ? +so.v : fitV;
   const kx = 1000 / denH;
-  const zmin = Math.min(...sec.map(p => p.Z)), zmax = Math.max(...sec.map(p => p.Z));
-  const denV = [10, 20, 50, 100, 200, 500, 1000, 2000].find(dn => (zmax - zmin) * 1000 / dn <= (YB - YT) - 10) || 2000;
+  const warn = [];
+  if (D * 1000 / denH > 200 - X0) warn.push(`по горизонтали 1:${denH} профиль длиной ${Math.round(D * 1000 / denH)} мм не помещается на лист A4 — в DXF он выйдет за рамку, для PDF/PNG возьмите 1:${fitH} или мельче`);
+  if ((zmax - zmin) * 1000 / denV > (YB - YT) + 30) warn.push(`по вертикали 1:${denV} перепад ${Math.round((zmax - zmin) * 1000 / denV)} мм — профиль наедет на заголовок; подходит 1:${fitV} или мельче`);
   const ky = 1000 / denV, datum = zmin - 8 / ky;
   const px = x => X0 + (x - xmin) * kx, py = z => YB - (z - datum) * ky;
   PL(sec.map(p => [px(p.x), py(p.Z)]), 'k', 0.3);
-  sec.forEach(p => L(px(p.x), py(p.Z), px(p.x), YB, 'k', 0.12));
+  // ординаты — только там, где подпись помещается (не чаще 3 мм): края, дно, урезы, дальше по порядку
+  const Uv = d.Uv != null && d.Uv !== '' && Number.isFinite(+d.Uv) ? +d.Uv : null;
+  const iMin = sec.reduce((k, p, i) => (p.Z < sec[k].Z ? i : k), 0), must = [0, sec.length - 1, iMin];
+  if (Uv != null) sec.forEach((p, i) => { if (i && (sec[i - 1].Z - Uv) * (p.Z - Uv) <= 0) must.push(Math.abs(sec[i - 1].Z - Uv) < Math.abs(p.Z - Uv) ? i - 1 : i); });
+  const ord = hsPickOrd(sec.map(p => px(p.x)), must, 3);
+  ord.forEach(i => L(px(sec[i].x), py(sec[i].Z), px(sec[i].x), YB, 'k', 0.12));
   L(X0, YB, px(xmax), YB, 'k', 0.25);
   T(px(xmin) - 2, py(sec[0].Z) - 2, 'левый берег', 1.9);
   T(px(xmax) + 1, py(sec[sec.length - 1].Z) - 2, 'правый берег', 1.9, { a: 'end' });
-  T(14, 88, `М 1 : ${denH} — по горизонтали`, 1.9); T(14, 91.5, `М 1 : ${denV} — по вертикали`, 1.9);
+  T(14, 88, `М 1:${denH} - по горизонтали`, 1.9); T(14, 91.5, `М 1:${denV} - по вертикали`, 1.9);
   // таблица под профилем
   const RY = [YB + 1, YB + 7, YB + 13];
   [[14, RY[0], 'Отметка земли, м'], [14, RY[1], 'Расстояние, м']].forEach(([x, y, s]) => T(x + 2, y + 4, s, 2.1));
-  L(12, RY[0], px(xmax), RY[0]); L(12, RY[1], px(xmax), RY[1]); L(12, RY[2], px(xmax), RY[2]); L(12, RY[0], 12, RY[2]); L(X0 - 2, RY[0], X0 - 2, RY[2]); L(px(xmax), RY[0], px(xmax), RY[2]);
-  let lastLbl = -99;
-  sec.forEach((p, i) => {
-    const x = px(p.x);
-    L(x, RY[1] - 1.2, x, RY[1] + 1.2, 'k', 0.12);
-    if (x - lastLbl >= 2.2 || i === sec.length - 1) { T(x + 0.6, RY[1] - 0.6, hsF(p.Z), 1.5, { rot: -90 }); lastLbl = x; }
-    if (i) { const a = px(sec[i - 1].x), w = x - a; if (w >= 2.2) T((a + x) / 2 + 0.6, RY[2] - 0.6, hsF(p.x - sec[i - 1].x), 1.5, { rot: -90 }); }
+  const TR = px(xmax) + 2.5;   // правая рамка — с запасом под подпись последней точки
+  L(12, RY[0], TR, RY[0]); L(12, RY[1], TR, RY[1]); L(12, RY[2], TR, RY[2]); L(12, RY[0], 12, RY[2]); L(X0 - 2, RY[0], X0 - 2, RY[2]); L(TR, RY[0], TR, RY[2]);
+  // повёрнутая надпись «встаёт» влево от точки вставки — ставим её правее линии на высоту букв, чтобы линия не перечёркивала
+  const th = 1.5, sh = th * 0.75;
+  ord.forEach((i, k) => {
+    const x = px(sec[i].x);
+    L(x, RY[0], x, RY[2], 'k', 0.12);
+    T(x + sh + 0.35, RY[1] - 0.6, hsF(sec[i].Z), th, { rot: -90 });
+    if (k) { const a = px(sec[ord[k - 1]].x), w = x - a, dv = hsF(sec[i].x - sec[ord[k - 1]].x); if (w >= sh + 0.8) T((a + x) / 2 + sh / 2, RY[2] - 0.6, dv, th, { rot: -90 }); }
   });
   // ── кривые Q, W, V = f(H) ──
   const C = m.chart || m.curve, cv = C.filter((c, i) => c.W > 0 || i === 0);
@@ -75,14 +100,19 @@ function hydroSheetBuild(r, m) {
     });
   }
   // ── таблицы ──
+  // таблица; шапка переносится по словам, если не влезает в столбец (и уменьшается, если слово длиннее столбца)
   const table = (x, y, title, head, rows, widths, rh = 2.9) => {
     T(x, y - 1, title, 2.1);
     const W = widths.reduce((s, v) => s + v, 0), xs = [x]; widths.forEach(w => xs.push(xs[xs.length - 1] + w));
-    const all = [head, ...rows];
-    all.forEach((row, i) => { const yy = y + i * rh; L(x, yy, x + W, yy, 'k', 0.15); row.forEach((v, j) => T(xs[j] + 0.6, yy + rh - 0.7, v, 1.6, { it: true })); });
-    L(x, y + all.length * rh, x + W, y + all.length * rh, 'k', 0.15);
-    xs.forEach(xx => L(xx, y, xx, y + all.length * rh, 'k', 0.15));
-    return y + all.length * rh;
+    const fh = 1.6, wrap = (txt, w) => { const out = []; String(txt).split(' ').forEach(wd => { const cur = out[out.length - 1]; if (cur != null && hsTW(cur + ' ' + wd, fh) <= w) out[out.length - 1] = cur + ' ' + wd; else out.push(wd); }); return out; };
+    const hl = head.map((h0, j) => wrap(h0, widths[j] - 1)), hn = Math.max(1, ...hl.map(a => a.length)), hh = rh * (hn > 1 ? 0.8 * hn + 0.2 : 1);
+    hl.forEach((ls, j) => ls.forEach((t, k) => { const f = Math.min(fh, (widths[j] - 1) / Math.max(1, t.length * 0.68)); T(xs[j] + 0.5, y + (k + 1) * (hh / hn) - 0.6, t, f, { it: true }); }));
+    L(x, y, x + W, y, 'k', 0.15);
+    rows.forEach((row, i) => { const yy = y + hh + i * rh; L(x, yy, x + W, yy, 'k', 0.15); row.forEach((v, j) => { const f = Math.min(fh, (widths[j] - 1) / Math.max(1, String(v).length * 0.68)); T(xs[j] + 0.5, yy + rh - 0.7, v, f, { it: true }); }); });
+    const yE = y + hh + rows.length * rh;
+    L(x, yE, x + W, yE, 'k', 0.15);
+    xs.forEach(xx => L(xx, y, xx, yE, 'k', 0.15));
+    return yE;
   };
   const pkText = x => `ПК${Math.floor(x / 100)}+${(x % 100).toFixed(2)}`;
   let yl = table(14, 230, 'Данные по участкам', ['Номер', 'Название', 'Начало', 'Конец', 'Уклон', 'Коэф-нт шерох'],
@@ -100,7 +130,7 @@ function hydroSheetBuild(r, m) {
   table(144, 230, 'Данные по участку 1', ['Уровень, м', 'Площадь W', 'Ширина b', 'Глубина H', 'Скор. Vср', 'Расход Q'],
     s1.filter((c, i) => (m.chartPart0 || m.curvePart0) ? (i % step === 0 || i === s1.length - 1) : true).map(c => [hsF(c.H), hsF(c.W), hsF(c.B), hsF(c.h), hsF(c.V), hsF(c.Q)]), [10, 10, 9.5, 9.5, 9.5, 9.5]);
   T(200, 293, 'Вычисление коэффициента Шези производилось с использованием степенного коэффициента 1/6 — формула Маннинга', 1.9, { a: 'end' });
-  return { prims: P, denH, denV };
+  return { prims: P, denH, denV, fitH, fitV, warn };
 }
 
 // ── вывод ──
@@ -136,7 +166,8 @@ function hydroSheetDxf(sheet) {
     else if (p.t === 'circ') s += G(0, 'CIRCLE') + G(8, lay) + G(62, col) + G(10, p.x.toFixed(3)) + G(20, Y(p.y)) + G(30, 0) + G(40, p.r);
     else if (p.t === 'text') {
       const al = p.a === 'middle' ? 1 : p.a === 'end' ? 2 : 0;
-      s += G(0, 'TEXT') + G(8, lay) + G(62, col) + G(10, p.x.toFixed(3)) + G(20, Y(p.y)) + G(30, 0) + G(40, (p.h * 0.72).toFixed(3)) + G(1, p.s) + G(50, (-p.rot || 0).toFixed(1));
+      const tx = p.s.replace(/[—–]/g, '-').replace(/…/g, '...').replace(/³/g, '3').replace(/²/g, '2');   // в шрифтах AutoCAD нет — будет «?»
+      s += G(0, 'TEXT') + G(8, lay) + G(62, col) + G(10, p.x.toFixed(3)) + G(20, Y(p.y)) + G(30, 0) + G(40, (p.h * 0.72).toFixed(3)) + G(1, tx) + G(50, (-p.rot || 0).toFixed(1));
       if (al) s += G(72, al) + G(11, p.x.toFixed(3)) + G(21, Y(p.y)) + G(31, 0);
     }
   });

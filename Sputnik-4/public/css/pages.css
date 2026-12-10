@@ -659,6 +659,7 @@ html[data-theme=dark] .hy-seg-chip.on{background:#083344}
 .hy-sec-tools label{display:flex;gap:5px;align-items:center;white-space:nowrap}.hy-sec-tools select{width:auto;padding:3px 6px}
 .hy-sec-tools input[type=checkbox]{width:auto}
 .hy-sec-tools .btn{margin-left:auto}
+.hy-sheet-sc{display:flex;gap:6px 14px;flex-wrap:wrap;margin:6px 0;font-size:12.5px}.hy-sheet-sc label{display:flex;gap:5px;align-items:center}.hy-sheet-sc select{width:auto;padding:3px 6px}
 html[data-theme=dark] button.hy-bs-big:hover{background:#083344}
 @media(max-width:560px){.hy-bs-ch{grid-template-columns:1fr}}
 .hy-vx span{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#0891b2;color:#fff;font:700 10px Arial;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);box-sizing:border-box;cursor:grab}

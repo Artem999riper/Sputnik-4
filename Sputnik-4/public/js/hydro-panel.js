@@ -182,9 +182,19 @@ function hyLevelsResult(r, h) {
     <div class="hyp-chart hyp-zoomable" onclick="hyZoom('profile')" title="Щёлкните — увеличить; под курсором — отметка">${hydroProfileChart(r, h, { w: 640, h: 340 })}</div>
     <div class="hyp-chart hyp-zoomable" onclick="hyZoom('Q')" title="Щёлкните — увеличить">${hydroCurveChart(h, 'Q', { w: 640, h: 360 })}</div>
     <details class="hyp-det"><summary>Кривые площади и скорости</summary><div class="hyp-chart hyp-zoomable" onclick="hyZoom('W')">${hydroCurveChart(h, 'W', { w: 640, h: 360 })}</div><div class="hyp-chart hyp-zoomable" onclick="hyZoom('V')">${hydroCurveChart(h, 'V', { w: 640, h: 360 })}</div></details>
-    <details class="hyp-det"><summary>Лист гидравлического расчёта (как в отчёте)</summary>
+    <details class="hyp-det" ${HY._sheetOpen ? 'open' : ''} ontoggle="HY._sheetOpen=this.open"><summary>Лист гидравлического расчёта (как в отчёте)</summary>
+      <div class="hy-sheet-sc">
+        <label>Масштаб по горизонтали <select onchange="hySheetScale('h',this.value)"><option value="">авто${sheet ? ' (1:' + sheet.fitH + ')' : ''}</option>${HS_DEN_H.map(v => `<option value="${v}" ${+((r.data.sheet || {}).h) === v ? 'selected' : ''}>1:${v}</option>`).join('')}</select></label>
+        <label>по вертикали <select onchange="hySheetScale('v',this.value)"><option value="">авто${sheet ? ' (1:' + sheet.fitV + ')' : ''}</option>${HS_DEN_V.map(v => `<option value="${v}" ${+((r.data.sheet || {}).v) === v ? 'selected' : ''}>1:${v}</option>`).join('')}</select></label></div>
+      ${sheet && sheet.warn.length ? `<div class="hy-wl">${sheet.warn.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : ''}
       <div style="display:flex;gap:6px;margin:6px 0"><button class="btn bs bxs" onclick="hySheetOut('pdf')">🖨 PDF</button><button class="btn bs bxs" onclick="hySheetOut('png')">🖼 PNG</button><button class="btn bs bxs" onclick="hySheetOut('dxf')">📐 DXF</button></div>
       <div class="hy-sheet">${sheet ? hydroSheetSvg(sheet) : ''}</div></details>`;
+}
+// масштаб профиля на листе (пусто — авто, наибольший, при котором помещается)
+function hySheetScale(k, v) {
+  const r = HY.rows.find(x => x.id === HY.card); if (!r) return; const d = r.data = r.data || {};
+  d.sheet = Object.assign({}, d.sheet); if (v) d.sheet[k] = +v; else delete d.sheet[k];
+  HY._sheetOpen = true; hySaveData(r, `Масштаб профиля на листе: ${v ? '1:' + v : 'авто'} по ${k === 'h' ? 'горизонтали' : 'вертикали'}`);
 }
 // ⬇️ Размыв
 function hyStepScour(r) {

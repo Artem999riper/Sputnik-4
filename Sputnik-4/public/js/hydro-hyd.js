@@ -161,7 +161,7 @@ function hySectionTable(pre, note) {
   const r = hySelRow(); if (!r) return; const d = r.data || {};
   const src = pre || (d.section || []).map(p => ({ x: +p.x, Z: +p.Z }));
   const txt = src.map(p => `${(+p.x).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
-  HY._secSt = {}; HY._secNote = note || ''; HY._secOrig = txt;
+  HY._secSt = {}; HY._secNote = note || ''; HY._secOrig = txt; HY._secNoteOrig = d.section_note || '';
   let tf = {}; try { tf = JSON.parse(localStorage.getItem('hydro_prof_tf') || '{}'); } catch (e) {}
   HY._secTf = { step: 0, smooth: 0, keep: tf.keep !== false, lastStep: tf.step || 1, lastSmooth: tf.smooth || 0 };
   showModal('📈 Профиль поперечника', `<div class="hyd">
@@ -174,7 +174,7 @@ function hySectionTable(pre, note) {
       <label>Сглаживание <select id="hy-sec-sm" onchange="_hySecTf()">${HY_SMOOTH.map(([t], i) => `<option value="${i}">${t}</option>`).join('')}</select></label>
       <label title="Края профиля, самая низкая точка (дно) и урезы на уровне воды не сдвигаются"><input type="checkbox" id="hy-sec-keep" ${HY._secTf.keep ? 'checked' : ''} onchange="_hySecTf()"> не трогать дно и урезы</label>
       <span id="hy-sec-tfinfo" class="hyn-note"></span>
-      <button class="btn bp bxs" id="hy-sec-tfok" onclick="_hySecTfApply()" disabled>✓ Применить к профилю</button>
+      <button class="btn bp bxs" id="hy-sec-tfok" onclick="_hySecTfApply()" disabled title="Применить к точкам и сразу сохранить в водоток">✓ Применить и сохранить</button>
       <a href="#" id="hy-sec-undo" onclick="_hySecUndo();return false" style="display:none">вернуть исходный</a>
     </div>
     <div id="hy-sec-prev"></div>
@@ -184,18 +184,8 @@ function hySectionTable(pre, note) {
       <label class="hyd-card"><input type="radio" name="hy-fmt" value="3" onchange="HY._secSt={};hySecPrev()"><b>Пикет · Плюс · Отметка</b><code>0  0.00  7.50\n0  83.00 4.50\n5  71.00 3.31</code><span>как в таблице «Топографические данные по профилю»</span></label></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b style="font-size:12px">Точки поперечника:</b><a href="#" onclick="document.getElementById('hy-sec-txt').value=HY_SEC_EX[(document.querySelector('input[name=hy-fmt]:checked')||{}).value||'2'];HY._secSt={};hySecPrev();return false">вставить пример</a></div>
     <textarea id="hy-sec-txt" rows="8" placeholder="Вставьте сюда столбцы из Excel (Ctrl+V)" oninput="HY._secSt={};hySecPrev()">${esc(txt)}</textarea></details></div>`,
-    [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '📂 Импорт файла…', cls: 'bs', fn: () => hySectionImport() }, { label: '💾 Применить', cls: 'bp', fn: () => {
-      const pts = _hySecPts();
-      if (pts.length < 3) { toast('Нужно не меньше 3 точек', 'err'); return; }
-      const same = (d.section || []).length === pts.length && pts.every((p, i) => Math.abs(p.x - d.section[i].x) < 0.005 && Math.abs(p.Z - d.section[i].Z) < 0.005);
-      if (same && !pre) { closeModal(); return; }
-      r.data = r.data || {}; r.data.section = pts;
-      const was = (r.data.src || {}).section;
-      (r.data.src = r.data.src || {}).section = pre ? 'import' : (was && was !== 'manual' ? was : 'manual');
-      r.data.section_note = pre ? (HY._secNote || '') : (r.data.section_note ? r.data.section_note.replace(/ · правлен вручную$/, '') + ' · правлен вручную' : '');
-      if (pre) delete r.data.section_line;
-      closeModal(); hySaveData(r, `📈 Поперечник: ${plRu(pts.length, 'точка', 'точки', 'точек')}`);
-    } }]);
+    [{ label: 'Отмена', cls: 'bs', fn: _hySecCancel }, { label: '📂 Импорт файла…', cls: 'bs', fn: () => hySectionImport() }, { label: '💾 Сохранить и закрыть', cls: 'bp', fn: () => _hySecSave(true) }]);
+  HY._secPre = !!pre;
   hyWide(900); hySecPrev();
 }
 // предпросмотр шага/сглаживания: оранжевая линия поверх профиля, пока не нажато «Применить к профилю»
@@ -216,17 +206,44 @@ function _hySecTfCalc() {
   document.getElementById('hy-sec-tfok').disabled = !T.prev;
 }
 const _hyZAt = (pts, q) => { if (q <= pts[0].x) return pts[0].Z; for (let i = 1; i < pts.length; i++) if (q <= pts[i].x) { const a = pts[i - 1], b = pts[i]; return a.Z + (b.Z - a.Z) * (q - a.x) / (b.x - a.x || 1); } return pts[pts.length - 1].Z; };
+// сохранить поперечник из окна «Профиль» (close — закрыть окно; how — что сделано, в примечание)
+function _hySecSave(close, how) {
+  const r = hySelRow(); if (!r) return false; const d = r.data = r.data || {};
+  const pts = _hySecPts(), pre = HY._secPre;
+  if (pts.length < 3) { toast('Нужно не меньше 3 точек', 'err'); return false; }
+  const same = (d.section || []).length === pts.length && pts.every((p, i) => Math.abs(p.x - d.section[i].x) < 0.005 && Math.abs(p.Z - d.section[i].Z) < 0.005);
+  if (same && !pre) { if (close) closeModal(); return true; }
+  d.section = pts;
+  const was = (d.src || {}).section;
+  (d.src = d.src || {}).section = pre ? 'import' : (was && was !== 'manual' ? was : 'manual');
+  const base = pre ? (HY._secNote || '') : String(d.section_note || '').replace(/ · (правлен вручную|шаг [^·]+|сглаживание [^·]+)/g, '');
+  d.section_note = how === '' ? HY._secNoteOrig : [base, how || (pre ? '' : 'правлен вручную')].filter(Boolean).join(' · ');   // '' — возврат к исходному
+  if (pre) { delete d.section_line; HY._secPre = false; HY._secNote = d.section_note; }
+  if (close) closeModal();
+  hySaveData(r, `📈 Поперечник сохранён: ${plRu(pts.length, 'точка', 'точки', 'точек')}${how ? ' (' + how + ')' : ''}`);
+  return true;
+}
+// «Отмена» — если точки изменены и не сохранены, спросить
+async function _hySecCancel() {
+  const r = hySelRow(), d = (r && r.data) || {}, pts = _hySecPts();
+  const same = (d.section || []).length === pts.length && pts.every((p, i) => Math.abs(p.x - d.section[i].x) < 0.005 && Math.abs(p.Z - d.section[i].Z) < 0.005);
+  if (!same && pts.length >= 3 && await confirmDlg('Изменения профиля не сохранены. Сохранить?', { okLabel: '💾 Сохранить', cancelLabel: 'Выйти без сохранения', danger: false })) { _hySecSave(true); return; }
+  closeModal();
+}
 function _hySecTfApply() {
   const T = HY._secTf; if (!T.prev) return;
+  const how = [T.step > 0 ? `шаг ${String(T.step).replace('.', ',')} м` : '', T.smooth > 0 ? `сглаживание ${HY_SMOOTH[T.smooth][0]}` : ''].filter(Boolean).join(', ');
   _hySecWrite(T.prev); T.prev = null;
   document.getElementById('hy-sec-step').value = 0; document.getElementById('hy-sec-sm').value = 0; T.step = T.smooth = 0;
   document.getElementById('hy-sec-tfok').disabled = true; document.getElementById('hy-sec-tfinfo').innerHTML = '';
   document.getElementById('hy-sec-undo').style.display = '';
   hySecPrev();
+  _hySecSave(false, how);   // сразу в водоток — листы, DXF и расчёт уровней берут уже новый профиль
 }
 function _hySecUndo() {
   document.getElementById('hy-sec-txt').value = HY._secOrig || ''; HY._secSt = {};
   document.getElementById('hy-sec-undo').style.display = 'none'; _hySecTf(); hySecPrev();
+  _hySecSave(false, '');
 }
 function _hySecPts() {
   const t = document.getElementById('hy-sec-txt'); if (!t) return [];

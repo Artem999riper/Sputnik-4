@@ -236,3 +236,22 @@ test('профиль: шаг точек и сглаживание, дно и у�
   assert.ok(tf.some(p => p.Z === 4.5), 'урез на уровне воды добавлен и сохранён');
   assert.strictEqual(tf[0].Z, noisy[0].Z); assert.strictEqual(tf[tf.length - 1].Z, noisy[100].Z, 'края не сдвинуты');
 });
+
+test('лист: подписи под профилем не теснятся, шапки таблиц переносятся, масштаб задаётся, в DXF нет «—»', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js']);
+  const sec = []; for (let x = 0; x <= 1000; x += 2.5) sec.push({ x, Z: +(5.8 + (x > 300 && x < 380 ? -1.6 * Math.sin((x - 300) / 80 * Math.PI) : 0) + (x > 700 ? (x - 700) / 15 : 0)).toFixed(2) });
+  const m = W.get('hydroManning')({ section: sec, segments: [{ x0: '', x1: '', I: 0.8, n: 0.045 }], Q: { '1%': 40, '5%': 25 } });
+  const build = o => W.get('hydroSheetBuild')({ kind: 'река', num: '3', data: { Uv: 5.2, sheet: o } }, m);
+  const sh = build({});
+  const lbl = sh.prims.filter(q => q.t === 'text' && q.rot === -90 && q.y > 100 && q.y < 106).map(q => q.x).sort((a, b) => a - b);
+  assert.ok(lbl.length > 10 && lbl.length < 60, 'подписей отметок — разумное число: ' + lbl.length);
+  assert.ok(lbl.slice(1).every((x, i) => x - lbl[i] >= 2.4), 'не теснее 2,4 мм');
+  const ords = sh.prims.filter(q => q.t === 'line' && Math.abs(q.x1 - q.x2) < 1e-6 && Math.abs(q.y1 - 97) < 0.01 && Math.abs(q.y2 - 109) < 0.01).length;
+  assert.ok(ords <= lbl.length + 4, 'линии в таблице — только у подписанных точек');
+  const head = sh.prims.filter(q => q.t === 'text' && q.y > 230 && q.y < 236 && q.x > 143).map(q => q.s);
+  assert.ok(head.includes('Уровень,') && head.includes('м'), 'шапка «Уровень, м» перенесена: ' + head.join('|'));
+  assert.deepStrictEqual([build({ h: 5000, v: 200 }).denH, build({ h: 5000, v: 200 }).denV], [5000, 200], 'масштаб задаётся');
+  assert.ok(build({ h: 2000 }).warn.length === 1, 'предупреждение: не помещается на лист');
+  assert.ok(!/[—–…]/.test(W.get('hydroSheetDxf')(sh)), 'в DXF только символы шрифтов AutoCAD');
+});
