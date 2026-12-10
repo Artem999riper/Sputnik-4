@@ -242,8 +242,16 @@ def _acc(down, order):
     return acc
 
 
+def _flow_feat(coords, pts, acc, cell, res, va):
+    pr = {'catchment_km2': round(acc[pts[-1]] * cell / 1e6, 3), 'length_m': round((len(pts) - 1) * res, 1)}
+    if va:   # площадь водосбора в каждой вершине (поиск водотоков на трассе: площадь в месте пересечения)
+        pr['acc_km2'] = [round(acc[k] * cell / 1e6, 4) for k in pts]
+    return {'type': 'Feature', 'properties': pr, 'geometry': {'type': 'LineString', 'coordinates': coords}}
+
+
 def mode_flow(p):
     G = Grid(p, int(p.get('max_cells') or 600_000), min_res=5.0)
+    va = bool(p.get('vertex_acc'))
     down, order = _flow_cached(G, p)
     acc = _acc(down, order)
     cell = G.res ** 2
@@ -273,8 +281,7 @@ def mode_flow(p):
         if len(pts) < 2:
             continue
         coords = [G.to_wgs(*G.xy(*divmod(k, C))) for k in pts]
-        lines.append({'type': 'Feature', 'properties': {'catchment_km2': round(acc[pts[-1]] * cell / 1e6, 3), 'length_m': round((len(pts) - 1) * G.res, 1)},
-                      'geometry': {'type': 'LineString', 'coordinates': coords}})
+        lines.append(_flow_feat(coords, pts, acc, cell, G.res, va))
     # слияния: линии от каждого слияния вниз
     for s in [i for i in range(len(down)) if stream[i] and nup[i] > 1]:
         pts = [s]; i = s
@@ -288,8 +295,7 @@ def mode_flow(p):
             i = d
         if len(pts) >= 2:
             coords = [G.to_wgs(*G.xy(*divmod(k, C))) for k in pts]
-            lines.append({'type': 'Feature', 'properties': {'catchment_km2': round(acc[pts[-1]] * cell / 1e6, 3), 'length_m': round((len(pts) - 1) * G.res, 1)},
-                          'geometry': {'type': 'LineString', 'coordinates': coords}})
+            lines.append(_flow_feat(coords, pts, acc, cell, G.res, va))
     mx = max([f['properties']['catchment_km2'] for f in lines], default=0)
     for f in lines:
         a = f['properties']['catchment_km2']

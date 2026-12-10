@@ -1396,7 +1396,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     try {
       res.json(await demProcessor.terrainAnalysis({ mode: b.mode, bbox, clip: b.clip && b.clip.type === 'Polygon' ? b.clip : null,
         steep: parseFloat(b.steep) || 10, min_area: parseFloat(b.minArea) || 200, threshold_km2: parseFloat(b.threshold_km2) || 0,
-        point: b.point || null, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0 },
+        point: b.point || null, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0, vertex_acc: !!b.vertex_acc },
         (pct, text) => broadcast({ type: 'flood_progress', pct, text })));
     } catch (e) {
       // нет доступа к тайлам ArcticDEM в интернете — понятным текстом вместо вывода GDAL

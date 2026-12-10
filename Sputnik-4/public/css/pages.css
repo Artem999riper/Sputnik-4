@@ -602,6 +602,10 @@ html[data-theme=dark] .hyn-st.ok{background:#14532d;color:#bbf7d0}html[data-them
 body.hy-mode #mtb{left:calc(50vw + (var(--sw) - var(--hyw)) / 2)}
 body.hy-adding #map{outline:3px solid #0891b2;outline-offset:-3px}
 .hyp-add{width:100%;justify-content:center;font-size:13.5px;padding:9px;margin-bottom:10px}
+.hy-fd-t input,.hy-fd-t select{width:100%;padding:2px 5px;font-size:12px}.hy-fd-t td{vertical-align:middle}.hy-fd-t tr{cursor:pointer}.hy-fd-t tr:hover td{background:#ecfeff}.hy-fd-t tr.ex td{opacity:.55}
+.hy-fd-t td.hy-fd-lo{color:#b45309}
+.hy-fd-t tr.cur td{background:#cffafe!important}html[data-theme=dark] .hy-fd-t tr.cur td{background:#164e63!important}
+html[data-theme=dark] .hy-fd-t tr:hover td{background:#083344}
 .hyp-pop .leaflet-popup-content{margin:9px 11px}
 .hpp{width:272px;font-size:12px}.hpp-h{font-weight:800;font-size:13.5px}.hpp-s{color:var(--tx3,#6b7280);font-size:11px;margin-bottom:6px}
 .hpp-r{display:flex;align-items:center;gap:6px;padding:3px 0;border-top:1px solid #eef0f3}

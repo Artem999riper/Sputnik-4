@@ -47,7 +47,7 @@ function hyListPanelHtml() {
   const items = hyOrdered().map(g => (g.route ? `<div class="hy-lg">${esc(g.route)}</div>` : '') + g.items.map(r => `<div class="hyp-it" onclick="hyOpen(${jsq(r.id)})" oncontextmenu="event.preventDefault();hyCtx(event,${jsq(r.id)})" title="Щелчок — карточка · ПКМ — действия">
       <div class="hyp-n">${esc(r.name || 'без названия')}${r.num ? ` <span class="hyp-m">створ ${esc(r.num)}</span>` : ''}</div>
       <div class="hyp-sub">${r.pk ? 'ПК ' + esc(r.pk) : ''}${r.lat == null ? ' <span title="Нет точки на карте">📍?</span>' : ''} ${res(r)}<span style="flex:1"></span>${prog(r)}</div></div>`).join('')).join('');
-  return `<button class="btn bp hyp-add" onclick="hyAddMode(true)">＋ Добавить водоток</button>
+  return `<div style="display:flex;gap:6px"><button class="btn bp hyp-add" onclick="hyAddMode(true)" style="flex:1">＋ Добавить водоток</button><button class="btn bs hyp-add" onclick="hyFindOpen()" title="Найти все пересечения трассы с ручьями и ложбинами по рельефу ArcticDEM" style="flex:1">🔎 Найти на трассе</button></div>
     <div class="hyp-hint">Нажмите <b>«＋ Добавить водоток»</b> и щёлкните на карте место, где трасса пересекает реку или ручей. Название подставится из карты, трасса и пикет — по линии трассы. Дальше карточка проведёт по шагам: место → поперечник → расходы → уровни → размыв.</div>
     ${HY.rows.length ? items : '<div class="empty" style="padding:20px 10px">Водотоков пока нет.</div>'}
     <div class="hyp-foot">
@@ -140,7 +140,7 @@ function hyStepFlow(r) {
   const d = r.data || {}, q = d.qmax || {}, res = hyQmaxOf(r), manual = ['manual', 'import'].includes((d.src || {}).Q);
   const inp = (k, l, ph) => `<div class="fg"><label>${l}</label><input value="${escAttr(q[k] ?? '')}" placeholder="${ph}" onchange="hyQSetF(${jsq(r.id)},'${k}',this.value)"></div>`;
   return hyHelp('Расходы воды 1–10 % обеспеченности считаются по площади водосбора (СП 33-101-2003). Площадь — <b>📡 по рельефу</b> от точки створа или введите. Если расходы уже посчитаны в другой программе — введите их вручную.') + `
-    <div class="fg"><label>Площадь водосбора, км²${(q.src || {}).A === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : ''}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.A ?? '')}" onchange="hyQSetF(${jsq(r.id)},'A',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hyBasin(${jsq(r.id)})">📡 По рельефу</button></div></div>
+    <div class="fg"><label>Площадь водосбора, км²${(q.src || {}).A === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : (q.src || {}).A === 'flowest' ? ' <span class="hy-src" title="Найдено поиском на трассе: площадь в полосе расчёта, обычно занижена — уточните «📡 По рельефу»">≈ оценка по линиям стока</span>' : ''}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.A ?? '')}" onchange="hyQSetF(${jsq(r.id)},'A',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hyBasin(${jsq(r.id)})">📡 По рельефу</button></div></div>
     ${hyBasinBlock(r)}
     <details class="hyp-det"><summary>Поправки (озёра, болота, леса, KCv)</summary><div class="hy-grid3">${inp('KCv', 'KCv', res.ok ? String(res.KCv) : 'авто')}${inp('fo', 'Озёрность fо, %', '0')}${inp('fb', 'Заболоченность fб, %', '0')}${inp('fl', 'Лесистость fл, %', '0')}${inp('do', 'δо', '1')}${inp('db', 'δб', '1')}${inp('dl', 'δл', '1')}</div></details>
     ${manual ? `<div class="hyp-ok">✏️ Расходы введены вручную: <a href="#" onclick="hyQToHyd(${jsq(r.id)},true);return false">считать по площади</a></div>

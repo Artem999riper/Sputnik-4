@@ -255,3 +255,21 @@ test('лист: подписи под профилем не теснятся, ш
   assert.ok(build({ h: 2000 }).warn.length === 1, 'предупреждение: не помещается на лист');
   assert.ok(!/[—–…]/.test(W.get('hydroSheetDxf')(sh)), 'в DXF только символы шрифтов AutoCAD');
 });
+
+test('поиск водотоков на трассе: куски трассы, пересечения с линиями стока, площадь в месте пересечения', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-find.js']);
+  const J = x => JSON.parse(JSON.stringify(x));
+  const route = [[71.90, 68.75], [72.00, 68.75]];   // ~4 км на восток
+  const ch = J(W.get('hyRouteChunks')([{ c: route.concat([[72.10, 68.75]]), pk0: 1000 }], 4000));
+  assert.strictEqual(ch.length, 2); assert.strictEqual(ch[0].s0, 1000); assert.ok(Math.abs(ch[1].s0 - 1000 - 4033) < 30, 'ПК начала второго куска');
+  // линия стока с юга на север через x=71.95, площадь в вершинах 0,1 → 0,3
+  const flow = [[71.95, 68.74], [71.95, 68.76]], X = J(W.get('hyCrossings')(flow, [0.1, 0.3], route, 1000));
+  assert.strictEqual(X.length, 1); assert.ok(Math.abs(X[0].lng - 71.95) < 1e-9 && Math.abs(X[0].lat - 68.75) < 1e-9);
+  assert.ok(Math.abs(X[0].A - 0.2) < 1e-6, 'площадь — по месту пересечения на линии стока');
+  assert.ok(Math.abs(X[0].s - 1000 - 2016) < 20, 'ПК пересечения: ' + X[0].s);
+  assert.strictEqual(J(W.get('hyCrossings')([[71.95, 68.76], [71.96, 68.77]], null, route, 0)).length, 0, 'не пересекает — пусто');
+  const dd = J(W.get('hyDedupe')([{ s: 100, A: 0.1, layer: 'a' }, { s: 130, A: 0.5, layer: 'a' }, { s: 400, A: 0.2, layer: 'a' }], 60));
+  assert.deepStrictEqual(dd.map(c => c.s), [130, 400], 'рядом — одно пересечение, с большей площадью');
+  assert.deepStrictEqual(['ложбина', 'ручей', 'река'], [0.2, 3, 120].map(W.get('hyKindByA')));
+});
