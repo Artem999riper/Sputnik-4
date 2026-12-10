@@ -237,6 +237,7 @@ async function hyFindCreate() {
   const st = document.getElementById('hy-fd-st2'), say = t => { if (st) st.innerHTML = t; };
   document.querySelectorAll('#mft .btn').forEach(b => { b.disabled = true; });
   let num = Math.max(0, ...(HY.rows || []).map(r => parseInt(r.num, 10)).filter(Number.isFinite)), made = 0, secOk = 0;
+  const ids = [];
   for (const [k, c] of sel.entries()) {
     say(`<div class="hyp-ok">⏳ ${k + 1} из ${sel.length}: ${esc(c.name)}${withSec ? ' — поперечник по рельефу…' : ''}</div>`);
     const data = { qmax: { A: c.A != null ? +(+c.A).toFixed(c.A < 1 ? 3 : 2) : undefined, src: { A: 'flowest' } }, src: {} };
@@ -248,8 +249,13 @@ async function hyFindCreate() {
     }
     const body = { site_id: HY.siteId, name: c.name, kind: c.kind, num: String(++num), lat: +c.lat.toFixed(7), lng: +c.lng.toFixed(7), pk: hyPkFmt(Math.round(c.s * 100) / 100), route_name: F.layer, data };
     const j = await fetch(`${API}/hydro/crossings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => null);
-    if (j && j.id) made++;
+    if (j && j.id) { made++; ids.push(j.id); }
   }
   hyFindClose(); await hyLoadRows(); hyRender();
-  toast(`💧 Создано водотоков: ${made}${withSec ? ` · поперечник по рельефу: ${secOk}` : ''}. Площадь — оценка, уточните в «Расходах»`, 'ok');
+  // «↩ Отменить» — удалить все созданные этим нажатием (10 с)
+  if (ids.length) showUndoBar(`💧 Создано водотоков: ${made}${withSec ? ` · с поперечником: ${secOk}` : ''} — площадь оценочная, уточните в «Расходах»`, async () => {
+    for (const id of ids) await fetch(`${API}/hydro/crossings/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (ids.includes(HY.card)) HY.card = null;
+    await hyLoadRows(); hyRender();
+  });
 }

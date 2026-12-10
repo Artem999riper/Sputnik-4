@@ -231,3 +231,15 @@ test('документы сотрудника: добавить, изменит�
   ok(await S.api('POST', '/api/restore', del.body._restore), 'отмена');
   assert.strictEqual((await S.api('GET', `/api/pgk/workers/${wid}/docs`)).body.length, 2);
 });
+
+test('журнал ошибок: обрывы связи одного человека склеиваются в одну строку со счётчиком', async () => {
+  const H = { 'X-User-Name': encodeURIComponent('Связист') };
+  await S.api('DELETE', '/api/admin/errors');
+  for (const t of ['10:00:01 — 10:00:20 (≈19 с)', '11:15:00 — 11:15:40 (≈40 с)', '11:15:00 — 11:15:45 (≈45 с)', '12:30:05 — 12:30:10 (≈5 с)'])
+    await S.api('POST', '/api/client-errors', { message: `Связь с сервером прерывалась: ${t}`, url: '/' }, H);
+  const rows = (await S.api('GET', '/api/admin/errors')).body.rows.filter(r => /Связь с сервером/.test(r.message));
+  assert.strictEqual(rows.length, 1, 'одна строка вместо четырёх');
+  assert.strictEqual(rows[0].count, 3, 'тот же перерыв, пришедший дважды, не считается повторно');
+  assert.ok(/3 раз за сутки/.test(rows[0].message) && /12:30:05/.test(rows[0].message), rows[0].message);
+  assert.ok(/11:15:00 — 11:15:45/.test(rows[0].stack) && /10:00:01/.test(rows[0].stack) && !/11:15:40/.test(rows[0].stack), 'все перерывы — в подробностях');
+});

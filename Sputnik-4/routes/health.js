@@ -38,6 +38,23 @@ function logError(source, message, o = {}) {
     const d = _getDb && _getDb(); if (!d) return;
     _ensure(d);
     const msg = String(message || 'Ошибка').slice(0, 1000), now = new Date().toISOString();
+    // обрывы связи: в тексте — время перерыва, поэтому каждый был новой строкой. Склеиваем: одна строка
+    // на человека/компьютер за сутки, счётчик, последний перерыв в тексте, все перерывы — в подробностях
+    const NET = /^Связь с сервером прерывалась:?\s*/;
+    if (NET.test(msg)) {
+      const per = msg.replace(NET, ''), day = new Date(Date.now() - 864e5).toISOString();
+      const row = get(d, "SELECT id, count, stack FROM error_log WHERE source=? AND message LIKE 'Связь с сервером прерывалась%' AND user_name=? AND COALESCE(ip,'')=? AND COALESCE(last_at,at) >= ? ORDER BY COALESCE(last_at,at) DESC LIMIT 1",
+        [source, String(o.user || '').slice(0, 100), String(o.ip || '').slice(0, 60), day]);
+      if (row) {
+        // тот же перерыв мог прийти дважды (по восстановлении связи и по таймеру) — с тем же началом не считаем заново
+        const prevList = String(row.stack || '').replace(/^[^\n]*Перерывы связи:\n?/, ''), t0 = (per.match(/^\d\d:\d\d:\d\d/) || [''])[0];
+        const same = t0 && prevList.startsWith(t0), n = (row.count || 1) + (same ? 0 : 1);
+        const list = (per + '\n' + (same ? prevList.replace(/^[^\n]*\n?/, '') : prevList)).slice(0, 5800);
+        run(d, 'UPDATE error_log SET count=?, last_at=?, message=?, stack=? WHERE id=?', [n, now, `Связь с сервером прерывалась (${n} раз за сутки), последний раз: ${per}`.slice(0, 1000), ('Сервер не отвечал этому браузеру (перезапуск, выключен, перегружен или сеть). Перерывы связи:\n' + list).slice(0, 6000), row.id]);
+        return;
+      }
+      o = Object.assign({}, o, { stack: 'Сервер не отвечал этому браузеру (перезапуск, выключен, перегружен или сеть). Перерывы связи:\n' + per });
+    }
     const key = source + '|' + msg + '|' + (o.url || '') + '|' + (o.user || '') + '|' + (o.ip || '');
     const prev = _seen.get(key);
     if (prev && Date.now() - prev.t < 600000) {
