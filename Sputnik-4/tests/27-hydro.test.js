@@ -273,3 +273,22 @@ test('поиск водотоков на трассе: куски трассы, 
   assert.deepStrictEqual(dd.map(c => c.s), [130, 400], 'рядом — одно пересечение, с большей площадью');
   assert.deepStrictEqual(['ложбина', 'ручей', 'река'], [0.2, 3, 120].map(W.get('hyKindByA')));
 });
+
+test('проверка правдоподобия: замечания и состояние водотока', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-check.js']);
+  const HY = W.get('HY'); HY.norms = W.get('hydroNorms')({});
+  const chk = r => JSON.parse(JSON.stringify(W.get('hyChecks')(r))).map(x => x.step + ':' + x.lvl + ':' + x.text);
+  const sec = [[0, 7.5], [83, 4.5], [324, 4], [571, 3.31], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
+  // нормальный водоток — замечаний нет
+  const ok = { id: 'a', kind: 'ручей', data: { section: sec, Uv: 3.6, Q: { '1%': 4.9, '5%': 4 }, src: { Q: 'manual' }, segments: [{ x0: '', x1: '', I: 1.2, n: 0.05 }], qmax: { A: 12 } } };
+  assert.deepStrictEqual(chk(ok), []);
+  // всё плохо
+  const bad = { id: 'b', kind: 'река', data: { section: sec, Uv: 3.0, Q: { '1%': 3, '5%': 4 }, src: { Q: 'manual' }, segments: [{ x0: '', x1: '', I: 45, n: 0.5 }], qmax: { A: 0.3, src: { A: 'flowest' } } } };
+  const t = chk(bad).join('\n');
+  assert.ok(/scour:err:Уровень воды 3.00 не выше/.test(t), 'уровень ниже дна');
+  assert.ok(/flow:err:Q5% \(4\) больше Q1%/.test(t), 'расходы не по убыванию');
+  assert.ok(/мала для реки/.test(t) && /оценка по линиям стока/.test(t), 'площадь и тип');
+  assert.ok(/шероховатость n = 0.5/.test(t) && /уклон 45 ‰/.test(t), 'n и уклон');
+  assert.strictEqual(W.get('hyStatus')(ok), 'todo', 'без расчёта размыва — «не рассчитан»');
+});

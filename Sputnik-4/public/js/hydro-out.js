@@ -48,7 +48,9 @@ function hyOutHtml() {
   let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_dxf') || '{}'); } catch (e) {}
   const row = (k, what, btns, rk) => `<tr><td style="white-space:normal"><div style="font-size:11px;color:var(--tx3)">${what}</div>
       <input value="${escAttr(hyTitle(k))}" onchange="hyTitleSet('${k}',this.value)" style="width:100%;font-size:12px;padding:3px 5px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx)" title="Заголовок в документе — можно дописать номер приложения своего отчёта">${rk ? hyReadyHtml(rk) : ''}</td><td style="vertical-align:top;padding-top:16px">${btns}</td></tr>`;
-  return `<div class="vl-hint">Заголовок каждого документа можно поправить под свой отчёт (например, дописать «Приложение Г»). Программа его запомнит.</div>
+  const wr = HY.rows.filter(r => hyChecks(r).length);
+  return `${wr.length ? `<div class="hy-wl">⚠ Замечания проверки у ${plRu(wr.length, 'водотока', 'водотоков', 'водотоков')}: ${wr.slice(0, 6).map(r => `<a href="#" onclick="closeModal();hyOpen(${jsq(r.id)});return false">${esc(r.name || 'без названия')}${r.num ? ' (' + esc(r.num) + ')' : ''}</a>`).join(', ')}${wr.length > 6 ? '…' : ''} — посмотрите перед выгрузкой.</div>` : ''}
+    <div class="vl-hint">Заголовок каждого документа можно поправить под свой отчёт (например, дописать «Приложение Г»). Программа его запомнит.</div>
     <table class="hy-tbl" style="width:100%">
       ${row('qmaxG', 'Максимальные расходы — водотоки', B("hyExportQ('G','xlsx')", '📤 Excel') + ' ' + B("hyExportQ('G','docx')", '📄 Word'), 'qmaxG')}
       ${row('qmaxD', 'Максимальные расходы — ложбины', B("hyExportQ('D','xlsx')", '📤 Excel') + ' ' + B("hyExportQ('D','docx')", '📄 Word'), 'qmaxD')}

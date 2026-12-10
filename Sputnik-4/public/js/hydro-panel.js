@@ -46,10 +46,10 @@ function hyListPanelHtml() {
   const res = r => { const s = hyScourOf(r); return s.ok ? `<span class="hyp-res">размыв ${hyF(s.hr)} м</span>` : ''; };
   const items = hyOrdered().map(g => (g.route ? `<div class="hy-lg">${esc(g.route)}</div>` : '') + g.items.map(r => `<div class="hyp-it" onclick="hyOpen(${jsq(r.id)})" oncontextmenu="event.preventDefault();hyCtx(event,${jsq(r.id)})" title="Щелчок — карточка · ПКМ — действия">
       <div class="hyp-n">${esc(r.name || 'без названия')}${r.num ? ` <span class="hyp-m">створ ${esc(r.num)}</span>` : ''}</div>
-      <div class="hyp-sub">${r.pk ? 'ПК ' + esc(r.pk) : ''}${r.lat == null ? ' <span title="Нет точки на карте">📍?</span>' : ''} ${res(r)}<span style="flex:1"></span>${prog(r)}</div></div>`).join('')).join('');
+      <div class="hyp-sub"><span class="hyp-stat" style="background:${HY_STATUS_COL[hyStatus(r)]}" title="${{ todo: 'не рассчитан', warn: 'рассчитан, есть замечания', ok: 'рассчитан, замечаний нет' }[hyStatus(r)]}"></span>${r.pk ? 'ПК ' + esc(r.pk) : ''}${r.lat == null ? ' <span title="Нет точки на карте">📍?</span>' : ''} ${res(r)}${(n => (n ? ` <span class="hyp-warn" title="Замечания проверки — в карточке">⚠ ${n}</span>` : ''))(hyChecks(r).length)}<span style="flex:1"></span>${prog(r)}</div></div>`).join('')).join('');
   return `<div style="display:flex;gap:6px"><button class="btn bp hyp-add" onclick="hyAddMode(true)" style="flex:1">＋ Добавить водоток</button><button class="btn bs hyp-add" onclick="hyFindOpen()" title="Найти все пересечения трассы с ручьями и ложбинами по рельефу ArcticDEM" style="flex:1">🔎 Найти на трассе</button></div>
     <div class="hyp-hint">Нажмите <b>«＋ Добавить водоток»</b> и щёлкните на карте место, где трасса пересекает реку или ручей. Название подставится из карты, трасса и пикет — по линии трассы. Дальше карточка проведёт по шагам: место → поперечник → расходы → уровни → размыв.</div>
-    ${HY.rows.length ? items : '<div class="empty" style="padding:20px 10px">Водотоков пока нет.</div>'}
+    ${HY.rows.length ? `<div class="hyp-legend"><span><i style="background:${HY_STATUS_COL.todo}"></i>не рассчитан</span><span><i style="background:${HY_STATUS_COL.warn}"></i>есть замечания</span><span><i style="background:${HY_STATUS_COL.ok}"></i>готов</span></div>` + items : '<div class="empty" style="padding:20px 10px">Водотоков пока нет.</div>'}
     <div class="hyp-foot">
       <button class="btn bs bsm" onclick="hyImportOpen()" title="Список створов и исходные данные из Excel или таблицы прошлого отчёта">📥 Загрузить список из Excel</button>
       ${HY.rows.length ? '<button class="btn bs bsm" onclick="hySummaryOpen()" title="Все водотоки в таблицах">📋 Сводные таблицы</button>' : ''}
@@ -89,6 +89,7 @@ function hyCardHtml(r) {
   return `<div class="hyp-back"><a href="#" onclick="hyClose();return false">← Все водотоки</a></div>
     <div class="hyp-title">${esc(r.name || 'Водоток')}</div>
     <div class="hyp-sub2">${[r.num && 'створ ' + esc(r.num), r.pk && 'ПК ' + esc(r.pk), r.route_name && esc(r.route_name)].filter(Boolean).join(' · ') || '&nbsp;'}</div>
+    ${hyChecksHtml(r)}
     <div class="hyp-steps">${nav}</div>
     <div class="hyp-stepbody">${B(r)}</div>
     <div class="hyp-nav">${prev ? `<button class="btn bs bsm" onclick="hyGo('${prev[0]}')">← ${prev[2]}</button>` : '<span></span>'}${next ? `<button class="btn bp bsm" onclick="hyGo('${next[0]}')">${next[2]} →</button>` : `<button class="btn bp bsm" onclick="hyClose()">Готово ✓</button>`}</div>`;
@@ -354,7 +355,7 @@ function hyMarkers() {
   if (typeof map === 'undefined' || !map || !document.body.classList.contains('hy-mode')) return;
   try { if (HY.mapLayer) map.removeLayer(HY.mapLayer); } catch (e) {}
   HY.mapLayer = L.layerGroup(HY.rows.filter(r => r.lat != null).map(r => {
-    const s = hyScourOf(r), on = r.id === HY.card, col = s.ok ? '#16a34a' : hySectionOf(r.data || {}).length ? '#d97706' : '#0891b2';
+    const on = r.id === HY.card, col = HY_STATUS_COL[hyStatus(r)];   // красный — не рассчитан, жёлтый — есть замечания, зелёный — готов
     return L.circleMarker([r.lat, r.lng], { radius: on ? 10 : 7, color: on ? '#111827' : '#fff', weight: on ? 3 : 2, fillColor: col, fillOpacity: 1, bubblingMouseEvents: false })
       .bindTooltip(`💧 ${esc(r.name || 'водоток')}`, { permanent: true, direction: 'right', className: 'mlbl', offset: [8, 0] })
       .on('mouseover', function () { if (HY._hoverPop) map.closePopup(HY._hoverPop); HY._hoverPop = L.popup({ closeButton: false, autoPan: false, className: 'hyp-pop', offset: [0, -8], maxWidth: 320 }).setLatLng(this.getLatLng()).setContent(hyHoverHtml(r)).openOn(map); })
@@ -385,6 +386,7 @@ function hyHoverHtml(r) {
     ${row('levels', '🌊', 'Уровни', h && h.ok && h.levels['5%'] ? `H5% = ${hyF(h.levels['5%'].H)} мБС` : nd)}
     ${row('scour', '⬇️', 'Размыв', s.ok ? `<b>${hyF(s.hr)} м</b> (до ${hyF(s.Hr)})` : nd)}
     ${row('bank', '↔️', 'Берега', b ? (b.ok ? `Lб = ${b.L.map(x => hyF(x.L, 1)).join(' / ')} м` : nd) : '<span class="hpp-no">не нужно</span>')}
+    ${(c => (c.length ? `<div class="hpp-chk">⚠ ${c.slice(0, 3).map(x => esc(x.text)).join('<br>⚠ ')}${c.length > 3 ? `<br>…и ещё ${c.length - 3}` : ''}</div>` : ''))(hyChecks(r))}
     <div class="hpp-f">Щёлкните — открыть карточку</div></div>`;
 }
 // название и тип водотока — из OSM рядом с точкой (до 300 м); без сети — пусто
