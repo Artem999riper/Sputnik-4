@@ -164,16 +164,22 @@ function hyStepLevels(r) {
   const need = [!sec.length && ['section', 'поперечник'], !(q && q['5%'] != null) && ['flow', 'расходы']].filter(Boolean);
   const segs = (d.segments && d.segments.length) ? d.segments : [{ name: '1', x0: '', x1: '', I: '', n: '' }], pk = x => (x === '' || x == null ? '' : hyPkFmt(+x));
   const h = hyHydOf(r);
-  return hyHelp('По поперечнику, уклону и шероховатости русла строится кривая расходов (Маннинг), и по ней находятся уровни воды и скорости 1–10 %. Уклон можно снять <b>📡 по рельефу</b> вдоль русла.') +
+  return hyHelp('По поперечнику, уклону и шероховатости русла строится кривая расходов (Маннинг), и по ней находятся уровни воды и скорости 1–10 %. Уклон: <b>🌊 Авто</b> — сам по линии стока у створа, <b>📡</b> — линия вдоль русла на карте, или введите число вручную. Линию уклона можно поправить на карте, перетаскивая точки.') +
     (need.length ? `<div class="hyp-todo">Сначала нужно: ${need.map(([k, t]) => `<a href="#" onclick="hyGo('${k}');return false">${t}</a>`).join(', ')}.</div>` : '') + `
     ${segs.map((g, i) => `<div class="hyp-seg"><div class="hyp-seg-h"><b>Участок ${i + 1}</b><input value="${escAttr(g.name && g.name !== String(i + 1) ? g.name : '')}" placeholder="название (русло, пойма…)" onchange="hySegSet(${i},'name',this.value)">${segs.length > 1 ? `<button class="btn bs bxs" onclick="hySegDel(${i})" title="Убрать участок">✕</button>` : ''}</div>
       <div class="hy-grid">
         <div class="fg"><label>От ПК</label><div style="display:flex;gap:4px"><input value="${escAttr(pk(g.x0))}" placeholder="${sec.length ? 'начало ' + pk(sec[0].x) : 'начало'}" onchange="hySegSet(${i},'x0',this.value)" style="flex:1;min-width:0"><button class="btn bs bsm" onclick="hySegPick(${i},'x0')" title="Выбрать на профиле: у курсора виден ПК">📈</button></div></div>
         <div class="fg"><label>До ПК</label><div style="display:flex;gap:4px"><input value="${escAttr(pk(g.x1))}" placeholder="${sec.length ? 'конец ' + pk(sec[sec.length - 1].x) : 'конец'}" onchange="hySegSet(${i},'x1',this.value)" style="flex:1;min-width:0"><button class="btn bs bsm" onclick="hySegPick(${i},'x1')" title="Выбрать на профиле: у курсора виден ПК">📈</button></div></div>
-        <div class="fg"><label>Уклон водной поверхности, ‰</label><div style="display:flex;gap:4px"><input value="${escAttr(g.I ?? '')}" placeholder="например 1.5" onchange="hySegSet(${i},'I',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hySlopeFromMap(${i})" title="Уклон по рельефу: линия вдоль русла на карте">📡</button></div></div>
+        <div class="fg"><label>Уклон водной поверхности, ‰${_hySlSrc(d, i, g)}</label><div style="display:flex;gap:4px"><input value="${escAttr(g.I ?? '')}" placeholder="например 1.5" onchange="hySegSet(${i},'I',this.value)" style="flex:1" title="Можно ввести вручную"><button class="btn bs bsm" onclick="hySlopeAuto(${i})" title="Автоматически: линия стока по рельефу у створа, отметки вдоль русла ± 150–600 м">🌊 Авто</button><button class="btn bs bsm" onclick="hySlopeFromMap(${i})" title="Провести линию вдоль русла на карте самому">📡</button></div></div>
         <div class="fg"><label>Шероховатость n</label><input value="${escAttr(g.n ?? '')}" placeholder="0.04" onchange="hySegSet(${i},'n',this.value)"></div></div></div>`).join('')}
     <div class="vl-hint"><a href="#" onclick="hySegAdd();return false">＋ ещё участок</a> — если пойма и русло разные (своя шероховатость). Пусто в «от/до» — весь поперечник. n: чистое русло 0,03–0,04, извилистое/заросшее 0,05–0,08, пойма с кустарником 0,1–0,2.</div>
     ${h && h.ok ? hyLevelsResult(r, h) : h && h.warnings.length ? `<div class="hy-wl">${h.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>` : ''}`;
+}
+// подпись источника уклона участка
+function _hySlSrc(d, i, g) {
+  const v = ((d && d.src) || {})['I' + i]; if (g.I === '' || g.I == null) return '';
+  const t = v === 'flowauto' ? '🌊 по линии стока' : v === 'sputnik' ? '📡 по линии на карте' : v === 'manual' ? '✏️ вручную' : '';
+  return t ? ` <span class="hy-src"${g.slope_len ? ` title="линия ${g.slope_len} м, перепад ${hyF(g.slope_dz)} м"` : ''}>${t}</span>` : '';
 }
 function hyLevelsResult(r, h) {
   const lv = HY_P.filter(p => h.levels[p]);

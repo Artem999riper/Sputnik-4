@@ -39,7 +39,7 @@ function hySegSet(i, k, v) {
   d.segments = (d.segments && d.segments.length) ? d.segments : [{ name: '1' }];
   const s = d.segments[i]; if (!s) return;
   s[k] = k === 'name' ? v : k === 'x0' || k === 'x1' ? hyParseX(v) : (v.trim() === '' ? '' : +v.replace(',', '.'));
-  if (k === 'I') (d.src = d.src || {})['I' + i] = 'manual';
+  if (k === 'I') { (d.src = d.src || {})['I' + i] = 'manual'; delete s.slope_line; delete s.slope_how; delete s.slope_len; delete s.slope_dz; }   // введён руками — линия на карте больше не источник
   hySaveData(r);
 }
 // 📈 границы участка по профилю: мышь по профилю или по оси — у курсора ПК, щелчок — «от ПК», затем «до ПК»
@@ -554,19 +554,45 @@ function hySectionFromMap() {
 }
 function hySlopeFromMap(i) {
   const r = hySelRow(); if (!r) return;
-  hyDrawLine('📡 <b>Уклон:</b> ставьте точки <b>по середине реки вдоль течения</b> — сверху вниз, участок 300–1000 м через створ. По отметкам воды вдоль этой линии посчитается уклон.', ll => { if (ll) hySlopeApply(r, i, ll); });
+  hyDrawLine('📡 <b>Уклон:</b> ставьте точки <b>по середине реки вдоль течения</b> — сверху вниз, участок 300–1000 м через створ. По отметкам воды вдоль этой линии посчитается уклон.', ll => { if (ll) hySlopeApply(r, i, ll, 'sputnik'); });
 }
-// уклон по рельефу вдоль линии (МНК по отметкам — рельеф над водой шумный); линия сохраняется в участке
-async function hySlopeApply(r, i, ll) {
-  toast('⏳ Уклон по рельефу…', 'ok');
+// уклон по рельефу вдоль линии (МНК по отметкам — рельеф над водой шумный)
+async function hySlopeCalc(ll) {
   const s = await hySampleLine(ll, 5);
-  if (s.noServer || s.pts.length < 3) { toast(s.noServer ? 'Рельеф недоступен на сервере — введите уклон вручную' : 'По этой линии нет данных рельефа — введите уклон вручную', 'err'); return; }
+  if (s.noServer || s.pts.length < 3) return { err: s.noServer ? 'Рельеф недоступен на сервере' : 'По этой линии нет данных рельефа' };
   const n = s.pts.length, mx = s.pts.reduce((a, p) => a + p.x, 0) / n, mz = s.pts.reduce((a, p) => a + p.Z, 0) / n;
   const k = s.pts.reduce((a, p) => a + (p.x - mx) * (p.Z - mz), 0) / (s.pts.reduce((a, p) => a + (p.x - mx) ** 2, 0) || 1);
-  const I = +Math.abs(k * 1000).toFixed(2);
+  return { I: +Math.abs(k * 1000).toFixed(2), len: Math.round(s.len), dz: +(Math.abs(k) * s.len).toFixed(2) };
+}
+// линия сохраняется в участке (правится на карте); how — источник: sputnik (линия руками) / flowauto (по линии стока)
+async function hySlopeApply(r, i, ll, how) {
+  toast('⏳ Уклон по рельефу…', 'ok');
+  const c = await hySlopeCalc(ll);
+  if (c.err) { toast(c.err + ' — введите уклон вручную', 'err'); return; }
   const d = r.data = r.data || {}; d.segments = (d.segments && d.segments.length) ? d.segments : [{ name: '1' }];
-  d.segments[i] = Object.assign(d.segments[i] || {}, { I, slope_line: ll, slope_len: Math.round(s.len), slope_dz: +(Math.abs(k) * s.len).toFixed(2) }); (d.src = d.src || {})['I' + i] = 'sputnik';
-  hySaveData(r, `📡 Уклон по рельефу: ${I} ‰ (линия ${hyF(s.len, 0)} м) — точки линии можно двигать на карте`);
+  const sg = d.segments[i] = d.segments[i] || {};
+  how = how || 'sputnik';
+  Object.assign(sg, { I: c.I, slope_line: ll, slope_len: c.len, slope_dz: c.dz, slope_how: how }); (d.src = d.src || {})['I' + i] = how;
+  hySaveData(r, `${how === 'flowauto' ? '🌊 Уклон по линии стока' : '📡 Уклон по рельефу'}: ${c.I} ‰ (линия ${hyF(c.len, 0)} м) — точки линии можно двигать на карте, уклон можно ввести и вручную`);
+}
+// 🌊 уклон без рисования: линия стока по рельефу у створа (как в «Найти на трассе») → ± L вдоль русла.
+// Площадь в линиях считается только внутри квадрата расчёта (верховья за краем не видны) — порог берём малый.
+async function hySlopeAuto(i) {
+  const r = hySelRow(); if (!r) return;
+  if (r.lat == null) { toast('У водотока нет точки на карте', 'err'); return; }
+  const A = +((r.data || {}).qmax || {}).A || 0, half = hySlopeHalf(A), w = (half + 700) / 1000;
+  const dLat = w / 111.32, dLng = w / (111.32 * Math.cos(r.lat * Math.PI / 180));
+  const bbox = { minLng: r.lng - dLng, maxLng: r.lng + dLng, minLat: r.lat - dLat, maxLat: r.lat + dLat };
+  toast('⏳ Линии стока у створа…', 'ok');
+  let j = {};
+  try { const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'flow', bbox, threshold_km2: A ? Math.min(0.05, Math.max(0.005, A * 0.05)) : 0.02, vertex_acc: true }) });
+    j = await resp.json().catch(() => ({})); if (!resp.ok) throw new Error(j.error || 'ошибка сервера'); }
+  catch (e) { toast('Линии стока не получены: ' + e.message + ' — поставьте уклон линией 📡 или вручную', 'err'); return; }
+  const feats = (j.lines && j.lines.features) || [], f = hyFlowNearest(feats, r.lat, r.lng, 150);
+  if (!f) { toast('У створа (± 150 м) нет линии стока — поставьте уклон линией 📡 или вручную', 'err'); return; }
+  const ll = hyFlowSlice(hyFlowPath(feats, f), r.lat, r.lng, half);
+  if (!ll) { toast('Линия стока слишком короткая — поставьте уклон линией 📡 или вручную', 'err'); return; }
+  hySlopeApply(r, i, ll, 'flowauto');
 }
 // линии уклона на карте (шаг «Уровни»): перетаскивание точки → уклон пересчитывается
 function hySlopeLayer(r) {
@@ -574,12 +600,12 @@ function hySlopeLayer(r) {
   const g = L.layerGroup();
   segs.forEach((sg, i) => {
     if (!sg.slope_line || sg.slope_line.length < 2) return;
-    const ll = sg.slope_line.map(p => p.slice()), pl = L.polyline(ll, { color: '#7c3aed', weight: 3 }).bindTooltip(`уклон${segs.length > 1 ? ' участка ' + (i + 1) : ''}: ${hyF(sg.I)} ‰${sg.slope_len ? ` · ${sg.slope_len} м` : ''}`, { permanent: true, direction: 'center', className: 'mlbl' });
+    const ll = sg.slope_line.map(p => p.slice()), pl = L.polyline(ll, { color: '#7c3aed', weight: 3 }).bindTooltip(`${sg.slope_how === 'flowauto' ? '🌊 ' : ''}уклон${segs.length > 1 ? ' участка ' + (i + 1) : ''}: ${hyF(sg.I)} ‰${sg.slope_len ? ` · ${sg.slope_len} м` : ''}`, { permanent: true, direction: 'center', className: 'mlbl' });
     g.addLayer(pl);
     ll.forEach((p, k) => {
       const m = L.marker(p, { draggable: true, title: 'Перетащите — уклон пересчитается', icon: L.divIcon({ className: 'hy-vx hy-vx2', html: `<span>${k === 0 ? '▲' : k === ll.length - 1 ? '▼' : k + 1}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }) });
       m.on('drag', ev => { const q = ev.target.getLatLng(); ll[k] = [q.lat, q.lng]; pl.setLatLngs(ll); });
-      m.on('dragend', () => hySlopeApply(r, i, ll));
+      m.on('dragend', () => hySlopeApply(r, i, ll, 'sputnik'));
       g.addLayer(m);
     });
   });

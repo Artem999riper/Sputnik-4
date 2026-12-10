@@ -110,6 +110,60 @@ function hyFindOpen() {
 function hyFindHiOff() { if (HY._fdHi) { try { map.removeLayer(HY._fdHi); } catch (e) {} HY._fdHi = null; } }
 const _hyLen = c => { const { kx, ky } = _hyM(c[0][1]); let s = 0; for (let i = 1; i < c.length; i++) s += Math.hypot((c[i][0] - c[i - 1][0]) * kx, (c[i][1] - c[i - 1][1]) * ky); return s; };
 
+// ── уклон по линии стока ──
+// длина линии уклона в каждую сторону от створа по площади водосбора (км²): у малых — короче
+const hySlopeHalf = A => (A > 0 && A < 0.5 ? 150 : A > 0 && A < 10 ? 250 : A >= 100 ? 600 : 400);
+const _hyFK = q => q[0].toFixed(6) + ',' + q[1].toFixed(6);
+// линии стока режутся на слияниях — склеиваем: вниз — линия, что начинается в нашем конце;
+// вверх — та из впадающих в наше начало, у которой площадь больше (главное русло)
+function hyFlowPath(feats, f) {
+  const acc = f => (f.properties || {}).acc_km2 || null, cs = f => f.geometry.coordinates;
+  let c = cs(f).slice(), a = acc(f) ? acc(f).slice() : null; const used = new Set([f]);
+  for (let k = 0; k < 50; k++) {   // вниз
+    const end = _hyFK(c[c.length - 1]), n = feats.find(g => !used.has(g) && _hyFK(cs(g)[0]) === end); if (!n) break;
+    used.add(n); c = c.concat(cs(n).slice(1)); a = a && acc(n) ? a.concat(acc(n).slice(1)) : null;
+  }
+  for (let k = 0; k < 50; k++) {   // вверх
+    const st = _hyFK(c[0]), up = feats.filter(g => !used.has(g) && _hyFK(cs(g)[cs(g).length - 1]) === st);
+    if (!up.length) break;
+    const n = up.sort((x, y) => ((y.properties || {}).catchment_km2 || 0) - ((x.properties || {}).catchment_km2 || 0))[0];
+    used.add(n); c = cs(n).slice(0, -1).concat(c); a = a && acc(n) ? acc(n).slice(0, -1).concat(a) : null;
+  }
+  return { c, a };
+}
+// ближайшая к точке линия стока (не дальше dmax м); при равных — с большей площадью
+function hyFlowNearest(feats, lat, lng, dmax) {
+  const { kx, ky } = _hyM(lat); let best = null, bd = Infinity;
+  feats.forEach(f => {
+    const c = f.geometry.coordinates; let d = Infinity;
+    for (let i = 1; i < c.length; i++) {
+      const ax = (c[i - 1][0] - lng) * kx, ay = (c[i - 1][1] - lat) * ky, bx = (c[i][0] - lng) * kx, by = (c[i][1] - lat) * ky;
+      const L2 = (bx - ax) ** 2 + (by - ay) ** 2, t = L2 ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / L2)) : 0;
+      d = Math.min(d, Math.hypot(ax + (bx - ax) * t, ay + (by - ay) * t));
+    }
+    const sc = d - Math.log10(1 + ((f.properties || {}).catchment_km2 || 0)) * 10;   // крупное русло рядом важнее мелкой ложбины
+    if (d <= dmax && sc < bd) { bd = sc; best = f; }
+  });
+  return best;
+}
+// кусок пути ± half м вдоль русла от ближайшего к точке места: [[lat,lng],…] сверху вниз по течению
+function hyFlowSlice(path, lat, lng, half) {
+  const c = path.c; if (!c || c.length < 2) return null;
+  const { kx, ky } = _hyM(lat), P = q => [(q[0] - lng) * kx, (q[1] - lat) * ky];
+  const s = [0]; for (let i = 1; i < c.length; i++) { const [ax, ay] = P(c[i - 1]), [bx, by] = P(c[i]); s.push(s[i - 1] + Math.hypot(bx - ax, by - ay)); }
+  let s0 = 0, bd = Infinity;
+  for (let i = 1; i < c.length; i++) {
+    const [ax, ay] = P(c[i - 1]), [bx, by] = P(c[i]), L2 = (bx - ax) ** 2 + (by - ay) ** 2, t = L2 ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / L2)) : 0;
+    const d = Math.hypot(ax + (bx - ax) * t, ay + (by - ay) * t); if (d < bd) { bd = d; s0 = s[i - 1] + (s[i] - s[i - 1]) * t; }
+  }
+  const tot = s[s.length - 1]; let a = s0 - half, b = s0 + half;
+  if (a < 0) { b = Math.min(tot, b - a); a = 0; } if (b > tot) { a = Math.max(0, a - (b - tot)); b = tot; }   // у края — сдвигаем окно
+  if (b - a < 60) return null;
+  const at = x => { let i = 1; while (i < c.length - 1 && s[i] < x) i++; const u = (x - s[i - 1]) / ((s[i] - s[i - 1]) || 1); return [c[i - 1][1] + (c[i][1] - c[i - 1][1]) * u, c[i - 1][0] + (c[i][0] - c[i - 1][0]) * u]; };
+  const out = [at(a)]; for (let i = 0; i < c.length; i++) if (s[i] > a && s[i] < b) out.push([c[i][1], c[i][0]]); out.push(at(b));
+  // слишком много вершин (шаг сетки) — для правки на карте хватит ~8
+  const k = Math.ceil(out.length / 8); return k > 1 ? out.filter((q, i) => i % k === 0 || i === out.length - 1) : out;
+}
 async function hyFindRun() {
   const lid = document.getElementById('hy-fd-l').value, w = +document.getElementById('hy-fd-w').value, thr = +document.getElementById('hy-fd-t').value;
   try { localStorage.setItem('hydro_find', JSON.stringify({ layer: lid, w, t: thr })); } catch (e) {}
@@ -132,7 +186,7 @@ async function hyFindRun() {
       const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'flow', bbox, threshold_km2: thr, vertex_acc: true }), signal: HY._fdAc.signal });
       const j = await resp.json().catch(() => ({}));
       if (!resp.ok || !j.lines) { errs.push(`участок ${k + 1}: ${j.error || 'нет ответа'}`); if (/ArcticDEM|GDAL/.test(j.error || '')) break; continue; }
-      (j.lines.features || []).forEach(f => hyCrossings(f.geometry.coordinates, (f.properties || {}).acc_km2, ch.pts, ch.s0).forEach(c => found.push(Object.assign(c, { layer: l.name, res: j.stats.res }))));
+      (j.lines.features || []).forEach(f => hyCrossings(f.geometry.coordinates, (f.properties || {}).acc_km2, ch.pts, ch.s0).forEach(c => found.push(Object.assign(c, { layer: l.name, res: j.stats.res, feat: f, feats: j.lines.features }))));
       // названия из OSM — одним запросом на участок
       try { const gj = await fetch(`${API}/situation/osm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bbox }), signal: HY._fdAc.signal }).then(r => (r.ok ? r.json() : null));
         ((gj && gj.features) || []).forEach(f => { const p = f.properties || {}; if (p.waterway || p.natural === 'water') osm.push(f); }); } catch (e) { if (e.name === 'AbortError') throw e; }
@@ -191,6 +245,7 @@ function hyFindList() {
         <td onclick="event.stopPropagation()"><select onchange="HY._fd.cand[${i}].kind=this.value">${['ложбина', 'ручей', 'река', 'протока', 'водоток'].map(k => `<option ${c.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
         <td class="r">${c.A != null ? hyF(c.A, c.A < 1 ? 3 : 2) : '—'}</td><td class="r ${c.cut != null && c.cut < HY_CUT_MIN ? 'hy-fd-lo' : ''}">${c.cut != null ? hyF(c.cut, 1) : '—'}</td><td>${c.exist ? `<span class="hyn-note">уже есть: ${esc(c.exist.name || '')}</span>` : c.osm && c.osm.name ? '<span class="hyn-note">имя из OSM</span>' : ''}</td></tr>`).join('')}</tbody></table></div>
     <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="hy-fd-sec" ${localStorage.getItem('hydro_find_sec') === '0' ? '' : 'checked'}> сразу построить поперечник по рельефу вдоль трассы (± <select id="hy-fd-sl">${[50, 100, 200, 300].map(v => `<option ${v === 100 ? 'selected' : ''}>${v}</option>`).join('')}</select> м от пересечения)</label>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="hy-fd-sl2" ${localStorage.getItem('hydro_find_slope') === '0' ? '' : 'checked'}> сразу посчитать уклон по линии стока (± 150–600 м вдоль русла по площади; потом можно поправить на карте или ввести вручную)</label>
     <div id="hy-fd-st2"></div></div>`,
     [{ label: 'Закрыть', cls: 'bs', fn: hyFindClose }, { label: '↺ Искать заново', cls: 'bs', fn: hyFindOpen }, { label: `＋ Создать отмеченные (${n})`, cls: 'bp', fn: hyFindCreate }]);
   hyWide(760); document.getElementById('mov').classList.add('side');   // окно сбоку — карта с найденными местами видна
@@ -232,14 +287,15 @@ function hyRouteSlice(lines, s1, s2) {
 async function hyFindCreate() {
   const F = HY._fd, sel = F.cand.filter(c => c.on); if (!sel.length) { toast('Ничего не отмечено', 'err'); return; }
   const withSec = document.getElementById('hy-fd-sec').checked, half = +document.getElementById('hy-fd-sl').value;
-  try { localStorage.setItem('hydro_find_sec', withSec ? '1' : '0'); } catch (e) {}
+  const withSl = !!(document.getElementById('hy-fd-sl2') || {}).checked;
+  try { localStorage.setItem('hydro_find_sec', withSec ? '1' : '0'); localStorage.setItem('hydro_find_slope', withSl ? '1' : '0'); } catch (e) {}
   const lines = F.lines || [];
   const st = document.getElementById('hy-fd-st2'), say = t => { if (st) st.innerHTML = t; };
   document.querySelectorAll('#mft .btn').forEach(b => { b.disabled = true; });
-  let num = Math.max(0, ...(HY.rows || []).map(r => parseInt(r.num, 10)).filter(Number.isFinite)), made = 0, secOk = 0;
+  let num = Math.max(0, ...(HY.rows || []).map(r => parseInt(r.num, 10)).filter(Number.isFinite)), made = 0, secOk = 0, slOk = 0;
   const ids = [];
   for (const [k, c] of sel.entries()) {
-    say(`<div class="hyp-ok">⏳ ${k + 1} из ${sel.length}: ${esc(c.name)}${withSec ? ' — поперечник по рельефу…' : ''}</div>`);
+    say(`<div class="hyp-ok">⏳ ${k + 1} из ${sel.length}: ${esc(c.name)}${withSec ? ' — поперечник по рельефу…' : ''}${withSl ? ' — уклон…' : ''}</div>`);
     const data = { qmax: { A: c.A != null ? +(+c.A).toFixed(c.A < 1 ? 3 : 2) : undefined, src: { A: 'flowest' } }, src: {} };
     if (withSec && lines.length) {
       const ll = hyRouteSlice(lines, c.s - half, c.s + half);
@@ -247,13 +303,18 @@ async function hyFindCreate() {
         const raw = s.pts.map(p => ({ x: +p.x.toFixed(2), Z: +(+p.Z).toFixed(2) })); let sp = hySimplify(raw, 0.05); if (sp.length < 3) sp = hySimplify(raw, 0.005); if (sp.length < 3) sp = raw;
         if (sp.length >= 3) { data.section = sp; data.section_line = ll; data.src.section = 'sputnik'; data.section_note = `по рельефу ArcticDEM вдоль трассы${s.geoid ? ', БСВ-77' : ''}, ${hyF(s.len, 0)} м`; secOk++; } } catch (e) {}
     }
+    if (withSl && c.feat && c.feats) try {
+      const ll = hyFlowSlice(hyFlowPath(c.feats, c.feat), c.lat, c.lng, hySlopeHalf(c.A || 0));
+      const sl = ll && await hySlopeCalc(ll);
+      if (sl && !sl.err && sl.I > 0) { data.segments = [{ name: '1', I: sl.I, slope_line: ll, slope_len: sl.len, slope_dz: sl.dz, slope_how: 'flowauto' }]; data.src.I0 = 'flowauto'; slOk++; }
+    } catch (e) {}
     const body = { site_id: HY.siteId, name: c.name, kind: c.kind, num: String(++num), lat: +c.lat.toFixed(7), lng: +c.lng.toFixed(7), pk: hyPkFmt(Math.round(c.s * 100) / 100), route_name: F.layer, data };
     const j = await fetch(`${API}/hydro/crossings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => null);
     if (j && j.id) { made++; ids.push(j.id); }
   }
   hyFindClose(); await hyLoadRows(); hyRender();
   // «↩ Отменить» — удалить все созданные этим нажатием (10 с)
-  if (ids.length) showUndoBar(`💧 Создано водотоков: ${made}${withSec ? ` · с поперечником: ${secOk}` : ''} — площадь оценочная, уточните в «Расходах»`, async () => {
+  if (ids.length) showUndoBar(`💧 Создано водотоков: ${made}${withSec ? ` · с поперечником: ${secOk}` : ''}${withSl ? ` · с уклоном: ${slOk}` : ''} — площадь оценочная, уточните в «Расходах»`, async () => {
     for (const id of ids) await fetch(`${API}/hydro/crossings/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (ids.includes(HY.card)) HY.card = null;
     await hyLoadRows(); hyRender();

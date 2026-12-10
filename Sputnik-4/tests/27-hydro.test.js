@@ -274,6 +274,26 @@ test('поиск водотоков на трассе: куски трассы, 
   assert.deepStrictEqual(['ложбина', 'ручей', 'река'], [0.2, 3, 120].map(W.get('hyKindByA')));
 });
 
+test('уклон по линии стока: склейка линий через слияние, кусок ± L вдоль русла у створа', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-find.js']);
+  const J = x => JSON.parse(JSON.stringify(x));
+  const F = (c, A) => ({ geometry: { coordinates: c }, properties: { catchment_km2: A } });
+  // главное русло с юга на север: два куска через слияние на 68.750, мелкий приток с запада в то же слияние
+  const a = F([[72, 68.740], [72, 68.745], [72, 68.750]], 2), b = F([[72, 68.750], [72, 68.755], [72, 68.760]], 3), t = F([[71.99, 68.75], [72, 68.750]], 0.1);
+  const feats = [t, a, b];
+  const P = J(W.get('hyFlowPath')(feats, b));
+  assert.strictEqual(P.c.length, 5, 'вверх — главное русло, не приток'); assert.deepStrictEqual(P.c[0], [72, 68.74]);
+  assert.strictEqual(W.get('hyFlowNearest')(feats, 68.7502, 72.0005, 150), b, 'ближайшая линия у створа');
+  assert.strictEqual(W.get('hyFlowNearest')(feats, 68.7502, 72.05, 150), null, 'далеко — нет');
+  const ll = J(W.get('hyFlowSlice')(P, 68.75, 72, 250));
+  const len = ll.reduce((s, q, i) => s + (i ? W.get('_hyDist')(ll[i - 1], q) : 0), 0);
+  assert.ok(Math.abs(len - 500) < 5, 'длина 2·L: ' + len); assert.ok(ll[0][0] < ll[ll.length - 1][0], 'сверху вниз по течению');
+  const e = J(W.get('hyFlowSlice')(P, 68.7405, 72, 250)), le = e.reduce((s, q, i) => s + (i ? W.get('_hyDist')(e[i - 1], q) : 0), 0);
+  assert.ok(Math.abs(le - 500) < 5, 'у края линии окно сдвигается, длина та же');
+  assert.deepStrictEqual([0.2, 3, 50, 200].map(W.get('hySlopeHalf')), [150, 250, 400, 600]);
+});
+
 test('проверка правдоподобия: замечания и состояние водотока', () => {
   const { loadBrowser } = require('./helpers');
   const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-check.js']);

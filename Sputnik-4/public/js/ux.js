@@ -82,7 +82,7 @@ function _netSet(ok) {
   if (ok === NET.ok) return;
   NET.ok = ok; NET.since = Date.now();
   const d = document.getElementById('net-dot');
-  if (d) { d.className = ok ? 'on' : 'off'; d.title = ok ? 'Связь с сервером есть' : 'Нет связи с сервером — изменения не сохраняются'; }
+  if (d) { d.className = ok ? 'on' : 'off'; d.title = ok ? 'Связь с сервером есть' : 'Нет связи с сервером — правки копятся и отправятся позже'; }
   clearTimeout(NET.t);
   const bar = document.getElementById('net-bar');
   if (ok) {
@@ -119,7 +119,7 @@ async function _netPing() {
     }
     if (!document.getElementById('net-bar')) {
       const b = document.createElement('div'); b.id = 'net-bar';
-      b.innerHTML = '🔴 Нет связи с сервером — изменения сейчас не сохраняются. Проверьте сеть и окно сервера. <button onclick="_netPing()">Проверить</button>';
+      b.innerHTML = '🔴 Нет связи с сервером — правки копятся в браузере и отправятся сами, когда связь вернётся (📥 у точки связи). Новые записи сейчас не создаются. <button onclick="_netPing()">Проверить</button>';
       document.body.appendChild(b);
     }
     setInterval(() => { if (!document.hidden) _netPing(); }, 15000);
