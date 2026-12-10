@@ -309,3 +309,30 @@ test('история правок водотока: кто, что измене�
   h = (await S.api('GET', `/api/hydro/crossings/${id}/history`)).body;
   assert.ok(/возврат/.test(h[0].changed) && h[0].has_snap, 'возврат — в истории, со снимком (можно передумать)');
 });
+
+test('импорт поперечника из DXF: полилинии, 3D, цепочки отрезков, масштабный профиль листа', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-secimp.js']);
+  const J = x => JSON.parse(JSON.stringify(x)), lines = t => J(W.get('hyDxfLines')(t)), conv = W.get('hyDxfToSection');
+  const G = (c, v) => `${c}\n${v}\n`, wrap = ents => G(0, 'SECTION') + G(2, 'ENTITIES') + ents + G(0, 'ENDSEC') + G(0, 'EOF');
+  // LWPOLYLINE в натуральную величину: X — расстояние, Y — отметка
+  const lw = wrap(G(0, 'LWPOLYLINE') + G(8, 'ЗЕМЛЯ') + G(90, 3) + G(70, 0) + G(10, 100) + G(20, 7.5) + G(10, 183) + G(20, 4.5) + G(10, 671) + G(20, 3.31));
+  let ls = lines(lw); assert.strictEqual(ls.length, 1); assert.strictEqual(ls[0].layer, 'ЗЕМЛЯ');
+  assert.deepStrictEqual(J(conv(ls[0], { mode: 'real' })), [{ x: 0, Z: 7.5 }, { x: 83, Z: 4.5 }, { x: 571, Z: 3.31 }]);
+  // 3D POLYLINE: расстояние в плане, отметка Z
+  const p3 = wrap(G(0, 'POLYLINE') + G(8, 'P') + G(66, 1) + G(70, 8) + [[0, 0, 7], [3, 4, 5], [6, 8, 6]].map(([x, y, z]) => G(0, 'VERTEX') + G(8, 'P') + G(10, x) + G(20, y) + G(30, z)).join('') + G(0, 'SEQEND') + G(0, 'LINE') + G(8, 'X') + G(10, 0) + G(20, 0) + G(11, 1) + G(21, 1));
+  ls = lines(p3); const e3 = ls.find(e => e.layer === 'P');
+  assert.ok(e3 && e3.hasZ, '3D'); assert.deepStrictEqual(J(conv(e3, { mode: 'z', unit: 1 })), [{ x: 0, Z: 7 }, { x: 5, Z: 5 }, { x: 10, Z: 6 }]);
+  // цепочка отрезков LINE (в любом порядке) — одна линия
+  const ln = wrap([[[20, 2], [30, 1]], [[0, 5], [10, 4]], [[10, 4], [20, 2]]].map(([a, b]) => G(0, 'LINE') + G(8, 'L') + G(10, a[0]) + G(20, a[1]) + G(11, b[0]) + G(21, b[1])).join(''));
+  ls = lines(ln); assert.strictEqual(ls.length, 1); assert.ok(ls[0].fromLines);
+  assert.deepStrictEqual(J(conv(ls[0], { mode: 'real' })).map(p => p.x), [0, 10, 20, 30]);
+  // DXF листа створа (масштаб 1:N/1:M, мм) → тот же поперечник
+  const sec = [[0, 7.5], [83, 4.5], [324, 4], [536, 3.5], [571, 3.31], [603, 3.5], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
+  const m = W.get('hydroManning')({ section: sec, segments: [{ x0: '', x1: '', n: 0.05, I: 1 }], Q: { '1%': 4.9 } });
+  const sh = W.get('hydroSheetBuild')({ kind: 'ручей', data: {} }, m), dxf = W.get('hydroSheetDxf')(sh);
+  const prof = lines(dxf).filter(e => e.mono && e.pts.length === sec.length)[0];
+  assert.ok(prof, 'профиль листа найден среди линий DXF');
+  const back = J(conv(prof, { mode: 'scaled', h: sh.denH, v: sh.denV, z0: 7.5 }));
+  back.forEach((p, k) => { assert.ok(Math.abs(p.x - sec[k].x) < 0.6 && Math.abs(p.Z - sec[k].Z) < 0.01, `точка ${k}: ${p.x}/${p.Z}`); });
+});
