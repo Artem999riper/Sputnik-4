@@ -161,12 +161,13 @@ function hySectionTable(pre, note) {
   const r = hySelRow(); if (!r) return; const d = r.data || {};
   const src = pre || (d.section || []).map(p => ({ x: +p.x, Z: +p.Z }));
   const txt = src.map(p => `${(+p.x).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
-  HY._secSt = {}; HY._secNote = note || ''; HY._secOrig = txt; HY._secNoteOrig = d.section_note || '';
+  HY._secSt = {}; HY._secNote = note || ''; HY._secOrig = txt; HY._secHist = { u: [], r: [] }; HY._secNoteOrig = d.section_note || '';
   let tf = {}; try { tf = JSON.parse(localStorage.getItem('hydro_prof_tf') || '{}'); } catch (e) {}
   HY._secTf = { step: 0, smooth: 0, keep: tf.keep !== false, lastStep: tf.step || 1, lastSmooth: tf.smooth || 0 };
   showModal('📈 Профиль поперечника', `<div class="hyd">
     <div class="hyd-help"><b>Поперечник</b> — отметки земли поперёк реки в створе, от левого берега к правому.${pre ? ` <b>Загружено из файла: ${plRu(pre.length, 'точка', 'точки', 'точек')}</b> — проверьте и нажмите «Применить».` : ''}</div>
-    <div class="hy-snd-tip">🖱 <b>Щёлкните</b> на графике — новая точка · <b>перетащите точку</b> вверх-вниз — её отметка · <b>ПКМ</b> по точке — удалить</div>
+    <div class="hy-snd-tip" style="display:flex;gap:8px;align-items:center"><span style="flex:1">🖱 <b>Щёлкните</b> на графике — новая точка · <b>перетащите точку</b> вверх-вниз — её отметка · <b>ПКМ</b> по точке — удалить · <b>Ctrl+Z</b> — отменить</span>
+      <button class="btn bs bxs" id="hy-sec-u" onclick="hySecHist(-1)" title="Отменить (Ctrl+Z)" disabled>↶</button><button class="btn bs bxs" id="hy-sec-r" onclick="hySecHist(1)" title="Вернуть (Ctrl+Y)" disabled>↷</button></div>
     <div id="hy-sec-chart" class="hy-snd-chart"></div>
     <div class="hy-sec-tools">
       <b>⚙ Шаг и сглаживание</b>
@@ -241,18 +242,42 @@ function _hySecTfApply() {
   _hySecSave(false, how);   // сразу в водоток — листы, DXF и расчёт уровней берут уже новый профиль
 }
 function _hySecUndo() {
+  _hySecPush(document.getElementById('hy-sec-txt').value, (document.querySelector('input[name=hy-fmt]:checked') || {}).value || '2');
   document.getElementById('hy-sec-txt').value = HY._secOrig || ''; HY._secSt = {};
   document.getElementById('hy-sec-undo').style.display = 'none'; _hySecTf(); hySecPrev();
   _hySecSave(false, '');
 }
+// ↶ отмена правок на графике: Ctrl+Z — назад, Ctrl+Y / Ctrl+Shift+Z — вперёд
+function _hySecPush(txt, fmt) { const H = HY._secHist = HY._secHist || { u: [], r: [] }; H.u.push({ txt, fmt }); if (H.u.length > 200) H.u.shift(); H.r = []; _hySecUndoBtns(); }
+function hySecHist(dir) {
+  const H = HY._secHist, ta = document.getElementById('hy-sec-txt'); if (!H || !ta) return;
+  const from = dir < 0 ? H.u : H.r, to = dir < 0 ? H.r : H.u; if (!from.length) return;
+  const cur = (document.querySelector('input[name=hy-fmt]:checked') || {}).value || '2';
+  to.push({ txt: ta.value, fmt: cur });
+  const st = from.pop(); ta.value = st.txt; const f = document.querySelector(`input[name=hy-fmt][value="${st.fmt}"]`); if (f) f.checked = true;
+  _hySecUndoBtns(); hySecPrev();
+}
+function _hySecUndoBtns() { const H = HY._secHist || { u: [], r: [] }, u = document.getElementById('hy-sec-u'), r = document.getElementById('hy-sec-r'); if (u) u.disabled = !H.u.length; if (r) r.disabled = !H.r.length; }
+// раньше общих Ctrl+Z карты и слоёв (фаза перехвата): пока открыт «Профиль», отмена — его
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('hy-sec-chart') || !document.getElementById('mov').classList.contains('open') || !(e.ctrlKey || e.metaKey)) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '');
+  const z = e.code === 'KeyZ', y = e.code === 'KeyY';
+  if (!z && !y) return;
+  e.stopImmediatePropagation();   // карта и слои не отменяют своё
+  if (typing) return;              // в таблице — обычная отмена ввода
+  e.preventDefault(); hySecHist(z && !e.shiftKey ? -1 : 1);
+}, true);
 function _hySecPts() {
   const t = document.getElementById('hy-sec-txt'); if (!t) return [];
   return hyParseRows(t.value, (document.querySelector('input[name=hy-fmt]:checked') || {}).value).pts;
 }
 // точки с графика → в таблицу (формат «расстояние · отметка»)
 function _hySecWrite(pts) {
-  const f2 = document.querySelector('input[name=hy-fmt][value="2"]'); if (f2) f2.checked = true;
-  document.getElementById('hy-sec-txt').value = pts.slice().sort((a, b) => a.x - b.x).map(p => `${+p.x.toFixed(2)}\t${+p.Z.toFixed(2)}`).join('\n');
+  const f2 = document.querySelector('input[name=hy-fmt][value="2"]'), ta = document.getElementById('hy-sec-txt');
+  _hySecPush(ta.value, f2 && !f2.checked ? '3' : '2');
+  if (f2) f2.checked = true;
+  ta.value = pts.slice().sort((a, b) => a.x - b.x).map(p => `${+p.x.toFixed(2)}\t${+p.Z.toFixed(2)}`).join('\n');
 }
 function hySecPrev() {
   const el = document.getElementById('hy-sec-prev'); if (!el) return;
