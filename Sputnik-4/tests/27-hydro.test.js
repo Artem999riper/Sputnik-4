@@ -197,3 +197,24 @@ test('водосбор: касание края области; график п�
   assert.ok(/data-ya="1.5"/.test(svg) && /data-yb="4.5"/.test(svg), 'точный диапазон отметок');
   assert.ok(/clip-path="url\(#hcw\d+p\)"/.test(svg), 'при масштабе профиль обрезан рамкой');
 });
+
+test('импорт поперечника из файла: разделители, столбцы, координаты, GeoJSON', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-secimp.js']);
+  const J = x => JSON.parse(JSON.stringify(x)), split = t => J(W.get('hySplitTable')(t)), guess = W.get('hySecImpGuess'), pts = W.get('hySecImpPts'), HY = W.get('HY');
+  assert.deepStrictEqual(split('0;7,5\n20;5,1'), [['0', '7,5'], ['20', '5,1']], '«;» и десятичная запятая');
+  assert.deepStrictEqual(split('0,7.5\n20,5.1'), [['0', '7.5'], ['20', '5.1']], 'CSV с точкой');
+  assert.deepStrictEqual(split('0  7,5\n20 5,1'), [['0', '7,5'], ['20', '5,1']], 'пробелы');
+  const run = aoa => { HY._simp = { aoa }; guess(); return [HY._simp.mode, J(pts().pts)]; };
+  let [m, p] = run([['Расстояние', 'Отметка'], ['20', '5,1'], ['0', '7,5'], ['40', '3,2']]);
+  assert.strictEqual(m, 'xz'); assert.deepStrictEqual(p.map(q => [q.x, q.Z]), [[0, 7.5], [20, 5.1], [40, 3.2]], 'по возрастанию расстояния');
+  [m, p] = run([['№', 'Отм.', 'Расст.'], ['1', '7.5', '0'], ['2', '5.1', '20'], ['3', '3.2', '40']]);
+  assert.strictEqual(m, 'xz'); assert.deepStrictEqual(p.map(q => [q.x, q.Z]), [[0, 7.5], [20, 5.1], [40, 3.2]], 'столбцы по заголовкам');
+  [m, p] = run([['ПК0+00', '7.5'], ['ПК5+71.00', '3.31'], ['10+66', '7.5']]);
+  assert.strictEqual(m, 'pk1'); assert.deepStrictEqual(p.map(q => q.x), [0, 571, 1066], 'пикет+плюс в одной ячейке');
+  [m, p] = run([['1', '7512300.00', '512300.00', '7.10'], ['2', '7512303.00', '512304.00', '5.00'], ['3', '7512306.00', '512308.00', '3.00']]);
+  assert.strictEqual(m, 'xyz'); assert.deepStrictEqual(p.map(q => [q.x, q.Z]), [[0, 7.1], [5, 5], [10, 3]], 'расстояние по координатам');
+  const gj = JSON.stringify({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[71.93, 68.74, 7.5], [71.931, 68.74, 3.3], [71.932, 68.74, 6.9]] } });
+  const c = W.get('hyGeoZCoords')(gj, 'geojson'); assert.strictEqual(c.length, 3); assert.strictEqual(c[1][2], 3.3);
+  assert.strictEqual(W.get('hyGeoZCoords')(JSON.stringify({ type: 'LineString', coordinates: [[71.93, 68.74], [71.931, 68.74]] }), 'geojson'), null, 'без высот — нет');
+});

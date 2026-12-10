@@ -64,31 +64,71 @@ function hyParseRows(txt, fmt) {
 }
 function hyParsePairs(txt, three) { return hyParseRows(txt, three ? '3' : '2').pts; }
 const HY_SEC_EX = { '2': '0\t7.50\n10\t7.00\n83\t4.50\n324\t4.00\n571\t3.31\n630\t4.00\n816\t4.50\n1066\t7.50', '3': '0\t0.00\t7.50\n0\t10.00\t7.00\n0\t83.00\t4.50\n3\t24.00\t4.00\n5\t71.00\t3.31\n6\t30.00\t4.00\n8\t16.00\t4.50\n10\t66.00\t7.50' };
-function hySectionTable() {
+// 📈 Профиль: поперечник правится на графике (щелчок — точка, перетаскивание точки — отметка, ПКМ — удалить)
+// и таблицей (вставка из Excel); pre — точки из импорта файла
+function hySectionTable(pre, note) {
   const r = hySelRow(); if (!r) return; const d = r.data || {};
-  const txt = (d.section || []).map(p => `${(+p.x).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
-  showModal('📥 Поперечник таблицей', `<div class="hyd">
-    <div class="hyd-help"><b>Поперечник</b> — отметки земли поперёк реки в створе, от левого берега к правому. Каждая строка — одна точка. Скопируйте столбцы из Excel или чертежа профиля и вставьте ниже (Ctrl+V).</div>
+  const src = pre || (d.section || []).map(p => ({ x: +p.x, Z: +p.Z }));
+  const txt = src.map(p => `${(+p.x).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
+  HY._secSt = {}; HY._secNote = note || '';
+  showModal('📈 Профиль поперечника', `<div class="hyd">
+    <div class="hyd-help"><b>Поперечник</b> — отметки земли поперёк реки в створе, от левого берега к правому.${pre ? ` <b>Загружено из файла: ${plRu(pre.length, 'точка', 'точки', 'точек')}</b> — проверьте и нажмите «Применить».` : ''}</div>
+    <div class="hy-snd-tip">🖱 <b>Щёлкните</b> на графике — новая точка · <b>перетащите точку</b> вверх-вниз — её отметка · <b>ПКМ</b> по точке — удалить</div>
+    <div id="hy-sec-chart" class="hy-snd-chart"></div>
+    <div id="hy-sec-prev"></div>
+    <details class="hyp-det" ${src.length ? '' : 'open'}><summary>Таблица точек (вставка из Excel)</summary>
     <div class="hyd-fmt">
-      <label class="hyd-card"><input type="radio" name="hy-fmt" value="2" checked onchange="hySecPrev()"><b>Расстояние · Отметка</b><code>0   7.50\n83  4.50\n571 3.31</code><span>расстояние от начала створа, м · отметка, мБС</span></label>
-      <label class="hyd-card"><input type="radio" name="hy-fmt" value="3" onchange="hySecPrev()"><b>Пикет · Плюс · Отметка</b><code>0  0.00  7.50\n0  83.00 4.50\n5  71.00 3.31</code><span>как в таблице «Топографические данные по профилю»</span></label></div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b style="font-size:12px">Точки поперечника:</b><a href="#" onclick="document.getElementById('hy-sec-txt').value=HY_SEC_EX[(document.querySelector('input[name=hy-fmt]:checked')||{}).value||'2'];hySecPrev();return false">вставить пример</a></div>
-    <textarea id="hy-sec-txt" rows="9" placeholder="Вставьте сюда столбцы из Excel (Ctrl+V)" oninput="hySecPrev()">${esc(txt)}</textarea>
-    <div id="hy-sec-prev"></div></div>`,
-    [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '💾 Применить', cls: 'bp', fn: () => {
-      const fmt = (document.querySelector('input[name=hy-fmt]:checked') || {}).value, pts = hyParseRows(document.getElementById('hy-sec-txt').value, fmt).pts;
+      <label class="hyd-card"><input type="radio" name="hy-fmt" value="2" checked onchange="HY._secSt={};hySecPrev()"><b>Расстояние · Отметка</b><code>0   7.50\n83  4.50\n571 3.31</code><span>расстояние от начала створа, м · отметка, мБС</span></label>
+      <label class="hyd-card"><input type="radio" name="hy-fmt" value="3" onchange="HY._secSt={};hySecPrev()"><b>Пикет · Плюс · Отметка</b><code>0  0.00  7.50\n0  83.00 4.50\n5  71.00 3.31</code><span>как в таблице «Топографические данные по профилю»</span></label></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b style="font-size:12px">Точки поперечника:</b><a href="#" onclick="document.getElementById('hy-sec-txt').value=HY_SEC_EX[(document.querySelector('input[name=hy-fmt]:checked')||{}).value||'2'];HY._secSt={};hySecPrev();return false">вставить пример</a></div>
+    <textarea id="hy-sec-txt" rows="8" placeholder="Вставьте сюда столбцы из Excel (Ctrl+V)" oninput="HY._secSt={};hySecPrev()">${esc(txt)}</textarea></details></div>`,
+    [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '📂 Импорт файла…', cls: 'bs', fn: () => hySectionImport() }, { label: '💾 Применить', cls: 'bp', fn: () => {
+      const pts = _hySecPts();
       if (pts.length < 3) { toast('Нужно не меньше 3 точек', 'err'); return; }
-      r.data = r.data || {}; r.data.section = pts; (r.data.src = r.data.src || {}).section = 'import'; r.data.section_note = ''; delete r.data.section_line;
-      closeModal(); hySaveData(r, `📥 Поперечник: ${plRu(pts.length, 'точка', 'точки', 'точек')}`);
+      const same = (d.section || []).length === pts.length && pts.every((p, i) => Math.abs(p.x - d.section[i].x) < 0.005 && Math.abs(p.Z - d.section[i].Z) < 0.005);
+      if (same && !pre) { closeModal(); return; }
+      r.data = r.data || {}; r.data.section = pts;
+      const was = (r.data.src || {}).section;
+      (r.data.src = r.data.src || {}).section = pre ? 'import' : (was && was !== 'manual' ? was : 'manual');
+      r.data.section_note = pre ? (HY._secNote || '') : (r.data.section_note ? r.data.section_note.replace(/ · правлен вручную$/, '') + ' · правлен вручную' : '');
+      if (pre) delete r.data.section_line;
+      closeModal(); hySaveData(r, `📈 Поперечник: ${plRu(pts.length, 'точка', 'точки', 'точек')}`);
     } }]);
-  hyWide(640); hySecPrev();
+  hyWide(900); hySecPrev();
+}
+function _hySecPts() {
+  const t = document.getElementById('hy-sec-txt'); if (!t) return [];
+  return hyParseRows(t.value, (document.querySelector('input[name=hy-fmt]:checked') || {}).value).pts;
+}
+// точки с графика → в таблицу (формат «расстояние · отметка»)
+function _hySecWrite(pts) {
+  const f2 = document.querySelector('input[name=hy-fmt][value="2"]'); if (f2) f2.checked = true;
+  document.getElementById('hy-sec-txt').value = pts.slice().sort((a, b) => a.x - b.x).map(p => `${+p.x.toFixed(2)}\t${+p.Z.toFixed(2)}`).join('\n');
 }
 function hySecPrev() {
   const el = document.getElementById('hy-sec-prev'); if (!el) return;
   const fmt = (document.querySelector('input[name=hy-fmt]:checked') || {}).value, P = hyParseRows(document.getElementById('hy-sec-txt').value, fmt), p = P.pts;
-  if (p.length >= 2) hyZoomSet({ data: {} }, { section: p, levels: {}, segments: [] });
-  el.innerHTML = (p.length >= 2 ? `<div class="hyp-ok">✓ Понято точек: ${p.length} · длина ${hyF(p[p.length - 1].x - p[0].x, 1)} м · отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))} мБС</div><div class="hyp-zoomable" onclick="hyZoom('prev')" title="Щёлкните — увеличить">${hySecSvg({ data: {} }, p)}</div>` : '<div class="hyp-todo">Пока нет точек.</div>')
+  el.innerHTML = (p.length >= 2 ? `<div class="hyp-ok">✓ Точек: ${p.length} · длина ${hyF(p[p.length - 1].x - p[0].x, 1)} м · отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))} мБС</div>` : '<div class="hyp-todo">Пока нет точек — щёлкайте по графику слева направо, вставьте таблицу или загрузите файл.</div>')
     + (P.bad.length ? `<div class="hy-wl">Не понял строки: ${P.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}${P.bad.length > 5 ? '…' : ''} — нужны числа через табуляцию, «;» или пробел.</div>` : '');
+  _hySecChart();
+}
+function _hySecChart() {
+  const r = hySelRow(); if (!r || !document.getElementById('hy-sec-chart')) return;
+  const Uv = hyN((r.data || {}).Uv);
+  const empty = { key: 'empty', sec: [], Uv, extra: Uv != null ? [Uv - 3, Uv + 3] : [0, 10] };
+  let drag = null;   // перетаскиваемая точка: список и индекс, пока тянем
+  hyIChart({ box: 'hy-sec-chart', st: HY._secSt = HY._secSt || {}, start: 'full', xMargin: 0.25, w: 900, h: 380,
+    tip: 'колёсико — масштаб · перетащите фон — сдвиг',
+    data: () => { const pts = drag ? drag.pts : _hySecPts(); return pts.length ? { key: 'pts', sec: pts, Uv } : empty; },
+    draw: h => (drag ? drag.pts : _hySecPts()).forEach((p, i) => {
+      h.mk('circle', { cx: h.X(p.x), cy: h.Y(p.Z), r: drag && drag.i === i ? 7 : 5, fill: drag && drag.i === i ? '#f59e0b' : '#78350f', stroke: '#fff', 'stroke-width': 2 }, h.g); }),
+    hover: (q, h) => { const pts = _hySecPts(), i = hyINear(pts, q, h);
+      return i >= 0 ? { x: pts[i].x, z: pts[i].Z, cursor: 'ns-resize', text: `точка ${i + 1}: ${hyF(pts[i].x, 1)} м · ${hyF(pts[i].Z)} мБС` } : { text: `${hyF(q.x, 1)} м · ${hyF(q.z)} мБС — щёлкните, чтобы добавить` }; },
+    click: q => { _hySecWrite(_hySecPts().concat([{ x: +q.x.toFixed(2), Z: +q.z.toFixed(2) }])); hySecPrev(); },
+    ctx: (q, h) => { const pts = _hySecPts(), i = hyINear(pts, q, h, 14); if (i < 0) return; pts.splice(i, 1); _hySecWrite(pts); hySecPrev(); },
+    grab: (q, h) => { const pts = _hySecPts(), i = hyINear(pts, q, h); if (i < 0) return null;
+      drag = { pts, i };
+      return { move: p => { pts[i] = { x: pts[i].x, Z: +p.z.toFixed(2) }; }, end: moved => { drag = null; if (moved) { _hySecWrite(pts); hySecPrev(); } } }; } });
 }
 // промеры: глубины от уровня воды; расстояние — от начала поперечника или от левого уреза
 function hySoundings() {
@@ -108,7 +148,7 @@ function hySoundings() {
       r.data.Uv = x.Uv; (r.data.src = r.data.src || {}).Uv = 'manual'; r.data.snd_ref = x.ref;
       r.data.soundings = x.pts; r.data.src.soundings = 'import'; closeModal(); hySaveData(r, `🌊 Промеры: ${x.pts.length}`);
     } }]);
-  HY._sndView = null; hyWide(860); hySndPrev();
+  HY._sndSt = {}; hyWide(860); hySndPrev();
 }
 // смещение от левого уреза: первое место слева, где поперечник опускается ниже уровня воды
 function _hySndRead(r) {
@@ -133,112 +173,37 @@ function hySndPrev() {
     + (x.bad.length ? `<div class="hy-wl">Не понял строки: ${x.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}</div>` : '');
   _hySndChart(r, x, merged);
 }
-// график промеров: щелчок ниже воды — промер в таблицу, ПКМ по точке — убрать.
-// Масштаб не меняется от щелчков: колёсико — приблизить/отдалить у курсора, перетаскивание — сдвиг, кнопки — всё русло / весь поперечник
-function _hySndViews(r, x, sec) {
-  const Uv = x.Uv, zAll = sec.map(p => p.Z).concat([Uv]).concat(x.pts.map(p => Uv - p.H));
-  const wet = sec.filter(p => p.Z < Uv).map(p => p.x).concat(x.pts.map(p => p.x));
+// график промеров (hydro-ichart.js): щелчок ниже воды — промер в таблицу, ПКМ по точке — убрать;
+// вид не меняется от щелчков: колёсико — масштаб, перетаскивание — сдвиг
+// «всё русло»: урезы ± запас; по вертикали — от исходного поперечника с запасом вниз под глубокие промеры
+function _hySndChan(r, x, sec) {
+  const Uv = x.Uv, wet = sec.filter(p => p.Z < Uv).map(p => p.x).concat(x.pts.map(p => p.x));
   let a = sec[0].x, b = sec[sec.length - 1].x;
   if (wet.length) { const lo = Math.min(...wet), hi = Math.max(...wet), pad = Math.max(10, (hi - lo) * 0.6); a = Math.max(a, lo - pad); b = Math.min(b, hi + pad); if (b - a < 20) { a = Math.max(sec[0].x, a - 10); b = Math.min(sec[sec.length - 1].x, b + 10); } }
-  // по вертикали — от исходного поперечника (без промеров) с запасом вниз под глубокие промеры
-  const base = (r.data.section || []).map(p => +p.Z).filter(Number.isFinite), z0 = base.length ? Math.min(...base) : Math.min(...zAll), maxH = x.pts.length ? Math.max(...x.pts.map(p => p.H)) : 0;
+  const base = (r.data.section || []).map(p => +p.Z).filter(Number.isFinite), z0 = base.length ? Math.min(...base) : Math.min(...sec.map(p => p.Z)), maxH = x.pts.length ? Math.max(...x.pts.map(p => p.H)) : 0;
   const zlo = Math.min(z0 - Math.max(1.5, (Uv - z0) * 1.5), Uv - maxH - 0.5);
-  const inA = sec.filter(p => p.x >= a && p.x <= b).map(p => p.Z).concat([Uv]), top = Math.max(...inA);
-  const chan = { a, b, zlo, zhi: top + Math.max(0.3, (top - zlo) * 0.1) };
-  const lo = Math.min(zlo, ...zAll), hi = Math.max(...zAll);
-  const full = { a: sec[0].x, b: sec[sec.length - 1].x, zlo: lo - Math.max(0.3, (hi - lo) * 0.08), zhi: hi + Math.max(0.3, (hi - lo) * 0.08) };
-  return { chan, full };
-}
-function hySndView(kind, k) {
-  const L = HY._sndLast; if (!L) return;
-  const [r, x, sec] = L, V = _hySndViews(r, x, sec), v = HY._sndView;
-  if (kind === 'chan' || kind === 'full') HY._sndView = Object.assign({ Uv: x.Uv }, V[kind]);
-  else if (kind === 'zoom' && v) _hySndZoom(v, (v.a + v.b) / 2, (v.zlo + v.zhi) / 2, k, V.full);
-  _hySndChart(r, x, L[3]);
-}
-// масштаб вокруг точки (cx, cz); пределы — весь поперечник с запасом, не мельче 2 м × 0,1 м
-function _hySndZoom(v, cx, cz, k, full) {
-  const fw = full.b - full.a, fh = full.zhi - full.zlo;
-  let w = Math.min(fw, Math.max(2, (v.b - v.a) * k)), h = Math.min(fh * 3, Math.max(0.1, (v.zhi - v.zlo) * k));
-  const fx = (cx - v.a) / (v.b - v.a || 1), fz = (cz - v.zlo) / (v.zhi - v.zlo || 1);
-  v.a = cx - fx * w; v.b = v.a + w; v.zlo = cz - fz * h; v.zhi = v.zlo + h;
-  _hySndClamp(v, full);
-}
-function _hySndClamp(v, full) {
-  const w = v.b - v.a;
-  if (v.a < full.a) { v.a = full.a; v.b = full.a + w; }
-  if (v.b > full.b) { v.b = full.b; v.a = Math.max(full.a, full.b - w); }
-  const h = v.zhi - v.zlo, mg = (full.zhi - full.zlo);
-  if (v.zlo < full.zlo - mg) { v.zlo = full.zlo - mg; v.zhi = v.zlo + h; }
-  if (v.zhi > full.zhi + mg) { v.zhi = full.zhi + mg; v.zlo = v.zhi - h; }
+  const top = Math.max(Uv, ...sec.filter(p => p.x >= a && p.x <= b).map(p => p.Z));
+  return { a, b, zlo, zhi: top + Math.max(0.3, (top - zlo) * 0.1) };
 }
 function _hySndChart(r, x, merged) {
-  const box = document.getElementById('hy-snd-chart'); if (!box || x.Uv == null) return;
+  if (!document.getElementById('hy-snd-chart') || x.Uv == null) return;
   const Uv = x.Uv;
   let sec = merged.length >= 2 ? merged : x.pts.map(p => ({ x: p.x, Z: Uv - p.H }));
-  if (sec.length < 2) { sec = [{ x: 0, Z: Uv }, { x: 30, Z: Uv }]; }
-  HY._sndLast = [r, x, sec, merged];
-  // вид запоминается: новый промер не меняет масштаб; сбрасывается при новом уровне воды
-  let v = HY._sndView;
-  if (!v || v.Uv !== Uv) v = HY._sndView = Object.assign({ Uv }, _hySndViews(r, x, sec).chan);
-  const zAt = q => { if (q <= sec[0].x) return sec[0].Z; for (let i = 1; i < sec.length; i++) if (q <= sec[i].x) { const u = sec[i - 1], w = sec[i]; return u.Z + (w.Z - u.Z) * (q - u.x) / (w.x - u.x || 1); } return sec[sec.length - 1].Z; };
-  const a = v.a, b = v.b;
-  const crop = [{ x: a, Z: zAt(a) }].concat(sec.filter(p => p.x > a && p.x < b)).concat([{ x: b, Z: zAt(b) }]);
-  box.innerHTML = `<div class="hy-snd-tb"><button class="btn bs bxs" onclick="hySndView('zoom',0.8)" title="Приблизить">＋</button><button class="btn bs bxs" onclick="hySndView('zoom',1.25)" title="Отдалить">－</button><button class="btn bs bxs" onclick="hySndView('chan')">⤢ Всё русло</button><button class="btn bs bxs" onclick="hySndView('full')">⤢ Весь поперечник</button><span class="hyn-note">колёсико — масштаб · перетащите — сдвиг</span></div>`
-    + hydroProfileChart({ data: { Uv } }, { section: crop, levels: {}, segments: [] }, { w: 900, h: 360, yr: [v.zlo, v.zhi] });
-  const svg = box.querySelector('svg'); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; svg.style.cursor = 'crosshair';
-  const D = svg.dataset, W = +D.w, H = +D.h, pl = +D.pl, pr = +D.pr, pt = +D.pt, pb = +D.pb, x0 = +D.x0, x1 = +D.x1, ya = +D.ya, yb = +D.yb, NS = 'http://www.w3.org/2000/svg';
-  const X = q => pl + (q - x0) / (x1 - x0 || 1) * (W - pl - pr), Y = z => pt + (yb - z) / (yb - ya || 1) * (H - pt - pb);
-  const toData = ev => { const bb = svg.getBoundingClientRect(), sx = (ev.clientX - bb.left) / bb.width * W, sy = (ev.clientY - bb.top) / bb.height * H; return { sx, sy, x: x0 + (sx - pl) / (W - pl - pr) * (x1 - x0), z: yb - (sy - pt) / (H - pt - pb) * (yb - ya) }; };
-  const mk = (t, at, par) => { const e = document.createElementNS(NS, t); Object.entries(at).forEach(([k, val]) => e.setAttribute(k, val)); (par || svg).appendChild(e); return e; };
-  // точки промеров с номерами — внутри рамки графика
-  const cp = mk('clipPath', { id: 'hy-snd-cp' }); mk('rect', { x: pl, y: pt, width: W - pl - pr, height: H - pt - pb }, cp);
-  const g = mk('g', { 'clip-path': 'url(#hy-snd-cp)' });
-  x.pts.forEach(p => { mk('line', { x1: X(p.x), x2: X(p.x), y1: Y(Uv), y2: Y(Uv - p.H), stroke: '#0891b2', 'stroke-width': 1.5 }, g); mk('circle', { cx: X(p.x), cy: Y(Uv - p.H), r: 6, fill: '#0891b2', stroke: '#fff', 'stroke-width': 2 }, g);
-    const t = mk('text', { x: X(p.x), y: Y(Uv - p.H) + 20, 'font-size': 12, 'text-anchor': 'middle', fill: '#0e7490', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, g); t.textContent = `${p.H.toFixed(2)} м`; });
-  const ghost = mk('circle', { r: 6, fill: 'none', stroke: '#f59e0b', 'stroke-width': 2, visibility: 'hidden' }), gl = mk('text', { 'font-size': 13, 'font-weight': 'bold', fill: '#92400e', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', visibility: 'hidden' });
-  const hide = () => { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); };
-  svg.addEventListener('mousemove', ev => { if (HY._sndDrag) return; const q = toData(ev); if (q.sx < pl || q.sx > W - pr || q.z >= Uv) { hide(); return; }
-    ghost.setAttribute('cx', q.sx); ghost.setAttribute('cy', q.sy); gl.setAttribute('x', Math.min(q.sx + 10, W - pr - 190)); gl.setAttribute('y', q.sy - 8); gl.textContent = `${(x.ref === 'edge' ? q.x - x.x0 : q.x).toFixed(1)} м · глубина ${(Uv - q.z).toFixed(2)} м`; ghost.setAttribute('visibility', 'visible'); gl.setAttribute('visibility', 'visible'); });
-  svg.addEventListener('mouseleave', hide);
+  if (sec.length < 2) sec = [{ x: 0, Z: Uv }, { x: 30, Z: Uv }];
   const rows = () => x.pts.map(p => ({ d: p.d, H: p.H }));
   const write = list => { document.getElementById('hy-snd-txt').value = list.sort((u, w) => u.d - w.d).map(p => `${+p.d.toFixed(2)}\t${+p.H.toFixed(2)}`).join('\n'); hySndPrev(); };
-  // колёсико — масштаб у курсора
-  svg.addEventListener('wheel', ev => {
-    ev.preventDefault(); const q = toData(ev), full = _hySndViews(r, x, sec).full;
-    _hySndZoom(HY._sndView, Math.min(Math.max(q.x, v.a), v.b), q.z, ev.deltaY > 0 ? 1.25 : 0.8, full);
-    _hySndChart(r, x, merged);
-  }, { passive: false });
-  // перетаскивание — сдвиг (больше 4 px — это сдвиг, а не промер)
-  svg.addEventListener('mousedown', ev => {
-    if (ev.button !== 0) return;
-    const bb = svg.getBoundingClientRect(), kx = (v.b - v.a) / ((W - pl - pr) / W * bb.width), kz = (v.zhi - v.zlo) / ((H - pt - pb) / H * bb.height);
-    const st = { cx: ev.clientX, cy: ev.clientY, v: Object.assign({}, v), moved: false }, full = _hySndViews(r, x, sec).full;
-    let raf = 0;
-    const mv = e => { const dx = e.clientX - st.cx, dy = e.clientY - st.cy;
-      if (!st.moved && Math.hypot(dx, dy) < 5) return;
-      st.moved = HY._sndDrag = true; hide();
-      const nv = HY._sndView; nv.a = st.v.a - dx * kx; nv.b = st.v.b - dx * kx; nv.zlo = st.v.zlo + dy * kz; nv.zhi = st.v.zhi + dy * kz; _hySndClamp(nv, full);
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; _hySndChart(r, x, merged); const n = document.querySelector('#hy-snd-chart svg'); if (n) n.style.cursor = 'grabbing'; }); };
-    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
-      if (st.moved) { HY._sndNoClick = true; setTimeout(() => { HY._sndNoClick = false; }, 0); }
-      HY._sndDrag = false; const n = document.querySelector('#hy-snd-chart svg'); if (n) n.style.cursor = 'crosshair'; };
-    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
-  });
-  svg.addEventListener('click', ev => {
-    if (HY._sndNoClick) return;
-    const q = toData(ev); if (q.sx < pl || q.sx > W - pr || q.sy < pt || q.sy > H - pb) return;
-    if (q.z >= Uv) { toast('Щёлкните ниже линии воды — там, где измерена глубина', 'warn'); return; }
-    const d = x.ref === 'edge' ? q.x - x.x0 : q.x;
-    if (x.ref === 'edge' && d < 0) { toast('Левее левого уреза — щёлкните в русле', 'warn'); return; }
-    write(rows().concat([{ d, H: Uv - q.z }]));
-  });
-  svg.addEventListener('contextmenu', ev => {
-    ev.preventDefault(); const q = toData(ev);
-    const i = x.pts.reduce((bi, p, k) => (bi < 0 || Math.abs(X(p.x) - q.sx) < Math.abs(X(x.pts[bi].x) - q.sx) ? k : bi), -1);
-    if (i < 0 || Math.abs(X(x.pts[i].x) - q.sx) > 14) return;
-    write(rows().filter((_, k) => k !== i));
-  });
+  const zOf = p => Uv - p.H;
+  hyIChart({ box: 'hy-snd-chart', st: HY._sndSt = HY._sndSt || {}, data: () => ({ sec, Uv, key: Uv, extra: x.pts.map(zOf) }), chan: () => _hySndChan(r, x, sec),
+    draw: h => x.pts.forEach(p => { h.mk('line', { x1: h.X(p.x), x2: h.X(p.x), y1: h.Y(Uv), y2: h.Y(zOf(p)), stroke: '#0891b2', 'stroke-width': 1.5 }, h.g); h.mk('circle', { cx: h.X(p.x), cy: h.Y(zOf(p)), r: 6, fill: '#0891b2', stroke: '#fff', 'stroke-width': 2 }, h.g);
+      h.mk('text', { x: h.X(p.x), y: h.Y(zOf(p)) + 20, 'font-size': 12, 'text-anchor': 'middle', fill: '#0e7490', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, h.g).textContent = `${p.H.toFixed(2)} м`; }),
+    hover: q => q.z >= Uv ? null : { text: `${(x.ref === 'edge' ? q.x - x.x0 : q.x).toFixed(1)} м · глубина ${(Uv - q.z).toFixed(2)} м` },
+    click: q => {
+      if (q.z >= Uv) { toast('Щёлкните ниже линии воды — там, где измерена глубина', 'warn'); return; }
+      const d = x.ref === 'edge' ? q.x - x.x0 : q.x;
+      if (x.ref === 'edge' && d < 0) { toast('Левее левого уреза — щёлкните в русле', 'warn'); return; }
+      write(rows().concat([{ d, H: Uv - q.z }]));
+    },
+    ctx: (q, h) => { const i = hyINear(x.pts, q, h, 14, zOf); if (i >= 0) write(rows().filter((_, k) => k !== i)); } });
 }
 
 // ── 📡 «Спутник»: линия на карте → высоты по рельефу ──
@@ -394,7 +359,7 @@ async function _hyKmlApply(r) {
 }
 function hySectionFromMap() {
   const r = hySelRow(); if (!r) return;
-  if (r.data && r.data.section && r.data.section.length && (r.data.src || {}).section !== 'sputnik') toast('Сейчас поперечник загружен — после построения по рельефу он будет заменён (вернуть: «Таблицей»)', 'warn');
+  if (r.data && r.data.section && r.data.section.length && (r.data.src || {}).section !== 'sputnik') toast('Сейчас поперечник загружен — после построения по рельефу он будет заменён (поправить: «📈 Профиль»)', 'warn');
   hyDrawLine('📐 <b>Поперечник:</b> щёлкните на <b>левом берегу</b> (с запасом на пойму), затем на <b>правом</b> — линия должна пересечь реку поперёк в месте створа. Можно поставить и промежуточные точки.', async ll => {
     if (!ll) return;
     toast('⏳ Отметки по рельефу…', 'ok');
