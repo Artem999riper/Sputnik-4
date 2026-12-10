@@ -8,10 +8,10 @@
 function hyRouteLines(l) {
   let st = {}; try { st = (typeof kmlStyleOf === 'function' ? kmlStyleOf(l) : null) || {}; } catch (e) {}
   const out = [];
-  (typeof _kaFeatures === 'function' ? _kaFeatures(l) : []).forEach(f => {
+  (typeof _kaFeatures === 'function' ? _kaFeatures(l) : []).forEach((f, fi) => {
     const g = f && f.geometry; if (!g) return;
     const ls = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-    ls.forEach(c => { if (c && c.length >= 2) out.push({ c: c.map(q => [+q[0], +q[1]]), pk0: (+st.pkStart || 0) + (+(f.properties || {})._pk0 || 0) }); });
+    ls.forEach((c, pi) => { if (c && c.length >= 2) out.push({ c: c.map(q => [+q[0], +q[1]]), pk0: (+st.pkStart || 0) + (+(f.properties || {})._pk0 || 0), fi, pi }); });
   });
   return out;
 }
@@ -59,30 +59,62 @@ function hyDedupe(list, dmin) {
   return keep.sort((a, b) => a.s - b.s);
 }
 
+// линии трассы для поиска: весь слой или только линия, выбранная на карте (HY._fdSel)
+function hyFindLines(l) {
+  const all = hyRouteLines(l), S = HY._fdSel;
+  return S && S.lid === l.id && S.only ? all.filter(x => x.fi === S.fi && x.pi === S.pi) : all;
+}
+// 🖱 выбор линии трассы щелчком по карте
+function hyFindPick() {
+  const lines = (typeof hyKmlLines === 'function' ? hyKmlLines() : []);
+  if (!lines.length) { toast('На карте нет линий KML', 'err'); return; }
+  closeModal();
+  hyDrawLine('🛤 <b>Щёлкните по линии трассы на карте</b> (KML-слой с осью трассы).', pts => {
+    if (!pts || !pts.length) { hyFindOpen(); return; }
+    const i = hyNearestLine(L.latLng(pts[0][0], pts[0][1]), lines, 40);
+    if (i < 0) { toast('Рядом с этим местом нет линии — щёлкните ближе к линии трассы', 'err'); setTimeout(hyFindPick, 50); return; }
+    const ln = lines[i]; HY._fdSel = { lid: ln.lid, fi: ln.fi, pi: ln.pi, name: ln.name, layer: ln.layer, len: ln.len, only: true };
+    hyFindOpen();
+  }, { min: 1, max: 1, ban2: '<b>ЛКМ</b> — по линии трассы · <b>Esc</b> — отмена' });
+}
+// подсветка выбранной трассы на карте
+function hyFindHi() {
+  if (HY._fdHi) { try { map.removeLayer(HY._fdHi); } catch (e) {} HY._fdHi = null; }
+  const sel = document.getElementById('hy-fd-l'), l = sel && (layers || []).find(x => x.id === sel.value); if (!l || typeof L === 'undefined') return;
+  HY._fdHi = L.layerGroup(hyFindLines(l).map(x => L.polyline(x.c.map(q => [q[1], q[0]]), { color: '#f97316', weight: 7, opacity: 0.55, interactive: false }))).addTo(map);
+  const inf = document.getElementById('hy-fd-len'); if (inf) inf.textContent = `${hyF(hyFindLines(l).reduce((s, x) => s + _hyLen(x.c), 0) / 1000, 2)} км — подсвечено на карте`;
+}
 function hyFindOpen() {
   const ls = hyRouteLayers();
   if (!ls.length) { toast('Нет слоя с линией трассы — загрузите трассу (KML) в слои', 'err'); return; }
   let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_find') || '{}'); } catch (e) {}
-  const guess = ls.find(l => l.id === o.layer) || ls.find(l => /трасс|ось|route/i.test(l.name)) || ls[0];
+  const S = HY._fdSel, guess = (S && ls.find(l => l.id === S.lid)) || ls.find(l => l.id === o.layer) || ls.find(l => /трасс|ось|route/i.test(l.name)) || ls[0];
   showModal('🔎 Найти водотоки на трассе по рельефу', `<div class="hyd">
     <div class="hyd-help">В OSM нарисована малая часть ручьёв и ложбин. Здесь пересечения ищутся <b>по рельефу ArcticDEM</b>: вдоль трассы считаются линии стока (куда течёт вода), и каждое место, где такая линия пересекает трассу, — кандидат в водоток. Вы проверяете список и отмечаете нужные.</div>
     <div class="hy-grid">
-      <div class="fg" style="grid-column:1/-1"><label>Трасса (слой с линией)</label><select id="hy-fd-l">${ls.map(l => `<option value="${escAttr(l.id)}" ${l === guess ? 'selected' : ''}>${esc(l.name)} · ${hyF(hyRouteLines(l).reduce((s, x) => s + _hyLen(x.c), 0) / 1000, 1)} км</option>`).join('')}</select></div>
+      <div class="fg" style="grid-column:1/-1"><label>Трасса</label><div style="display:flex;gap:6px"><select id="hy-fd-l" style="flex:1" onchange="if(HY._fdSel&&HY._fdSel.lid!==this.value)HY._fdSel=null;hyFindOpen()">${ls.map(l => `<option value="${escAttr(l.id)}" ${l === guess ? 'selected' : ''}>${esc(l.name)} · ${hyF(hyRouteLines(l).reduce((s, x) => s + _hyLen(x.c), 0) / 1000, 1)} км</option>`).join('')}</select><button class="btn bs bsm" onclick="hyFindPick()" title="Щёлкнуть по линии трассы на карте">🖱 Выбрать на карте</button></div>
+        ${S && S.lid === guess.id && hyRouteLines(guess).length > 1 ? `<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:5px;font-size:12.5px">
+          <label style="display:flex;gap:5px;align-items:center;font-weight:400"><input type="radio" name="hy-fd-only" ${S.only ? 'checked' : ''} onchange="HY._fdSel.only=true;hyFindHi()"> только линия «${esc(S.name)}»</label>
+          <label style="display:flex;gap:5px;align-items:center;font-weight:400"><input type="radio" name="hy-fd-only" ${S.only ? '' : 'checked'} onchange="HY._fdSel.only=false;hyFindHi()"> все линии слоя</label></div>` : ''}
+        <div class="vl-hint" id="hy-fd-len"></div></div>
       <div class="fg"><label>Полоса расчёта, в каждую сторону</label><select id="hy-fd-w">${[[1, '1 км — быстрее'], [2, '2 км'], [3, '3 км — точнее площади']].map(([v, t]) => `<option value="${v}" ${(o.w || 2) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <div class="vl-hint">Площадь водосбора считается только внутри полосы — для больших водотоков она занижена (точно — потом «📡 По рельефу»).</div></div>
       <div class="fg"><label>Искать водотоки с водосбором от</label><select id="hy-fd-t">${[[0.02, '0,02 км² — и мелкие ложбины'], [0.05, '0,05 км²'], [0.1, '0,1 км²'], [0.5, '0,5 км² — только ручьи и реки']].map(([v, t]) => `<option value="${v}" ${(o.t || 0.05) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <div class="vl-hint">Меньше порог — больше находок, но и ложных (плоская тундра, болота).</div></div></div>
     <div id="hy-fd-st" style="min-height:18px"></div></div>`,
-    [{ label: 'Закрыть', cls: 'bs', fn: () => { if (HY._fdAc) HY._fdAc.abort(); closeModal(); } }, { label: '🔎 Искать', cls: 'bp', fn: hyFindRun }]);
-  hyWide(640);
+    [{ label: 'Закрыть', cls: 'bs', fn: () => { if (HY._fdAc) HY._fdAc.abort(); hyFindHiOff(); closeModal(); } }, { label: '🔎 Искать', cls: 'bp', fn: hyFindRun }]);
+  hyWide(640); document.getElementById('mov').classList.add('side');   // сбоку — подсвеченная трасса видна
+  hyFindHi();
+  try { const l = (layers || []).find(x => x.id === guess.id), b = L.latLngBounds(hyFindLines(l).flatMap(x => x.c.map(q => [q[1], q[0]]))); if (b.isValid()) map.fitBounds(b.pad(0.1)); } catch (e) {}
 }
+function hyFindHiOff() { if (HY._fdHi) { try { map.removeLayer(HY._fdHi); } catch (e) {} HY._fdHi = null; } }
 const _hyLen = c => { const { kx, ky } = _hyM(c[0][1]); let s = 0; for (let i = 1; i < c.length; i++) s += Math.hypot((c[i][0] - c[i - 1][0]) * kx, (c[i][1] - c[i - 1][1]) * ky); return s; };
 
 async function hyFindRun() {
   const lid = document.getElementById('hy-fd-l').value, w = +document.getElementById('hy-fd-w').value, thr = +document.getElementById('hy-fd-t').value;
   try { localStorage.setItem('hydro_find', JSON.stringify({ layer: lid, w, t: thr })); } catch (e) {}
   const l = (layers || []).find(x => x.id === lid); if (!l) return;
-  const lines = hyRouteLines(l), chunks = hyRouteChunks(lines, 4000);
+  const lines = hyFindLines(l), chunks = hyRouteChunks(lines, 4000); hyFindHiOff();
   const st = document.getElementById('hy-fd-st'), say = t => { if (st) st.innerHTML = t; };
   document.querySelectorAll('#mft .btn').forEach((b, i) => { if (i) b.disabled = true; });
   const P = { t0: Date.now(), tm: Date.now(), pct: 0, text: '', where: '' };
@@ -122,7 +154,7 @@ async function hyFindRun() {
     await Promise.all(cand.slice(k, k + 4).map(async c => { c.cut = await hyCutDepth(lines, c.s).catch(() => null); }));
   }
   cand.forEach(c => { c.on = !c.exist && ((c.cut != null && c.cut >= HY_CUT_MIN) || (c.A || 0) >= 1 || c.osm); });
-  HY._fd = { cand, layer: l.name, thr, errs };
+  HY._fd = { cand, layer: l.name, lid: l.id, lines, thr, errs };
   hyFindList();
 }
 const HY_CUT_MIN = 0.5;   // м — врез, с которого место отмечается по умолчанию
@@ -201,7 +233,7 @@ async function hyFindCreate() {
   const F = HY._fd, sel = F.cand.filter(c => c.on); if (!sel.length) { toast('Ничего не отмечено', 'err'); return; }
   const withSec = document.getElementById('hy-fd-sec').checked, half = +document.getElementById('hy-fd-sl').value;
   try { localStorage.setItem('hydro_find_sec', withSec ? '1' : '0'); } catch (e) {}
-  const l = (layers || []).find(x => x.name === F.layer), lines = l ? hyRouteLines(l) : [];
+  const lines = F.lines || [];
   const st = document.getElementById('hy-fd-st2'), say = t => { if (st) st.innerHTML = t; };
   document.querySelectorAll('#mft .btn').forEach(b => { b.disabled = true; });
   let num = Math.max(0, ...(HY.rows || []).map(r => parseInt(r.num, 10)).filter(Number.isFinite)), made = 0, secOk = 0;
