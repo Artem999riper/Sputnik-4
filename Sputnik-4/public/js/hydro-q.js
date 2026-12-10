@@ -130,6 +130,19 @@ function hyBasinTouchesEdge(fc, bbox, res) {
   const tl = Math.max(0.0005, (res || 20) / 111320 * 2), cl = Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180) || 1;
   return Math.min(...xs) - bbox.minLng < tl / cl || bbox.maxLng - Math.max(...xs) < tl / cl || Math.min(...ys) - bbox.minLat < tl || bbox.maxLat - Math.max(...ys) < tl;
 }
+// ход загрузки и расчёта рельефа: какой шаг, полоса, время, «сервер молчит N с — это нормально»
+const HY_PROG_STEPS = [[0, 'Поиск тайлов'], [15, 'Загрузка рельефа ArcticDEM'], [28, 'Высоты в БСВ-77'], [70, 'Расчёт по рельефу']];
+function hyProgHtml(P) {
+  const mmss = ms => { const t = Math.round(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const cur = HY_PROG_STEPS.reduce((k, [p], i) => (P.pct >= p ? i : k), 0), quiet = Date.now() - P.tm;
+  const dl = cur === 1;
+  return `<div class="hy-prog">
+    <div class="hy-prog-h"><b>⏳ Идёт расчёт водосбора</b>${P.where ? ` · ${esc(P.where)}` : ''}<span>прошло ${mmss(Date.now() - P.t0)}</span></div>
+    <div class="hy-prog-s">${HY_PROG_STEPS.map(([, t], i) => `<span class="${i < cur ? 'ok' : i === cur ? 'on' : ''}">${i < cur ? '✓' : i + 1} ${t}</span>`).join('')}</div>
+    <div class="hy-bar"><i style="width:${Math.max(2, Math.min(100, P.pct))}%"></i></div>
+    <div class="hy-prog-t">${esc(P.text || '')}</div>
+    <div class="vl-hint">${dl ? 'Сервер скачивает рельеф из интернета (ArcticDEM). Большая область может грузиться несколько минут — это нормально, окно можно не трогать. ' : ''}${quiet > 15000 ? `Сервер работает, новых сообщений ${mmss(quiet)} — ${dl ? 'идёт скачивание' : 'идёт расчёт'}, ждите. ` : ''}<a href="#" onclick="HY._bsAc&&HY._bsAc.abort();return false">Отменить</a></div></div>`;
+}
 const HY_BS_SIZES = [4, 8, 16, 32, 38];   // км; 38 × 38 ≈ 1450 км² — предел сервера 1500 км²
 // расчёт: area=null — автоматически (растущая область), иначе {bbox, clip}
 async function _hyBasinCalc(c, area) {
@@ -138,15 +151,20 @@ async function _hyBasinCalc(c, area) {
   const st = () => document.getElementById('hy-bs-st'), say = t => { const e = st(); if (e) e.innerHTML = t; };
   const btns = () => document.querySelectorAll('.hy-bs-ch button,#mft .btn');
   btns().forEach(b => { if (!/Закрыть/.test(b.textContent)) b.disabled = true; });
+  // ход расчёта: шаги, полоса, сколько прошло и когда сервер последний раз сообщал о себе
+  const P = HY._bsProg = { t0: Date.now(), tm: Date.now(), pct: 0, text: 'Отправка запроса…', where: '' };
+  const draw = () => say(hyProgHtml(P));
   const sse = new EventSource(`${location.origin}/api/events?aux=1`);
-  sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'flood_progress' || (d.type === 'dem_progress' && !d.job)) say(`⏳ ${esc(d.text)} (${d.pct}%) <a href="#" onclick="HY._bsAc&&HY._bsAc.abort();return false">отменить</a>`); } catch (x) {} };
+  sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'flood_progress' || (d.type === 'dem_progress' && !d.job)) { P.pct = +d.pct || 0; P.text = d.text; P.tm = Date.now(); draw(); } } catch (x) {} };
+  const tick = setInterval(draw, 1000);
   HY._bsAc = new AbortController();
   const sizes = area ? [null] : HY_BS_SIZES;
   let res = null, bbox = null, edge = false, err = '', km = null;
   try {
-    for (const s of sizes) {
+    for (const [k, s] of sizes.entries()) {
       km = s; bbox = area ? area.bbox : _hyBasinSq(c.pt, s);
-      say(`⏳ Водосбор ${area ? 'в заданной области' : `в области ${s} × ${s} км`}… <a href="#" onclick="HY._bsAc&&HY._bsAc.abort();return false">отменить</a>`);
+      Object.assign(P, { pct: 0, text: 'Отправка запроса…', tm: Date.now(), where: area ? 'в заданной области' : `область ${s} × ${s} км${k ? ` — попытка ${k + 1} из ${sizes.length}: в ${sizes[k - 1]} × ${sizes[k - 1]} км бассейн не поместился` : ''}` });
+      draw();
       const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'watershed', bbox, clip: area ? area.clip : null, point: c.pt, snap_m: c.snap }), signal: HY._bsAc.signal });
       const j = await resp.json().catch(() => ({}));
       if (!resp.ok || !j.stats) { err = j.error || 'нужен GDAL и тайлы ArcticDEM на сервере'; break; }
@@ -154,7 +172,7 @@ async function _hyBasinCalc(c, area) {
       if (!edge || area) break;
     }
   } catch (e) { err = e.name === 'AbortError' ? 'отменено' : e.message; }
-  finally { sse.close(); HY._bsAc = null; btns().forEach(b => { b.disabled = false; }); }
+  finally { clearInterval(tick); sse.close(); HY._bsAc = null; HY._bsProg = null; btns().forEach(b => { b.disabled = false; }); }
   if (area && typeof demClearDraw === 'function') try { demClearDraw(); } catch (e) {}
   if (!res || err) { say(`<span style="color:#b45309">Водосбор не построен: ${esc(String(err || 'нет ответа').replace(/[.\s]+$/, ''))}. Задайте другую область или введите площадь вручную.</span>`); return; }
   const S = res.stats, A = +(+S.area_km2).toFixed(3);

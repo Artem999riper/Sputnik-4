@@ -42,3 +42,13 @@ b=ds.GetRasterBand(1); b.WriteArray(np.full((600,600),12.5,dtype=np.float32)); b
     assert.ok(r && r.values.length === 2 && r.values.every(v => v != null && Math.abs(v - 12.5) < 30), JSON.stringify(r));
   } finally { D.setDemTilesDir(prev); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('анализ рельефа: рельеф качается в разрешении сетки расчёта, а не полный 2 м', () => {
+  const d = require('../dem-processor.js');
+  const sq = km => { const dl = km / 2 / 111.32, dg = km / 2 / (111.32 * Math.cos(68.74 * Math.PI / 180)); return { minLat: 68.74 - dl, maxLat: 68.74 + dl, minLng: 71.9 - dg, maxLng: 71.9 + dg }; };
+  assert.strictEqual(d.analysisRes('watershed', sq(4)), 0, 'малая область — полный 2 м');
+  assert.ok(d.analysisRes('watershed', sq(16)) >= 8, '16 × 16 км — 10 м-мозаика');
+  const r32 = d.analysisRes('watershed', sq(32)); assert.ok(r32 > 15 && r32 < 30, '32 × 32 км — ~20 м: ' + r32);
+  assert.strictEqual(d.analysisRes('slope', sq(16)), 0, 'уклоны и горизонтали — полный 2 м');
+  assert.strictEqual(d.analysisRes('contours', sq(32)), 0);
+});

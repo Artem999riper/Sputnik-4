@@ -1064,7 +1064,10 @@ function _satReadme(sections) {
 // Шаги 1–3 выгрузки рельефа: тайлы ArcticDEM (кэш → STAC → S3) → вырезка bbox в WGS-84
 // → перевод высот в БСВ-77 (если useGeoid). Общие для выгрузки DXF и расчёта затопления.
 // Возвращает { demTif, usedRes } или (cacheOnly) { cacheOnly, cached, file, usedRes }.
-async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid }) {
+// res — нужный размер ячейки, м (анализ рельефа на крупной сетке): качается не полный 2 м, а 10 м-мозаика
+// и/или обзорные уровни COG в этом разрешении — в десятки раз меньше данных; такой тайл не кладётся в кэш dem_tiles
+async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, res }) {
+    res = cacheOnly ? 0 : (+res > 2.5 ? +res : 0);
     const {minLat,maxLat,minLng,maxLng}=bbox;
     // 1. Поиск тайлов ArcticDEM: сначала локальный кэш, затем STAC → S3
     onProgress&&onProgress(8,'Поиск тайлов ArcticDEM...');
@@ -1086,6 +1089,18 @@ async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid
       onProgress&&onProgress(12,'Использую кэш ArcticDEM (без повторной загрузки)...');
     }
 
+    // крупная сетка — сначала 10 м-мозаика (в 25 раз меньше данных, чем 2 м)
+    if (!tifUrls.length && res >= 8) try {
+      const r10=await stacSearch(bbox,'arcticdem-mosaics-v4.1-10m');
+      if ((r10.features||[]).length){
+        usedRes='10m'; stacOk=true;
+        tifUrls=r10.features.map(item=>{
+          const a=item.assets||{};
+          const k=Object.keys(a).find(k=>k==='dem'||k.endsWith('_dem'))||Object.keys(a)[0];
+          return a[k]?.href;
+        }).filter(Boolean).map(u=>u.startsWith('s3://')?'/vsis3/'+u.slice(5):'/vsicurl/'+u);
+      }
+    } catch(e){ log.push('STAC 10m: '+e.message.slice(0,60)); }
     if (!tifUrls.length) try {
       const r2=await stacSearch(bbox,'arcticdem-mosaics-v4.1-2m');
       if ((r2.features||[]).length){
@@ -1121,7 +1136,8 @@ async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid
     log.push(`Tiles: ${tifUrls.length} (${usedRes}${stacOk?'':' via S3'})`);
 
     // 2. VRT + clip
-    onProgress&&onProgress(15,`Загрузка ArcticDEM ${usedRes}...`);
+    const resTxt = res ? ` (сетка ${Math.round(res)} м)` : '';
+    onProgress&&onProgress(15,`Загрузка ArcticDEM ${usedRes}${resTxt}...`);
     const listF=path.join(tmpDir,'tiles.txt');
     const srcVrt=path.join(tmpDir,'src.vrt');
     fs.writeFileSync(listF,tifUrls.join('\n'));
@@ -1134,17 +1150,19 @@ async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid
     await runWarpProgress([
       '-of','GTiff','-te',String(minLng),String(minLat),String(maxLng),String(maxLat),
       '-te_srs','EPSG:4326','-t_srs','EPSG:4326','-r','bilinear',
+      // нужная сетка: читаются обзорные уровни COG, а не все 2 м-пиксели
+      ...(res && usedRes !== 'кэш' ? ['-tr', String(res / 111320 / Math.cos((minLat + maxLat) / 2 * Math.PI / 180)), String(res / 111320)] : []),
       '-co','COMPRESS=LZW','-co','TILED=YES','-co','BIGTIFF=IF_SAFER',
     ], srcVrt, clippedTif, pct => onProgress && onProgress(
       Math.round(clipFrom + (clipTo-clipFrom)*pct/100),
-      `Загрузка ArcticDEM ${usedRes}... ${pct}%`
+      `Загрузка ArcticDEM ${usedRes}${resTxt}... ${pct}%`
     ));
     log.push('Clip OK');
 
     // Кэшируем raw WGS84-тайл для последующих запросов профиля высот
     // (пропускаем, если территория уже была взята из кэша — не плодим дубликаты)
     let savedCacheTif = null;
-    if (!cachedCover) try {
+    if (!cachedCover && !res) try {
       if (!fs.existsSync(getDemTilesDir())) fs.mkdirSync(getDemTilesDir(), { recursive: true });
       const cacheKey = [minLng, minLat, maxLng, maxLat].map(v => v.toFixed(3)).join('_');
       const cacheTif = path.join(getDemTilesDir(), `dem_${cacheKey}.tif`);
@@ -1576,16 +1594,16 @@ function _floodCacheSweep() {
   for (const [k, v] of _floodDemCache) if (now - v.t > FLOOD_CACHE_MS) { cleanupTmp(v.tmpDir); _floodDemCache.delete(k); }
 }
 // Рельеф области в БСВ-77 (WGS-84 GeoTIFF) из кэша на 30 минут: затопление, анализ рельефа
-async function demCached(bbox, onProgress) {
+async function demCached(bbox, onProgress, res) {
   findGDALBin();
   _floodCacheSweep();
-  const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => Number(bbox[k]).toFixed(5)).join('_');
+  const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => Number(bbox[k]).toFixed(5)).join('_') + (res ? '_r' + res : '');
   let c = _floodDemCache.get(key);
   const log = [];
   if (!c || !fs.existsSync(c.demTif)) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flood_'));
     try {
-      const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true });
+      const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true, res });
       c = { tmpDir, demTif: r.demTif, usedRes: r.usedRes, geoid: !!r.geoid };
       _floodDemCache.set(key, c);
     } catch (e) { cleanupTmp(tmpDir); e.gdal_log = log; throw e; }
@@ -1668,9 +1686,17 @@ async function _ensureGeoidGrids() {
 }
 
 // Анализ рельефа (terrain_analysis.py): уклоны, экспозиция, линии стока, водосбор, сравнение со съёмкой
+// размер ячейки, на которой считает terrain_analysis.py (Grid: max_cells, min_res) — рельеф качается не мельче половины его
+function analysisRes(mode, bbox) {
+  const lat = (bbox.minLat + bbox.maxLat) / 2, m2 = (bbox.maxLat - bbox.minLat) * 110540 * (bbox.maxLng - bbox.minLng) * 111320 * Math.cos(lat * Math.PI / 180);
+  const P = { watershed: [600000, 5], flow: [600000, 5] }[mode];
+  if (!P) return 0;   // уклоны, горизонтали, сравнение — полный 2 м
+  const r = Math.max(P[1], Math.sqrt(Math.max(m2, 1) / P[0]));
+  return r / 2 >= 3 ? Math.round(r / 2) : 0;
+}
 async function terrainAnalysis(params, onProgress) {
-  const c = await demCached(params.bbox, onProgress);
-  onProgress && onProgress(70, 'Анализ рельефа...');
+  const c = await demCached(params.bbox, onProgress, analysisRes(params.mode, params.bbox));
+  onProgress && onProgress(70, params.mode === 'watershed' ? 'Рельеф загружен — расчёт водосбора...' : 'Анализ рельефа...');
   const r = await runPyJson('terrain_analysis.py', { ...params, dem_tif: c.demTif, cache_dir: c.tmpDir }, 600000);
   r.stats = Object.assign(r.stats || {}, { geoid: !!c.geoid, source: c.usedRes });
   onProgress && onProgress(100, 'Готово');
@@ -1842,7 +1868,7 @@ async function convertToGeoJSONRaw(srcPath, outPath) {
 }
 
 module.exports = {
-  processDEM, floodZones, terrainAnalysis, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
+  processDEM, floodZones, terrainAnalysis, analysisRes, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
   getElevationAtPoint, getElevationProfile, getDemTilesInfo, computeGeoidN,
   getDemTilesDir, setDemTilesDir, setLayerLoader, withCancel, checkCancel, CANCEL_MSG,
   _test: { cacheTileOk: f => _cacheTileOk(f), resolveTiles: (b, o) => _resolveTilesForBbox(b, o), findCovering: b => _findCoveringLocalTile(b) },
