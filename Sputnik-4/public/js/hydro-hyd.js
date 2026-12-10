@@ -42,6 +42,52 @@ function hySegSet(i, k, v) {
   if (k === 'I') (d.src = d.src || {})['I' + i] = 'manual';
   hySaveData(r);
 }
+// 📈 границы участка по профилю: мышь по профилю или по оси — у курсора ПК, щелчок — «от ПК», затем «до ПК»
+function hySegPick(i, which) {
+  const r = hySelRow(); if (!r) return; const d = r.data || {}, sec = hySectionOf(d);
+  if (sec.length < 2) { toast('Сначала задайте поперечник (шаг «Поперечник»)', 'err'); hyGo('section'); return; }
+  const g = ((d.segments && d.segments.length) ? d.segments : [{}])[i] || {}, num = v => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);
+  HY._segPick = { i, x0: num(g.x0), x1: num(g.x1), act: which || 'x0' };
+  HY._segSt = {};
+  showModal(`📈 Участок ${i + 1}: границы по профилю`, `<div class="hyd">
+    <div class="hy-snd-tip">🖱 Ведите мышь по профилю или по оси расстояний — у курсора виден <b>ПК</b>. <b>Щёлкните</b> — назначить выделенную границу; затем вторую. Рядом с точкой профиля или границей другого участка — притягивается к ней.</div>
+    <div id="hy-seg-pk" class="hy-seg-pk"></div>
+    <div id="hy-seg-chart" class="hy-snd-chart"></div></div>`,
+    [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '💾 Применить', cls: 'bp', fn: () => {
+      const P = HY._segPick; let a = P.x0, b = P.x1;
+      if (a != null && b != null && a > b) [a, b] = [b, a];
+      const rr = hySelRow(), dd = rr.data = rr.data || {};
+      dd.segments = (dd.segments && dd.segments.length) ? dd.segments : [{ name: '1' }];
+      const s = dd.segments[P.i]; if (!s) return;
+      s.x0 = a == null ? '' : a; s.x1 = b == null ? '' : b;
+      closeModal(); hySaveData(rr, `Участок ${P.i + 1}: ${a == null ? 'начало' : 'ПК ' + hyPkFmt(a)} — ${b == null ? 'конец' : 'ПК ' + hyPkFmt(b)}`);
+    } }]);
+  hyWide(900); _hySegPickDraw();
+}
+function _hySegPickDraw() {
+  const r = hySelRow(), P = HY._segPick; if (!r || !P) return;
+  const d = r.data || {}, sec = hySectionOf(d), segs = (d.segments || []);
+  const zAt = q => { if (q <= sec[0].x) return sec[0].Z; for (let k = 1; k < sec.length; k++) if (q <= sec[k].x) { const u = sec[k - 1], w = sec[k]; return u.Z + (w.Z - u.Z) * (q - u.x) / (w.x - u.x || 1); } return sec[sec.length - 1].Z; };
+  // граница соседнего участка или точка профиля в 8 px — притянуть к ней (участки стыкуются без зазора); иначе — с точностью 0,1 м
+  const cand = segs.flatMap((g, k) => k === P.i ? [] : [g.x0, g.x1]).filter(v => v !== '' && v != null && Number.isFinite(+v)).map(v => ({ x: +v, t: 'граница участка' })).concat(sec.map(p => ({ x: p.x, t: 'точка профиля' })));
+  const snap = (q, h) => { const x = Math.min(sec[sec.length - 1].x, Math.max(sec[0].x, q.x)); let best = null, bd = 8; cand.forEach(c => { const dd = Math.abs(h.X(c.x) - q.sx); if (dd < bd || (dd === bd && best && best.t !== 'граница участка')) { bd = dd; best = c; } }); return best ? { x: best.x, snap: best.t } : { x: Math.round(x * 10) / 10, snap: '' }; };
+  const chip = (k, t) => `<button class="hy-seg-chip ${P.act === k ? 'on' : ''}" onclick="HY._segPick.act='${k}';_hySegPickDraw()">${t}: <b>${P[k] == null ? (k === 'x0' ? 'начало поперечника' : 'конец поперечника') : 'ПК ' + hyPkFmt(P[k])}</b>${P[k] != null ? ` <span onclick="event.stopPropagation();HY._segPick.${k}=null;_hySegPickDraw()" title="Сбросить — до края поперечника">✕</span>` : ''}</button>`;
+  document.getElementById('hy-seg-pk').innerHTML = chip('x0', 'От ПК') + chip('x1', 'До ПК') + `<span class="hyn-note">сейчас щелчок назначит «${P.act === 'x0' ? 'от' : 'до'} ПК»</span>`;
+  const lbl = (h, x, t, c, y) => h.mk('text', { x: h.X(x) + 4, y, 'font-size': 12, 'font-weight': 'bold', fill: c, stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, h.g).textContent = t;
+  hyIChart({ box: 'hy-seg-chart', st: HY._segSt, start: 'full', axis: true, w: 900, h: 380, tip: 'колёсико — масштаб · перетащите — сдвиг',
+    data: () => ({ key: 1, sec, Uv: hyN(d.Uv) }),
+    draw: h => {
+      // другие участки — серые границы
+      segs.forEach((g, k) => { if (k === P.i) return; [g.x0, g.x1].forEach(v => { if (v !== '' && v != null && Number.isFinite(+v)) { h.mk('line', { x1: h.X(+v), x2: h.X(+v), y1: h.pt, y2: h.H - h.pb, stroke: '#9ca3af', 'stroke-dasharray': '4 4' }, h.g); lbl(h, +v, `уч. ${k + 1}`, '#6b7280', h.pt + 14); } }); });
+      const a = P.x0 != null ? P.x0 : sec[0].x, b = P.x1 != null ? P.x1 : sec[sec.length - 1].x;
+      h.mk('rect', { x: Math.min(h.X(a), h.X(b)), y: h.pt, width: Math.abs(h.X(b) - h.X(a)), height: h.H - h.pt - h.pb, fill: '#0891b2', opacity: 0.08 }, h.g);
+      [['x0', '#16a34a', 'от'], ['x1', '#dc2626', 'до']].forEach(([k, c, t]) => { if (P[k] == null) return;
+        h.mk('line', { x1: h.X(P[k]), x2: h.X(P[k]), y1: h.pt, y2: h.H - h.pb, stroke: c, 'stroke-width': 2 }, h.g);
+        lbl(h, P[k], `${t} ПК ${hyPkFmt(P[k])}`, c, h.pt + (k === 'x0' ? 30 : 46)); });
+    },
+    hover: (q, h) => { const s = snap(q, h); return { x: s.x, z: zAt(s.x), vline: true, atCursor: true, cursor: 'pointer', text: `ПК ${hyPkFmt(s.x)}${s.snap ? ' · ' + s.snap : ''} · отм. ${hyF(zAt(s.x))}` }; },
+    click: (q, h) => { const s = snap(q, h); P[P.act] = s.x; P.act = P.act === 'x0' ? 'x1' : 'x0'; _hySegPickDraw(); } });
+}
 function hySegAdd() { const r = hySelRow(); if (!r) return; const d = r.data = r.data || {}; d.segments = (d.segments && d.segments.length) ? d.segments : [{ name: '1' }]; d.segments.push({ name: String(d.segments.length + 1), x0: '', x1: '', I: '', n: '' }); hySaveData(r); }
 function hySegDel(i) { const r = hySelRow(); if (!r) return; r.data.segments.splice(i, 1); hySaveData(r); }
 function hyQSet(p, v) { const r = hySelRow(); if (!r) return; const d = r.data = r.data || {}; d.Q = d.Q || {}; const x = +String(v).replace(',', '.'); if (String(v).trim() === '' || !Number.isFinite(x)) delete d.Q[p]; else d.Q[p] = x; (d.src = d.src || {}).Q = 'manual'; hySaveData(r); }

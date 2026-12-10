@@ -6,7 +6,8 @@
 //   start: 'chan' | 'full', chan(full) → вид «русло», xMargin — доля ширины, на которую можно уйти за края (добавлять точки),
 //   draw(h) — свои значки (в h.g — внутри рамки), hover(q, h) → {text, x?, z?, cursor?} | null,
 //   click(q, h), ctx(q, h), grab(q, h) → { move(q), end(moved) } | null — перетаскивание точки,
-//   tip — подсказка справа на панели кнопок }
+//   tip — подсказка справа на панели кнопок, axis — наведение и щелчок и по полосе оси расстояний под графиком;
+//   hover может вернуть vline: true — вертикальная линия через весь график, cursor: true — подпись у курсора }
 // q = { x, z — данные; sx, sy — координаты в svg }
 function _hyIViews(d, cfg) {
   const sec = d.sec || [], zs = sec.map(p => p.Z).concat(d.Uv != null ? [d.Uv] : []).concat(d.extra || []).filter(Number.isFinite);
@@ -63,19 +64,22 @@ function hyIChart(cfg) {
   const X = q => pl + (q - x0) / (x1 - x0 || 1) * (W - pl - pr), Y = z => pt + (yb - z) / (yb - ya || 1) * (H - pt - pb);
   const toData = ev => { const bb = svg.getBoundingClientRect(), sx = (ev.clientX - bb.left) / bb.width * W, sy = (ev.clientY - bb.top) / bb.height * H; return { sx, sy, x: x0 + (sx - pl) / (W - pl - pr) * (x1 - x0), z: yb - (sy - pt) / (H - pt - pb) * (yb - ya) }; };
   const inPlot = q => q.sx >= pl && q.sx <= W - pr && q.sy >= pt && q.sy <= H - pb;
+  const inPick = q => cfg.axis ? q.sx >= pl && q.sx <= W - pr && q.sy >= pt && q.sy <= H : inPlot(q);
   const mk = (t, at, par) => { const e = document.createElementNS(NS, t); Object.entries(at).forEach(([k, val]) => e.setAttribute(k, val)); (par || svg).appendChild(e); return e; };
   const cp = mk('clipPath', { id: id + '-cp' }); mk('rect', { x: pl, y: pt, width: W - pl - pr, height: H - pt - pb }, cp);
   const g = mk('g', { 'clip-path': `url(#${id}-cp)` });
   const h = { X, Y, W, H, pl, pr, pt, pb, svg, g, mk, inPlot, Uv, sec };
   if (cfg.draw) cfg.draw(h);
+  const vl = mk('line', { y1: pt, y2: H - pb + 6, stroke: '#f59e0b', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', visibility: 'hidden' });
   const ghost = mk('circle', { r: 6, fill: 'none', stroke: '#f59e0b', 'stroke-width': 2, visibility: 'hidden' }), gl = mk('text', { 'font-size': 13, 'font-weight': 'bold', fill: '#92400e', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', visibility: 'hidden' });
-  const hide = () => { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); svg.style.cursor = 'crosshair'; };
+  const hide = () => { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); vl.setAttribute('visibility', 'hidden'); svg.style.cursor = 'crosshair'; };
   svg.addEventListener('mousemove', ev => {
-    if (st.drag) return; const q = toData(ev); if (!inPlot(q)) { hide(); return; }
+    if (st.drag) return; const q = toData(ev); if (!inPick(q)) { hide(); return; }
     const o = cfg.hover ? cfg.hover(q, h) : null; if (!o) { hide(); return; }
-    const gx = X(o.x != null ? o.x : q.x), gy = Y(o.z != null ? o.z : q.z);
-    ghost.setAttribute('cx', gx); ghost.setAttribute('cy', gy); gl.setAttribute('x', Math.max(pl + 4, Math.min(gx + 10, W - pr - 7.2 * o.text.length))); gl.setAttribute('y', gy < pt + 24 ? gy + 22 : gy - 9); gl.textContent = o.text;
-    ghost.setAttribute('visibility', 'visible'); gl.setAttribute('visibility', 'visible'); svg.style.cursor = o.cursor || 'crosshair';
+    const gx = X(o.x != null ? o.x : q.x), gy = Y(o.z != null ? o.z : q.z), ly = o.atCursor ? q.sy : gy;
+    ghost.setAttribute('cx', gx); ghost.setAttribute('cy', gy); gl.setAttribute('x', Math.max(pl + 4, Math.min(gx + 12, W - pr - 7.6 * o.text.length))); gl.setAttribute('y', ly < pt + 24 ? ly + 22 : ly - 9); gl.textContent = o.text;
+    if (o.vline) { vl.setAttribute('x1', gx); vl.setAttribute('x2', gx); vl.setAttribute('visibility', 'visible'); } else vl.setAttribute('visibility', 'hidden');
+    ghost.setAttribute('visibility', o.noDot ? 'hidden' : 'visible'); gl.setAttribute('visibility', 'visible'); svg.style.cursor = typeof o.cursor === 'string' ? o.cursor : 'crosshair';
   });
   svg.addEventListener('mouseleave', hide);
   svg.addEventListener('wheel', ev => {
@@ -107,7 +111,7 @@ function hyIChart(cfg) {
     };
     window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
   });
-  svg.addEventListener('click', ev => { if (st.noClick || !cfg.click) return; const q = toData(ev); if (inPlot(q)) cfg.click(q, h); });
+  svg.addEventListener('click', ev => { if (st.noClick || !cfg.click) return; const q = toData(ev); if (inPick(q)) cfg.click(q, h); });
   svg.addEventListener('contextmenu', ev => { ev.preventDefault(); if (!cfg.ctx) return; const q = toData(ev); if (inPlot(q)) cfg.ctx(q, h); });
 }
 // ближайшая к курсору точка из списка (в пикселях svg), не дальше r

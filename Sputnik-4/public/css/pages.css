@@ -649,6 +649,12 @@ html[data-theme=dark] .hy-prog{background:#0c2a3a;border-color:#075985}
 .hy-prog-s span.on{background:#0891b2;color:#fff;font-weight:700}.hy-prog-s span.ok{background:#dcfce7;color:#166534}
 .hy-bar{height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden}.hy-bar i{display:block;height:100%;background:linear-gradient(90deg,#0891b2,#22d3ee);transition:width .4s}
 .hy-prog-t{margin:5px 0 3px;font-weight:600}
+.hy-seg-pk{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.hy-seg-chip{border:1.5px solid var(--bd);background:var(--s);color:var(--tx);border-radius:16px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+.hy-seg-chip.on{border-color:#0891b2;background:#ecfeff;box-shadow:0 0 0 2px rgba(8,145,178,.15)}
+html[data-theme=dark] .hy-seg-chip.on{background:#083344}
+.hy-seg-chip span{margin-left:4px;color:var(--tx2)}.hy-seg-chip span:hover{color:#dc2626}
+.hy-seg-pk .hyn-note{margin-left:auto}
 html[data-theme=dark] button.hy-bs-big:hover{background:#083344}
 @media(max-width:560px){.hy-bs-ch{grid-template-columns:1fr}}
 .hy-vx span{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#0891b2;color:#fff;font:700 10px Arial;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);box-sizing:border-box;cursor:grab}
