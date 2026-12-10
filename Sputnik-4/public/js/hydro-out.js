@@ -50,6 +50,7 @@ function hyOutHtml() {
       <input value="${escAttr(hyTitle(k))}" onchange="hyTitleSet('${k}',this.value)" style="width:100%;font-size:12px;padding:3px 5px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx)" title="Заголовок в документе — можно дописать номер приложения своего отчёта">${rk ? hyReadyHtml(rk) : ''}</td><td style="vertical-align:top;padding-top:16px">${btns}</td></tr>`;
   const wr = HY.rows.filter(r => hyChecks(r).length);
   return `${wr.length ? `<div class="hy-wl">⚠ Замечания проверки у ${plRu(wr.length, 'водотока', 'водотоков', 'водотоков')}: ${wr.slice(0, 6).map(r => `<a href="#" onclick="closeModal();hyOpen(${jsq(r.id)});return false">${esc(r.name || 'без названия')}${r.num ? ' (' + esc(r.num) + ')' : ''}</a>`).join(', ')}${wr.length > 6 ? '…' : ''} — посмотрите перед выгрузкой.</div>` : ''}
+    <div class="hy-ch-box"><div><b>📘 Глава отчёта целиком</b><div class="vl-hint" style="margin:2px 0 0">Текст раздела «Гидрологические условия» с цифрами объекта и все сводные таблицы — одним документом Word.</div></div><button class="btn bp bsm" onclick="hyChapterOpen()">📘 Глава в Word…</button></div>
     <div class="vl-hint">Заголовок каждого документа можно поправить под свой отчёт (например, дописать «Приложение Г»). Программа его запомнит.</div>
     <table class="hy-tbl" style="width:100%">
       ${row('qmaxG', 'Максимальные расходы — водотоки', B("hyExportQ('G','xlsx')", '📤 Excel') + ' ' + B("hyExportQ('G','docx')", '📄 Word'), 'qmaxG')}

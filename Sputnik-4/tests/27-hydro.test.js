@@ -336,3 +336,25 @@ test('импорт поперечника из DXF: полилинии, 3D, це
   const back = J(conv(prof, { mode: 'scaled', h: sh.denH, v: sh.denV, z0: 7.5 }));
   back.forEach((p, k) => { assert.ok(Math.abs(p.x - sec[k].x) < 0.6 && Math.abs(p.Z - sec[k].Z) < 0.01, `точка ${k}: ${p.x}/${p.Z}`); });
 });
+
+test('глава отчёта: текст с цифрами объекта и сводные таблицы', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-bank.js', 'public/js/hydro-export.js', 'public/js/hydro-check.js', 'public/js/hydro-chapter.js'],
+    { hyTitle: k => ({ qmaxG: 'Расчётные максимальные расходы', qmaxD: 'Расходы по ложбинам', scour: 'Расчёт наибольшего размыва дна', qmin: 'Минимальные расходы', note: '' })[k] || '', plRu: (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c}`, sites: [{ id: 's', name: 'КС-2 — КС-3' }] });
+  const HY = W.get('HY'); HY.norms = W.get('hydroNorms')({}); HY.siteId = 's';
+  const sec = [[0, 7.5], [83, 4.5], [324, 4], [571, 3.31], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
+  const full = { section: sec, Uv: 3.6, Zbed: 3.31, segments: [{ x0: '', x1: '', I: 1.2, n: 0.05 }], qmax: { A: 12 } };
+  HY.rows = [
+    { id: 'a', site_id: 's', route_name: 'Трасса 1', name: 'руч. Первый', num: '1', kind: 'ручей', pk: '5+00', sort: 1, data: full },
+    { id: 'b', site_id: 's', route_name: 'Трасса 1', name: 'ложбина', num: '2', kind: 'ложбина', pk: '9+00', sort: 2, data: { qmax: { A: 0.4 } } },
+  ];
+  const h = W.get('hyChapterBody')({ n: '5', t: 'Гидрологические условия', parts: ['list', 'qmax', 'levels', 'scour', 'bank', 'qmin'] });
+  assert.ok(/5 Гидрологические условия/.test(h), 'заголовок с номером раздела');
+  assert.ok(/Трасса «Трасса 1» \(объект «КС-2 — КС-3»\) пересекает 2 водных объекта: 1 ручей, 1 ложбина/.test(h), 'сколько и каких водотоков');
+  assert.ok(/Таблица 5\.1 — Перечень/.test(h) && /5\.1 Общие сведения/.test(h), 'нумерация таблиц и подразделов');
+  assert.ok(/Площади водосборов в створах пересечений составляют от 0,40 до 12,00 км²/.test(h), 'диапазон площадей');
+  assert.ok(/Расходы 1 % обеспеченности составляют/.test(h) && /руч\. Первый/.test(h), 'расходы');
+  assert.ok(/Глубина наибольшего размыва составляет/.test(h) && /<!--SR-LAND-->/.test(h), 'размыв — альбомный лист');
+  assert.ok(!/Плановые деформации/.test(h), 'смещение берега не считалось — раздела нет');
+  assert.ok(/Расходы по ложбинам/.test(h), 'ложбины — отдельной таблицей');
+});

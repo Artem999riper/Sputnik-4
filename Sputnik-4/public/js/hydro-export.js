@@ -17,7 +17,7 @@ function _hyIRows() {
   hyOrdered().forEach(g => {
     if (g.route) out.push({ group: g.route });
     g.items.forEach(r => {
-      const d = r.data || {}, s = hyScourOf(r), v = k => (s.ok ? hyF(s[k]) : '');
+      const d = typeof hyDataForScour === 'function' ? hyDataForScour(r) : (r.data || {}), s = hyScourOf(r), v = k => (s.ok ? hyF(s[k]) : '');   // Н5% — и посчитанный по уровням
       out.push([String(++n), r.name || '', r.num || '', r.pk || '', hyF(d.Uv), hyF(d.Zbed), v('h_izm'), v('h_max_uch'), v('H1'), hyF(d.H5), v('Dg'), s.ok ? hyF(s.delta) : '', v('Hr'), v('hr')]);
     });
   });
