@@ -182,3 +182,18 @@ test('поперечник из линии KML (с высотами Z) и шка
   const svg = W.get('hydroProfileChart')({ data: {} }, { section: sec, levels: {}, segments: [] }, { w: 1200, h: 520 });
   assert.ok(/data-k="profile"/.test(svg) && /data-x0="0"/.test(svg) && /data-w="1200"/.test(svg), 'шкалы записаны в svg');
 });
+
+test('водосбор: касание края области; график промеров с заданным масштабом', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro.js', 'public/js/hydro-q.js']);
+  const edge = W.get('hyBasinTouchesEdge'), bbox = { minLng: 71.8, maxLng: 72.0, minLat: 68.7, maxLat: 68.8 };
+  const fc = ring => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] } }] });
+  assert.strictEqual(edge(fc([[71.85, 68.73], [71.95, 68.73], [71.95, 68.77], [71.85, 68.73]]), bbox, 10), false, 'внутри области');
+  assert.strictEqual(edge(fc([[71.8, 68.73], [71.95, 68.73], [71.95, 68.77], [71.8, 68.73]]), bbox, 10), true, 'по левому краю');
+  assert.strictEqual(edge(fc([[71.85, 68.73], [71.95, 68.73], [71.95, 68.7999], [71.85, 68.73]]), bbox, 10), true, 'по верхнему краю');
+  const sizes = W.get('HY_BS_SIZES'); assert.ok(sizes[sizes.length - 1] ** 2 <= 1500, 'последняя область — не больше предела сервера 1500 км²');
+  const sec = [{ x: 0, Z: 7 }, { x: 50, Z: 2 }, { x: 100, Z: 7 }];
+  const svg = W.get('hydroProfileChart')({ data: { Uv: 5 } }, { section: sec, levels: {}, segments: [] }, { w: 900, h: 360, yr: [1.5, 4.5] });
+  assert.ok(/data-ya="1.5"/.test(svg) && /data-yb="4.5"/.test(svg), 'точный диапазон отметок');
+  assert.ok(/clip-path="url\(#hcw\d+p\)"/.test(svg), 'при масштабе профиль обрезан рамкой');
+});

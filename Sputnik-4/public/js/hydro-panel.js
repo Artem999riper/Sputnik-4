@@ -151,9 +151,9 @@ function hyStepFlow(r) {
 function hyBasinBlock(r) {
   const q = (r.data || {}).qmax || {}, st = q.basin_stats; if (!q.basin || !st) return '';
   return `<div class="hyp-basin"><div><b>🏞 Водосбор по рельефу: ${String(st.area_km2).replace('.', ',')} км²</b> <span class="hyn-note">(${(st.area_km2 * 100).toFixed(1).replace('.', ',')} га)</span></div>
-    <div class="hyn-note">отметка в створе ${hyF(st.outlet_h)} м · наивысшая точка ${hyF(st.max_h)} м${st.shift_m > (st.res || 0) ? ` · створ притянут к руслу на ${Math.round(st.shift_m)} м` : ''} · сетка ${st.res} м${st.at ? ' · ' + st.at.split('-').reverse().join('.') : ''}</div>
+    <div class="hyn-note">отметка в створе ${hyF(st.outlet_h)} м · наивысшая точка ${hyF(st.max_h)} м${st.shift_m > (st.res || 0) ? ` · створ притянут к руслу на ${Math.round(st.shift_m)} м` : ''} · сетка ${st.res} м${st.how === 'auto' ? ` · область определена автоматически (${st.km} × ${st.km} км)` : st.how === 'area' ? ' · заданная область' : ''}${st.at ? ' · ' + st.at.split('-').reverse().join('.') : ''}</div>
     ${st.edge ? '<div class="hy-wl">Водосбор упёрся в край области поиска — площадь может быть больше. Пересчитайте с бо́льшей областью.</div>' : ''}
-    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button class="btn bs bxs" onclick="hyBasinShow(${jsq(r.id)})">👁 На карте</button><button class="btn bs bxs" onclick="hyBasinSaveLayer(${jsq(r.id)})">💾 Сохранить слоем</button><button class="btn bs bxs" onclick="hyBasinExport(${jsq(r.id)})">📤 KML / DXF…</button></div></div>`;
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button class="btn bs bxs" onclick="hyBasinShow(${jsq(r.id)})">👁 На карте</button><button class="btn bs bxs" onclick="hyBasinSaveLayer(${jsq(r.id)})">💾 Сохранить слоем</button><button class="btn bs bxs" onclick="hyBasinExport(${jsq(r.id)})">📤 KML / DXF…</button><button class="btn bs bxs" onclick="hyBasinDel(${jsq(r.id)})" title="Удалить посчитанный водосбор">🗑 Удалить</button></div></div>`;
 }
 // 🌊 Уровни
 function hyStepLevels(r) {

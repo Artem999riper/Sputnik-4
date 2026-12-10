@@ -108,7 +108,7 @@ function hySoundings() {
       r.data.Uv = x.Uv; (r.data.src = r.data.src || {}).Uv = 'manual'; r.data.snd_ref = x.ref;
       r.data.soundings = x.pts; r.data.src.soundings = 'import'; closeModal(); hySaveData(r, `🌊 Промеры: ${x.pts.length}`);
     } }]);
-  hyWide(860); hySndPrev();
+  HY._sndView = null; hyWide(860); hySndPrev();
 }
 // смещение от левого уреза: первое место слева, где поперечник опускается ниже уровня воды
 function _hySndRead(r) {
@@ -133,38 +133,101 @@ function hySndPrev() {
     + (x.bad.length ? `<div class="hy-wl">Не понял строки: ${x.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}</div>` : '');
   _hySndChart(r, x, merged);
 }
-// график промеров: русло крупно (урезы ± запас), щелчок ниже воды — промер в таблицу, ПКМ по точке — убрать
+// график промеров: щелчок ниже воды — промер в таблицу, ПКМ по точке — убрать.
+// Масштаб не меняется от щелчков: колёсико — приблизить/отдалить у курсора, перетаскивание — сдвиг, кнопки — всё русло / весь поперечник
+function _hySndViews(r, x, sec) {
+  const Uv = x.Uv, zAll = sec.map(p => p.Z).concat([Uv]).concat(x.pts.map(p => Uv - p.H));
+  const wet = sec.filter(p => p.Z < Uv).map(p => p.x).concat(x.pts.map(p => p.x));
+  let a = sec[0].x, b = sec[sec.length - 1].x;
+  if (wet.length) { const lo = Math.min(...wet), hi = Math.max(...wet), pad = Math.max(10, (hi - lo) * 0.6); a = Math.max(a, lo - pad); b = Math.min(b, hi + pad); if (b - a < 20) { a = Math.max(sec[0].x, a - 10); b = Math.min(sec[sec.length - 1].x, b + 10); } }
+  // по вертикали — от исходного поперечника (без промеров) с запасом вниз под глубокие промеры
+  const base = (r.data.section || []).map(p => +p.Z).filter(Number.isFinite), z0 = base.length ? Math.min(...base) : Math.min(...zAll), maxH = x.pts.length ? Math.max(...x.pts.map(p => p.H)) : 0;
+  const zlo = Math.min(z0 - Math.max(1.5, (Uv - z0) * 1.5), Uv - maxH - 0.5);
+  const inA = sec.filter(p => p.x >= a && p.x <= b).map(p => p.Z).concat([Uv]), top = Math.max(...inA);
+  const chan = { a, b, zlo, zhi: top + Math.max(0.3, (top - zlo) * 0.1) };
+  const lo = Math.min(zlo, ...zAll), hi = Math.max(...zAll);
+  const full = { a: sec[0].x, b: sec[sec.length - 1].x, zlo: lo - Math.max(0.3, (hi - lo) * 0.08), zhi: hi + Math.max(0.3, (hi - lo) * 0.08) };
+  return { chan, full };
+}
+function hySndView(kind, k) {
+  const L = HY._sndLast; if (!L) return;
+  const [r, x, sec] = L, V = _hySndViews(r, x, sec), v = HY._sndView;
+  if (kind === 'chan' || kind === 'full') HY._sndView = Object.assign({ Uv: x.Uv }, V[kind]);
+  else if (kind === 'zoom' && v) _hySndZoom(v, (v.a + v.b) / 2, (v.zlo + v.zhi) / 2, k, V.full);
+  _hySndChart(r, x, L[3]);
+}
+// масштаб вокруг точки (cx, cz); пределы — весь поперечник с запасом, не мельче 2 м × 0,1 м
+function _hySndZoom(v, cx, cz, k, full) {
+  const fw = full.b - full.a, fh = full.zhi - full.zlo;
+  let w = Math.min(fw, Math.max(2, (v.b - v.a) * k)), h = Math.min(fh * 3, Math.max(0.1, (v.zhi - v.zlo) * k));
+  const fx = (cx - v.a) / (v.b - v.a || 1), fz = (cz - v.zlo) / (v.zhi - v.zlo || 1);
+  v.a = cx - fx * w; v.b = v.a + w; v.zlo = cz - fz * h; v.zhi = v.zlo + h;
+  _hySndClamp(v, full);
+}
+function _hySndClamp(v, full) {
+  const w = v.b - v.a;
+  if (v.a < full.a) { v.a = full.a; v.b = full.a + w; }
+  if (v.b > full.b) { v.b = full.b; v.a = Math.max(full.a, full.b - w); }
+  const h = v.zhi - v.zlo, mg = (full.zhi - full.zlo);
+  if (v.zlo < full.zlo - mg) { v.zlo = full.zlo - mg; v.zhi = v.zlo + h; }
+  if (v.zhi > full.zhi + mg) { v.zhi = full.zhi + mg; v.zlo = v.zhi - h; }
+}
 function _hySndChart(r, x, merged) {
   const box = document.getElementById('hy-snd-chart'); if (!box || x.Uv == null) return;
   const Uv = x.Uv;
-  let sec = merged.length >= 2 ? merged : x.pts.map(p => ({ x: p.x, Z: Uv - p.H })).concat(x.pts.length ? [] : []);
+  let sec = merged.length >= 2 ? merged : x.pts.map(p => ({ x: p.x, Z: Uv - p.H }));
   if (sec.length < 2) { sec = [{ x: 0, Z: Uv }, { x: 30, Z: Uv }]; }
-  // участок под водой ± запас — чтобы русло было крупно
-  const wet = sec.filter(p => p.Z < Uv).map(p => p.x).concat(x.pts.map(p => p.x));
-  let a = sec[0].x, b = sec[sec.length - 1].x;
-  if (wet.length) { const lo = Math.min(...wet), hi = Math.max(...wet), pad = Math.max(10, (hi - lo) * 0.6); a = Math.max(a, lo - pad); b = Math.min(b, hi + pad); if (b - a < 20) { a -= 10; b += 10; } }
-  const zAt = q => { for (let i = 1; i < sec.length; i++) if (q <= sec[i].x) { const u = sec[i - 1], v = sec[i]; return u.Z + (v.Z - u.Z) * (q - u.x) / (v.x - u.x || 1); } return sec[sec.length - 1].Z; };
+  HY._sndLast = [r, x, sec, merged];
+  // вид запоминается: новый промер не меняет масштаб; сбрасывается при новом уровне воды
+  let v = HY._sndView;
+  if (!v || v.Uv !== Uv) v = HY._sndView = Object.assign({ Uv }, _hySndViews(r, x, sec).chan);
+  const zAt = q => { if (q <= sec[0].x) return sec[0].Z; for (let i = 1; i < sec.length; i++) if (q <= sec[i].x) { const u = sec[i - 1], w = sec[i]; return u.Z + (w.Z - u.Z) * (q - u.x) / (w.x - u.x || 1); } return sec[sec.length - 1].Z; };
+  const a = v.a, b = v.b;
   const crop = [{ x: a, Z: zAt(a) }].concat(sec.filter(p => p.x > a && p.x < b)).concat([{ x: b, Z: zAt(b) }]);
-  // масштаб по вертикали — от исходного поперечника (без промеров): не прыгает после каждого щелчка
-  const base = (r.data.section || []).map(p => +p.Z).filter(Number.isFinite), z0 = base.length ? Math.min(...base) : Uv, maxH = x.pts.length ? Math.max(...x.pts.map(p => p.H)) : 0;
-  const zlo = Math.min(z0 - Math.max(1.5, (Uv - z0) * 1.5), Uv - maxH - 0.5);   // запас вниз от исходного дна; расширяется, только если промер глубже
-  box.innerHTML = hydroProfileChart({ data: { Uv } }, { section: crop, levels: {}, segments: [] }, { w: 900, h: 360, zlo });
+  box.innerHTML = `<div class="hy-snd-tb"><button class="btn bs bxs" onclick="hySndView('zoom',0.8)" title="Приблизить">＋</button><button class="btn bs bxs" onclick="hySndView('zoom',1.25)" title="Отдалить">－</button><button class="btn bs bxs" onclick="hySndView('chan')">⤢ Всё русло</button><button class="btn bs bxs" onclick="hySndView('full')">⤢ Весь поперечник</button><span class="hyn-note">колёсико — масштаб · перетащите — сдвиг</span></div>`
+    + hydroProfileChart({ data: { Uv } }, { section: crop, levels: {}, segments: [] }, { w: 900, h: 360, yr: [v.zlo, v.zhi] });
   const svg = box.querySelector('svg'); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; svg.style.cursor = 'crosshair';
   const D = svg.dataset, W = +D.w, H = +D.h, pl = +D.pl, pr = +D.pr, pt = +D.pt, pb = +D.pb, x0 = +D.x0, x1 = +D.x1, ya = +D.ya, yb = +D.yb, NS = 'http://www.w3.org/2000/svg';
   const X = q => pl + (q - x0) / (x1 - x0 || 1) * (W - pl - pr), Y = z => pt + (yb - z) / (yb - ya || 1) * (H - pt - pb);
   const toData = ev => { const bb = svg.getBoundingClientRect(), sx = (ev.clientX - bb.left) / bb.width * W, sy = (ev.clientY - bb.top) / bb.height * H; return { sx, sy, x: x0 + (sx - pl) / (W - pl - pr) * (x1 - x0), z: yb - (sy - pt) / (H - pt - pb) * (yb - ya) }; };
-  const add = (t, at) => { const e = document.createElementNS(NS, t); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); svg.appendChild(e); return e; };
-  // точки промеров с номерами
-  x.pts.forEach((p, i) => { add('line', { x1: X(p.x), x2: X(p.x), y1: Y(Uv), y2: Y(Uv - p.H), stroke: '#0891b2', 'stroke-width': 1.5 }); add('circle', { cx: X(p.x), cy: Y(Uv - p.H), r: 6, fill: '#0891b2', stroke: '#fff', 'stroke-width': 2 });
-    const t = add('text', { x: X(p.x), y: Y(Uv - p.H) + 20, 'font-size': 12, 'text-anchor': 'middle', fill: '#0e7490', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }); t.textContent = `${p.H.toFixed(2)} м`; });
-  const ghost = add('circle', { r: 6, fill: 'none', stroke: '#f59e0b', 'stroke-width': 2, visibility: 'hidden' }), gl = add('text', { 'font-size': 13, 'font-weight': 'bold', fill: '#92400e', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', visibility: 'hidden' });
-  svg.addEventListener('mousemove', ev => { const q = toData(ev); if (q.sx < pl || q.sx > W - pr || q.z >= Uv) { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); return; }
-    ghost.setAttribute('cx', q.sx); ghost.setAttribute('cy', q.sy); gl.setAttribute('x', q.sx + 10); gl.setAttribute('y', q.sy - 8); gl.textContent = `${(x.ref === 'edge' ? q.x - x.x0 : q.x).toFixed(1)} м · глубина ${(Uv - q.z).toFixed(2)} м`; ghost.setAttribute('visibility', 'visible'); gl.setAttribute('visibility', 'visible'); });
-  svg.addEventListener('mouseleave', () => { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); });
+  const mk = (t, at, par) => { const e = document.createElementNS(NS, t); Object.entries(at).forEach(([k, val]) => e.setAttribute(k, val)); (par || svg).appendChild(e); return e; };
+  // точки промеров с номерами — внутри рамки графика
+  const cp = mk('clipPath', { id: 'hy-snd-cp' }); mk('rect', { x: pl, y: pt, width: W - pl - pr, height: H - pt - pb }, cp);
+  const g = mk('g', { 'clip-path': 'url(#hy-snd-cp)' });
+  x.pts.forEach(p => { mk('line', { x1: X(p.x), x2: X(p.x), y1: Y(Uv), y2: Y(Uv - p.H), stroke: '#0891b2', 'stroke-width': 1.5 }, g); mk('circle', { cx: X(p.x), cy: Y(Uv - p.H), r: 6, fill: '#0891b2', stroke: '#fff', 'stroke-width': 2 }, g);
+    const t = mk('text', { x: X(p.x), y: Y(Uv - p.H) + 20, 'font-size': 12, 'text-anchor': 'middle', fill: '#0e7490', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, g); t.textContent = `${p.H.toFixed(2)} м`; });
+  const ghost = mk('circle', { r: 6, fill: 'none', stroke: '#f59e0b', 'stroke-width': 2, visibility: 'hidden' }), gl = mk('text', { 'font-size': 13, 'font-weight': 'bold', fill: '#92400e', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', visibility: 'hidden' });
+  const hide = () => { ghost.setAttribute('visibility', 'hidden'); gl.setAttribute('visibility', 'hidden'); };
+  svg.addEventListener('mousemove', ev => { if (HY._sndDrag) return; const q = toData(ev); if (q.sx < pl || q.sx > W - pr || q.z >= Uv) { hide(); return; }
+    ghost.setAttribute('cx', q.sx); ghost.setAttribute('cy', q.sy); gl.setAttribute('x', Math.min(q.sx + 10, W - pr - 190)); gl.setAttribute('y', q.sy - 8); gl.textContent = `${(x.ref === 'edge' ? q.x - x.x0 : q.x).toFixed(1)} м · глубина ${(Uv - q.z).toFixed(2)} м`; ghost.setAttribute('visibility', 'visible'); gl.setAttribute('visibility', 'visible'); });
+  svg.addEventListener('mouseleave', hide);
   const rows = () => x.pts.map(p => ({ d: p.d, H: p.H }));
-  const write = list => { document.getElementById('hy-snd-txt').value = list.sort((u, v) => u.d - v.d).map(p => `${+p.d.toFixed(2)}\t${+p.H.toFixed(2)}`).join('\n'); hySndPrev(); };
+  const write = list => { document.getElementById('hy-snd-txt').value = list.sort((u, w) => u.d - w.d).map(p => `${+p.d.toFixed(2)}\t${+p.H.toFixed(2)}`).join('\n'); hySndPrev(); };
+  // колёсико — масштаб у курсора
+  svg.addEventListener('wheel', ev => {
+    ev.preventDefault(); const q = toData(ev), full = _hySndViews(r, x, sec).full;
+    _hySndZoom(HY._sndView, Math.min(Math.max(q.x, v.a), v.b), q.z, ev.deltaY > 0 ? 1.25 : 0.8, full);
+    _hySndChart(r, x, merged);
+  }, { passive: false });
+  // перетаскивание — сдвиг (больше 4 px — это сдвиг, а не промер)
+  svg.addEventListener('mousedown', ev => {
+    if (ev.button !== 0) return;
+    const bb = svg.getBoundingClientRect(), kx = (v.b - v.a) / ((W - pl - pr) / W * bb.width), kz = (v.zhi - v.zlo) / ((H - pt - pb) / H * bb.height);
+    const st = { cx: ev.clientX, cy: ev.clientY, v: Object.assign({}, v), moved: false }, full = _hySndViews(r, x, sec).full;
+    let raf = 0;
+    const mv = e => { const dx = e.clientX - st.cx, dy = e.clientY - st.cy;
+      if (!st.moved && Math.hypot(dx, dy) < 5) return;
+      st.moved = HY._sndDrag = true; hide();
+      const nv = HY._sndView; nv.a = st.v.a - dx * kx; nv.b = st.v.b - dx * kx; nv.zlo = st.v.zlo + dy * kz; nv.zhi = st.v.zhi + dy * kz; _hySndClamp(nv, full);
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; _hySndChart(r, x, merged); const n = document.querySelector('#hy-snd-chart svg'); if (n) n.style.cursor = 'grabbing'; }); };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+      if (st.moved) { HY._sndNoClick = true; setTimeout(() => { HY._sndNoClick = false; }, 0); }
+      HY._sndDrag = false; const n = document.querySelector('#hy-snd-chart svg'); if (n) n.style.cursor = 'crosshair'; };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+  });
   svg.addEventListener('click', ev => {
-    const q = toData(ev); if (q.sx < pl || q.sx > W - pr) return;
+    if (HY._sndNoClick) return;
+    const q = toData(ev); if (q.sx < pl || q.sx > W - pr || q.sy < pt || q.sy > H - pb) return;
     if (q.z >= Uv) { toast('Щёлкните ниже линии воды — там, где измерена глубина', 'warn'); return; }
     const d = x.ref === 'edge' ? q.x - x.x0 : q.x;
     if (x.ref === 'edge' && d < 0) { toast('Левее левого уреза — щёлкните в русле', 'warn'); return; }
@@ -190,7 +253,7 @@ function hyDrawLine(msg, done, opt = {}) {
   setTimeout(() => {
     const pts = [], line = L.polyline([], { color: '#0891b2', weight: 3, dashArray: '6 4' }).addTo(map), mk = L.layerGroup().addTo(map);
     const ban = document.createElement('div'); ban.className = 'hy-ban'; document.body.appendChild(ban);
-    const upd = () => { ban.innerHTML = `<div>${msg}</div><div class="hy-ban2"><b>ЛКМ</b> — точка · точки можно <b>перетаскивать</b> · <b>ПКМ</b> — меню (завершить, убрать последнюю, отменить) · поставлено: <b>${pts.length}</b>${pts.length < min ? ` из ${min} нужных` : ''}</div>`; };
+    const upd = () => { ban.innerHTML = `<div>${msg}</div><div class="hy-ban2">${opt.ban2 ? opt.ban2 : `<b>ЛКМ</b> — точка · точки можно <b>перетаскивать</b> · <b>ПКМ</b> — меню (завершить, убрать последнюю, отменить) · поставлено: <b>${pts.length}</b>${pts.length < min ? ` из ${min} нужных` : ''}`}</div>`; };
     // точки — перетаскиваемые маркеры с номером
     const redraw = () => { mk.clearLayers(); pts.forEach((p, k) => { const m = L.marker(p, { draggable: true, icon: L.divIcon({ className: 'hy-vx', html: `<span>${k + 1}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }) });
       m.on('drag', ev => { const q = ev.target.getLatLng(); pts[k] = [q.lat, q.lng]; line.setLatLngs(pts); }); m.on('contextmenu', ev => { L.DomEvent.stop(ev); onR(ev); }); mk.addLayer(m); }); line.setLatLngs(pts); upd(); };

@@ -46,10 +46,12 @@
     const sec = m.section, d = (r && r.data) || {}, lv = m.levels || {}, Uv = d.Uv != null && d.Uv !== '' ? +d.Uv : null;
     const x0 = sec[0].x, x1 = sec[sec.length - 1].x, zs = sec.map(p => p.Z).concat(Object.values(lv).map(l => l.H)).concat(Uv != null ? [Uv] : []).concat(o.zlo != null ? [o.zlo] : []);   // zlo — запас вниз (щелчки ниже дна)
     const zmin = Math.min(...zs), zmax = Math.max(...zs), pad = Math.max(0.2, (zmax - zmin) * 0.08);
-    const xs = ticks(x0, x1, 8), ys = ticks(zmin - pad, zmax + pad, 6), ya = Math.min(ys.list[0], zmin - pad), yb = Math.max(ys.list[ys.list.length - 1], zmax + pad);
+    // o.yr = [низ, верх] — точный диапазон отметок (масштаб графика промеров), иначе — по данным
+    const ys = o.yr ? ticks(o.yr[0], o.yr[1], 6) : ticks(zmin - pad, zmax + pad, 6), xs = ticks(x0, x1, 8);
+    const ya = o.yr ? o.yr[0] : Math.min(ys.list[0], zmin - pad), yb = o.yr ? o.yr[1] : Math.max(ys.list[ys.list.length - 1], zmax + pad);
     const X = x => (P.l + (x - x0) / (x1 - x0 || 1) * (W - P.l - P.r)).toFixed(1), Y = z => (P.t + (yb - z) / (yb - ya || 1) * (H - P.t - P.b)).toFixed(1);
     let s = frame(W, H, P, { list: xs.list.filter(v => v >= x0 - 1e-6 && v <= x1 + 1e-6), step: xs.step }, { list: ys.list.filter(v => v >= ya && v <= yb), step: ys.step }, X, Y, 'Расстояние по створу, м', 'Отметка, мБС');
-    const pts = sec.map(p => `${X(p.x)},${Y(p.Z)}`).join(' ');
+    const pts = sec.map(p => `${X(p.x)},${Y(p.Z)}`).join(' '), s0 = s.length;
     // вода при уровне 1 % — голубая заливка под уровнем над землёй
     const l1 = lv['1%'];
     if (l1) s += `<clipPath id="${cid}"><rect x="${P.l}" y="${Y(l1.H)}" width="${W - P.l - P.r}" height="${H}"/></clipPath><polygon clip-path="url(#${cid})" points="${X(x0)},${Y(l1.H)} ${pts} ${X(x1)},${Y(l1.H)}" fill="#bfdbfe" opacity=".55"/>`;
@@ -59,6 +61,7 @@
     const leg = [];
     LV.forEach(([p, c]) => { if (lv[p]) { s += line(lv[p].H, c, '10 5'); leg.push([c, '10 5', `Уровень ${p}: ${fx(lv[p].H)} мБС`]); } });
     if (Uv != null) { s += line(Uv, '#0891b2', '3 3'); leg.push(['#0891b2', '3 3', `Уровень в день съёмки: ${fx(Uv)} мБС`]); }
+    if (o.yr) s = s.slice(0, s0) + `<clipPath id="${cid}p"><rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}"/></clipPath><g clip-path="url(#${cid}p)">${s.slice(s0)}</g>`;   // при масштабе — не вылезать за рамку
     s += legend(W, P, leg, sec[0].Z < sec[sec.length - 1].Z);
     s += `<text x="${P.l}" y="20" font-size="16" font-weight="bold" fill="#111827">Поперечный профиль створа${r && r.name ? ' — ' + esc(r.name) : ''}</text>`;
     s += `<text x="${P.l + 4}" y="${H - P.b - 8}" font-size="13" fill="#78350f">левый берег</text><text x="${W - P.r - 4}" y="${H - P.b - 8}" font-size="13" fill="#78350f" text-anchor="end">правый берег</text>`;

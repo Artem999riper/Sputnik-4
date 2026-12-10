@@ -60,75 +60,127 @@ async function hyQSetF(id, k, v) {
   hySaveData(r);
 }
 function hyQToHyd(id, on) { const r = HY.rows.find(x => x.id === id); if (!r) return; const d = r.data = r.data || {}; (d.src = d.src || {}).Q = on ? 'calc' : 'manual'; if (on) { const q = hyQmaxOf(r); if (q.ok) d.Q = Object.assign({}, q.Q); } hySaveData(r, on ? 'Расходы → в гидравлику створа' : 'Расходы гидравлики — вручную'); }
-// 📡 водосбор по рельефу — как «Водосбор точки» (Анализ рельефа): POST /api/dem/analysis mode=watershed,
-// притягивание к руслу, ход расчёта; «авто» — если водосбор упёрся в рамку, рамка увеличивается и расчёт повторяется
+// 📡 водосбор по рельефу — расчёт как «Водосбор точки» (Анализ рельефа): POST /api/dem/analysis mode=watershed.
+// Порядок: «По рельефу» → щелчок по карте (место водосбора) → «определить автоматически» (область растёт,
+// пока бассейн не перестанет упираться в её край) или «задать область вручную» (прямоугольник, полигон, контур слоя).
 function hyBasin(id) {
   const r = HY.rows.find(x => x.id === id); if (!r) return;
-  if (r.lat == null) { toast('Сначала укажите точку створа на карте (шаг «Место» → 📍)', 'err'); return; }
-  if (typeof openTerrainPanel !== 'function' || typeof TA === 'undefined') { _hyBasinOwn(id); return; }
-  // ровно функция «Анализ рельефа → Водосбор точки»: точка = створ, результат запишется в водоток
-  HY._basinTarget = id;
-  TA.mode = 'watershed'; TA.point = [r.lng, r.lat]; try { _taSave(); _taClear(); } catch (e) {}
-  openTerrainPanel();
-  toast(_demBbox ? '🏞 Водосбор точки: створ уже указан — проверьте область и нажмите «▶ Рассчитать». Площадь запишется в водоток' : '🏞 Водосбор точки: выберите область (прямоугольник/полигон вокруг всего водосбора), затем «▶ Рассчитать». Площадь запишется в водоток', 'ok');
+  HY._bsPt = null;
+  hyDrawLine('🏞 <b>Щёлкните на карте место водосбора</b> — створ перехода, трубу, устье.', pts => {
+    if (pts && pts.length) _hyBasinChoose(id, [pts[0][1], pts[0][0]]);
+  }, { min: 1, max: 1, ban2: '<b>ЛКМ</b> — точка водосбора · <b>Esc</b> или <b>ПКМ</b> — отмена' + (r.lat != null ? ` · <a href="#" onclick="_hyBasinAtCrossing(${jsq(id)});return false">взять точку створа</a>` : '') });
 }
-// результат «Водосбора точки» (terrainRun) → в водоток, для которого его открыли
+function _hyBasinAtCrossing(id) {
+  const r = HY.rows.find(x => x.id === id); if (!r || r.lat == null) return;
+  if (_hyDraw) _hyDraw(false);
+  setTimeout(() => _hyBasinChoose(id, [r.lng, r.lat]), 20);
+}
+// окно выбора: автоматически или своя область
+function _hyBasinChoose(id, pt) {
+  const r = HY.rows.find(x => x.id === id); if (!r) return;
+  HY._bsPt = { id, pt };
+  if (HY._bsMk) { try { map.removeLayer(HY._bsMk); } catch (e) {} }
+  try { HY._bsMk = L.circleMarker([pt[1], pt[0]], { radius: 7, color: '#fff', weight: 2, fillColor: '#b45309', fillOpacity: 1 }).bindTooltip('место водосбора', { direction: 'top' }).addTo(map); } catch (e) {}
+  let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_basin') || '{}'); } catch (e) {}
+  showModal('🏞 Водосбор по рельефу', `<div class="hyd">
+    <div class="hyd-help">Точка: ${pt[1].toFixed(5)}, ${pt[0].toFixed(5)}. Водосбор — вся площадь, с которой вода стекает в эту точку (по рельефу ArcticDEM, до водоразделов).</div>
+    <div class="fg"><label>Притянуть точку к руслу</label><select id="hy-bs-snap">${[[0, 'нет — ровно в точке'], [50, 'до 50 м'], [100, 'до 100 м'], [200, 'до 200 м']].map(([v, t]) => `<option value="${v}" ${(o.snap ?? 50) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <div class="vl-hint">Если точка чуть в стороне от русла, водосбор выйдет крошечным (только склон). Притягивание ищет рядом место с наибольшим стоком.</div></div>
+    <div class="hy-bs-ch">
+      <button class="hy-bs-big" id="hy-bs-auto" onclick="_hyBasinAuto()"><b>🔎 Определить автоматически</b><span>Считаю в области вокруг точки и увеличиваю её, пока весь бассейн не поместится (до 38 × 38 км).</span></button>
+      <div class="hy-bs-big hy-bs-man"><b>▭ Задать область вручную</b><span>Нарисуйте область, внутри которой лежит весь бассейн.</span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button class="btn bs bxs" onclick="_hyBasinArea('rect')">▭ Прямоугольник</button><button class="btn bs bxs" onclick="_hyBasinArea('polygon')">⬠ Полигон</button><button class="btn bs bxs" onclick="_hyBasinArea('kml')">📂 Контур слоя</button></div></div>
+    </div>
+    <div id="hy-bs-st" class="hyp-ok" style="min-height:18px"></div></div>`,
+    [{ label: 'Закрыть', cls: 'bs', fn: _hyBasinClose }, { label: '📍 Другая точка', cls: 'bs', fn: () => { _hyBasinClose(); hyBasin(id); } }]);
+  hyWide(620);
+}
+function _hyBasinClose() {
+  if (HY._bsAc) HY._bsAc.abort();
+  if (HY._bsMk) { try { map.removeLayer(HY._bsMk); } catch (e) {} HY._bsMk = null; }
+  closeModal();
+}
+function _hyBasinSnap() {
+  const el = document.getElementById('hy-bs-snap'), snap = el ? +el.value : 50;
+  try { localStorage.setItem('hydro_basin', JSON.stringify({ snap })); } catch (e) {}
+  return snap;
+}
+// область вручную — инструменты «Рельефа»; по окончании рисования сразу расчёт
+function _hyBasinArea(kind) {
+  const c = HY._bsPt; if (!c) return;
+  c.snap = _hyBasinSnap(); if (HY._bsAc) HY._bsAc.abort();
+  const go = () => _hyBasinCalc(c, { bbox: _demBbox, clip: _demClip || null });
+  if (kind === 'kml') { _flPick(nm => { if (nm && _demBbox) go(); else _hyBasinChoose(c.id, c.pt); }); return; }
+  closeModal();
+  window._floodAreaCb = () => { if (_demBbox) go(); };
+  if (kind === 'rect') demStartDraw(); else demStartPolygon();
+  toast('Нарисуйте область вокруг всего бассейна — после этого водосбор посчитается сам', 'ok');
+}
+function _hyBasinAuto() { const c = HY._bsPt; if (!c) return; c.snap = _hyBasinSnap(); _hyBasinCalc(c, null); }
+// квадрат km × km вокруг точки
+function _hyBasinSq(pt, km) {
+  const dLat = km / 2 / 111.32, dLng = km / 2 / (111.32 * Math.cos(pt[1] * Math.PI / 180));
+  return { minLat: pt[1] - dLat, maxLat: pt[1] + dLat, minLng: pt[0] - dLng, maxLng: pt[0] + dLng };
+}
+// касается ли контур водосбора края области (тогда бассейн, возможно, обрезан)
+function hyBasinTouchesEdge(fc, bbox, res) {
+  const xs = [], ys = []; const walk = c => { if (typeof c[0] === 'number') { xs.push(c[0]); ys.push(c[1]); } else c.forEach(walk); };
+  ((fc && fc.features) || []).forEach(f => f.geometry && walk(f.geometry.coordinates));
+  if (!xs.length) return false;
+  const tl = Math.max(0.0005, (res || 20) / 111320 * 2), cl = Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180) || 1;
+  return Math.min(...xs) - bbox.minLng < tl / cl || bbox.maxLng - Math.max(...xs) < tl / cl || Math.min(...ys) - bbox.minLat < tl || bbox.maxLat - Math.max(...ys) < tl;
+}
+const HY_BS_SIZES = [4, 8, 16, 32, 38];   // км; 38 × 38 ≈ 1450 км² — предел сервера 1500 км²
+// расчёт: area=null — автоматически (растущая область), иначе {bbox, clip}
+async function _hyBasinCalc(c, area) {
+  const r = HY.rows.find(x => x.id === c.id); if (!r) return;
+  if (!document.getElementById('hy-bs-st')) _hyBasinChoose(c.id, c.pt);
+  const st = () => document.getElementById('hy-bs-st'), say = t => { const e = st(); if (e) e.innerHTML = t; };
+  const btns = () => document.querySelectorAll('.hy-bs-ch button,#mft .btn');
+  btns().forEach(b => { if (!/Закрыть/.test(b.textContent)) b.disabled = true; });
+  const sse = new EventSource(`${location.origin}/api/events?aux=1`);
+  sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'flood_progress' || (d.type === 'dem_progress' && !d.job)) say(`⏳ ${esc(d.text)} (${d.pct}%) <a href="#" onclick="HY._bsAc&&HY._bsAc.abort();return false">отменить</a>`); } catch (x) {} };
+  HY._bsAc = new AbortController();
+  const sizes = area ? [null] : HY_BS_SIZES;
+  let res = null, bbox = null, edge = false, err = '', km = null;
+  try {
+    for (const s of sizes) {
+      km = s; bbox = area ? area.bbox : _hyBasinSq(c.pt, s);
+      say(`⏳ Водосбор ${area ? 'в заданной области' : `в области ${s} × ${s} км`}… <a href="#" onclick="HY._bsAc&&HY._bsAc.abort();return false">отменить</a>`);
+      const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'watershed', bbox, clip: area ? area.clip : null, point: c.pt, snap_m: c.snap }), signal: HY._bsAc.signal });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok || !j.stats) { err = j.error || 'нужен GDAL и тайлы ArcticDEM на сервере'; break; }
+      res = j; edge = hyBasinTouchesEdge(j.polygon, bbox, j.stats.res);
+      if (!edge || area) break;
+    }
+  } catch (e) { err = e.name === 'AbortError' ? 'отменено' : e.message; }
+  finally { sse.close(); HY._bsAc = null; btns().forEach(b => { b.disabled = false; }); }
+  if (area && typeof demClearDraw === 'function') try { demClearDraw(); } catch (e) {}
+  if (!res || err) { say(`<span style="color:#b45309">Водосбор не построен: ${esc(String(err || 'нет ответа').replace(/[.\s]+$/, ''))}. Задайте другую область или введите площадь вручную.</span>`); return; }
+  const S = res.stats, A = +(+S.area_km2).toFixed(3);
+  const q = (r.data = r.data || {}).qmax = Object.assign({}, r.data.qmax, { A: A >= 10 ? +A.toFixed(1) : A }); (q.src = q.src || {}).A = 'sputnik';
+  q.basin = res.polygon;
+  q.basin_stats = { area_km2: A, point: c.pt, outlet: res.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap: c.snap, edge: !!edge, how: area ? 'area' : 'auto', km: area ? null : km, at: localDay() };
+  _hyBasinClose();
+  await hySaveData(r, `🏞 Водосбор: ${A} км²${edge ? (area ? ' — упирается в край заданной области: площадь может быть больше' : ' — бассейн больше 38 × 38 км: задайте область вручную или введите площадь') : ''}`);
+  hyBasinShow(r.id);
+}
+// результат «Водосбора точки» из окна «Анализ рельефа» (если его открыли для водотока) → в водоток
 async function hyBasinFromTA(j) {
   const id = HY._basinTarget, r = id && HY.rows.find(x => x.id === id); if (!r || !j || !j.stats || !j.polygon) return;
   const S = j.stats, A = +(+S.area_km2).toFixed(3);
   const q = (r.data = r.data || {}).qmax = Object.assign({}, r.data.qmax, { A: A >= 10 ? +A.toFixed(1) : A }); (q.src = q.src || {}).A = 'sputnik';
-  q.basin = j.polygon; q.basin_stats = { area_km2: A, outlet: j.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap: S.snap_m, at: localDay(), by: 'terrain' };
+  q.basin = j.polygon; q.basin_stats = { area_km2: A, outlet: j.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap: S.snap_m, how: 'area', at: localDay(), by: 'terrain' };
   await hySaveData(r, `🏞 Водосбор ${A} км² записан в водоток «${r.name || 'без названия'}»`);
 }
-// запасной вариант без модуля «Анализ рельефа»
-function _hyBasinOwn(id) {
-  const r = HY.rows.find(x => x.id === id); if (!r) return;
-  let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_basin') || '{}'); } catch (e) {}
-  showModal('📡 Водосбор по рельефу', `<div class="hyd">
-    <div class="hyd-help">Водосбор — вся площадь, с которой вода стекает в створ. Считается по рельефу ArcticDEM так же, как «Водосбор точки» в «Анализе рельефа»: от точки створа вверх по склонам до водоразделов.</div>
-    <div class="hy-grid">
-      <div class="fg"><label>Притянуть створ к руслу</label><select id="hy-bs-snap">${[[0, 'нет — ровно в точке'], [50, 'до 50 м'], [100, 'до 100 м'], [200, 'до 200 м']].map(([v, t]) => `<option value="${v}" ${(o.snap ?? 100) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <div class="vl-hint">Если точка чуть в стороне от русла, водосбор выйдет крошечным (только склон). Притягивание ищет рядом место с наибольшим стоком.</div></div>
-      <div class="fg"><label>Область поиска</label><select id="hy-bs-km">${[['auto', 'авто — увеличивать, пока водосбор не поместится'], [5, '5 × 5 км'], [10, '10 × 10 км'], [20, '20 × 20 км'], [30, '30 × 30 км']].map(([v, t]) => `<option value="${v}" ${String(o.km || 'auto') === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <div class="vl-hint">Не больше 1500 км² — для больших рек введите площадь вручную.</div></div></div>
-    <div id="hy-bs-st" class="hyp-ok" style="min-height:18px"></div></div>`,
-    [{ label: 'Закрыть', cls: 'bs', fn: () => { if (HY._bsAc) HY._bsAc.abort(); closeModal(); } }, { label: '📡 Построить', cls: 'bp', fn: () => _hyBasinRun(r) }]);
-  hyWide(620);
-}
-async function _hyBasinRun(r) {
-  const snap = +document.getElementById('hy-bs-snap').value, kmSel = document.getElementById('hy-bs-km').value, st = document.getElementById('hy-bs-st');
-  try { localStorage.setItem('hydro_basin', JSON.stringify({ snap, km: kmSel })); } catch (e) {}
-  document.querySelectorAll('#mft .btn').forEach((b, i) => { if (i) b.disabled = true; });
-  const say = t => { if (st) st.innerHTML = t; };
-  const sse = new EventSource(`${location.origin}/api/events?aux=1`);
-  sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'flood_progress' || (d.type === 'dem_progress' && !d.job)) say(`⏳ ${esc(d.text)} (${d.pct}%)`); } catch (x) {} };
-  HY._bsAc = new AbortController();
-  const auto = kmSel === 'auto', sizes = auto ? [6, 12, 24, 38] : [+kmSel];
-  let res = null, bbox = null, edge = false, err = '';
-  try {
-    for (const km of sizes) {
-      const dLat = km / 2 / 111.32, dLng = km / 2 / (111.32 * Math.cos(r.lat * Math.PI / 180));
-      bbox = { minLat: r.lat - dLat, maxLat: r.lat + dLat, minLng: r.lng - dLng, maxLng: r.lng + dLng };
-      say(`⏳ Водосбор в области ${km} × ${km} км…`);
-      const resp = await fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'watershed', bbox, point: [r.lng, r.lat], snap_m: snap }), signal: HY._bsAc.signal });
-      const j = await resp.json().catch(() => ({}));
-      if (!resp.ok || !j.stats) { err = j.error || 'нужен GDAL и тайлы ArcticDEM на сервере'; break; }
-      res = j;
-      const xs = [], ys = []; const walk = c => { if (typeof c[0] === 'number') { xs.push(c[0]); ys.push(c[1]); } else c.forEach(walk); };
-      (j.polygon && j.polygon.features || []).forEach(f => walk(f.geometry.coordinates));
-      const tl = Math.max(0.002, (j.stats.res || 20) / 111320 * 2);
-      edge = xs.length && (Math.min(...xs) - bbox.minLng < tl / Math.cos(r.lat * Math.PI / 180) || bbox.maxLng - Math.max(...xs) < tl / Math.cos(r.lat * Math.PI / 180) || Math.min(...ys) - bbox.minLat < tl || bbox.maxLat - Math.max(...ys) < tl);
-      if (!edge || !auto) break;
-    }
-  } catch (e) { err = e.name === 'AbortError' ? 'отменено' : e.message; }
-  finally { sse.close(); HY._bsAc = null; document.querySelectorAll('#mft .btn').forEach(b => { b.disabled = false; }); }
-  if (!res) { say(`<span style="color:#b45309">Водосбор не построен: ${esc(err)}. Введите площадь вручную.</span>`); return; }
-  const S = res.stats, A = +(+S.area_km2).toFixed(3);
-  const q = (r.data = r.data || {}).qmax = Object.assign({}, r.data.qmax, { A: A >= 10 ? +A.toFixed(1) : A }); (q.src = q.src || {}).A = 'sputnik';
-  q.basin = res.polygon; q.basin_stats = { area_km2: A, outlet: res.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap, edge: !!edge, at: localDay() };
-  closeModal();
-  await hySaveData(r, `📡 Водосбор: ${A} км²${edge ? ' — упирается в край области: площадь может быть больше' : ''}`);
-  hyBasinShow(r.id);
+// 🗑 удалить посчитанный водосбор (площадь «по рельефу» тоже; введённая вручную остаётся)
+async function hyBasinDel(id) {
+  const r = HY.rows.find(x => x.id === id), q = r && (r.data || {}).qmax; if (!q || !q.basin) return;
+  if (!(await confirmDlg('Удалить посчитанный водосбор?' + ((q.src || {}).A === 'sputnik' ? '\nПлощадь водосбора, взятая из него, тоже очистится.' : ''), { okLabel: 'Удалить' }))) return;
+  delete q.basin; delete q.basin_stats;
+  if ((q.src || {}).A === 'sputnik') { delete q.A; delete q.src.A; }
+  if (HY.basinShow === id) HY.basinShow = null;
+  await hySaveData(r, '🗑 Водосбор удалён');
 }
 // контур водосбора на карте (вместе с точками водотоков)
 function hyBasinLayer(r) {
