@@ -30,7 +30,7 @@ Chromium). Also available as Admin → Обновление → «🧪 Само�
 - `server.js` — app entry point, Express setup, auto-backup scheduler
 - `database.js` — SQLite schema definitions and `wrap()`/transaction helpers
 - `routes/` — one file per domain: `sites.js`, `bases.js`, `pgk.js`, `cargo.js`, `tasks.js`, `misc.js`, `realtime.js`
-- `dem-processor.js` — GDAL orchestration for ArcticDEM STAC data → GeoTIFF → DXF pipeline
+- `dem-processor.js` — GDAL orchestration for ArcticDEM STAC data → GeoTIFF → DXF pipeline; network reads use `NET_ENV` (parallel COG range requests, merged ranges, 1 MB chunks, retries) and, only for ArcticDEM URLs, `NET_READ_CFG` (`GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` — not global: local JPG/TIF need their .jgw/.aux.xml sidecars)
 - `flood_zones.py` — flood zones below a БСВ-77 level (called from `floodZones()` in dem-processor.js, `/api/dem/flood`; UI in `public/js/flood.js`)
 - `terrain_analysis.py` — contours (on-map, labelled), slope, flow lines, watershed, survey comparison (`/api/dem/analysis`, UI `public/js/terrain-ui.js`); `gis_ops.py` — buffer/clip/difference/select/dissolve (`/api/gis/op`, UI `public/js/gis-tools.js`)
 - `situation.js` — «ситуация» для выгрузки рельефа: OSM (Overpass) → классы → DXF по шаблону ПурГеоКом (`situation-template.json`: слои, упрощённые типы линий и блоки условных знаков из Osnova_2015), дописывается в DXF горизонталей (cp1251); маршруты `/api/situation/*`, UI `public/js/dem-situation.js`; `public/js/sat-classify.js` — оконтуривание по спутниковой подложке в браузере (вода/лес/луг/болото/грунт по цвету и фактуре, пороги по снимку, контуры по рёбрам пикселей); с ситуацией DXF пишется в формате 2000 (`dxf2000.js`, основа `dxf2000-skeleton.dxf`)
