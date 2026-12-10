@@ -110,17 +110,73 @@ function hyParseRows(txt, fmt) {
 }
 function hyParsePairs(txt, three) { return hyParseRows(txt, three ? '3' : '2').pts; }
 const HY_SEC_EX = { '2': '0\t7.50\n10\t7.00\n83\t4.50\n324\t4.00\n571\t3.31\n630\t4.00\n816\t4.50\n1066\t7.50', '3': '0\t0.00\t7.50\n0\t10.00\t7.00\n0\t83.00\t4.50\n3\t24.00\t4.00\n5\t71.00\t3.31\n6\t30.00\t4.00\n8\t16.00\t4.50\n10\t66.00\t7.50' };
+// ── шаг и сглаживание профиля (окно «📈 Профиль») ──
+// характерные точки, которые не двигаются: края, самая низкая точка (дно), урезы на уровне Uv
+function hyProfKeyPts(pts, Uv) {
+  if (pts.length < 2) return pts.slice();
+  const out = [pts[0], pts[pts.length - 1], pts.reduce((m, p) => (p.Z < m.Z ? p : m), pts[0])];
+  if (Uv != null && Number.isFinite(Uv)) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i];
+    if ((a.Z - Uv) * (b.Z - Uv) < 0) out.push({ x: +(a.x + (Uv - a.Z) / (b.Z - a.Z) * (b.x - a.x)).toFixed(2), Z: +Uv.toFixed(2) }); }
+  return out;
+}
+// точки через равный шаг (линейная интерполяция); keep — характерные точки добавляются как есть
+function hyResample(pts, step, keep) {
+  if (!(step > 0) || pts.length < 2) return pts.slice();
+  const x0 = pts[0].x, x1 = pts[pts.length - 1].x, n = Math.min(20000, Math.floor((x1 - x0) / step + 1e-9));
+  const zAt = q => { for (let i = 1; i < pts.length; i++) if (q <= pts[i].x) { const a = pts[i - 1], b = pts[i]; return a.Z + (b.Z - a.Z) * (q - a.x) / (b.x - a.x || 1); } return pts[pts.length - 1].Z; };
+  const out = []; for (let k = 0; k <= n; k++) { const x = x0 + k * step; out.push({ x: +x.toFixed(2), Z: +zAt(x).toFixed(2) }); }
+  if (out[out.length - 1].x < x1 - 1e-6) out.push({ x: +x1.toFixed(2), Z: +pts[pts.length - 1].Z.toFixed(2) });
+  (keep || []).forEach(p => { const tol = step * 0.2; const j = out.findIndex(q => Math.abs(q.x - p.x) <= tol); if (j >= 0) out[j] = { x: p.x, Z: p.Z }; else out.push({ x: p.x, Z: p.Z }); });
+  return out.sort((a, b) => a.x - b.x).filter((p, i, a) => !i || p.x - a[i - 1].x > 1e-6);
+}
+// сглаживание: среднее с весом по расстоянию (треугольное окно ±w м); keep — точки, которые не двигаются
+function hySmooth(pts, w, keep) {
+  if (!(w > 0) || pts.length < 3) return pts.slice();
+  const fixed = new Set((keep || []).map(p => p.x.toFixed(2)));
+  return pts.map((p, i) => {
+    if (!i || i === pts.length - 1 || fixed.has(p.x.toFixed(2))) return p;
+    let s = 0, sw = 0;
+    for (let j = i; j >= 0 && p.x - pts[j].x < w; j--) { const k = 1 - (p.x - pts[j].x) / w; s += pts[j].Z * k; sw += k; }
+    for (let j = i + 1; j < pts.length && pts[j].x - p.x < w; j++) { const k = 1 - (pts[j].x - p.x) / w; s += pts[j].Z * k; sw += k; }
+    return { x: p.x, Z: +(s / sw).toFixed(2) };
+  });
+}
+// шаг и сглаживание вместе: o = { step, smooth: 0..3, keep: true }
+const HY_SMOOTH = [['нет', 0], ['слабое', 1.5], ['среднее', 3], ['сильное', 6]];
+function hyProfTransform(pts, o, Uv) {
+  if (pts.length < 2) return pts.slice();
+  const key = o.keep ? hyProfKeyPts(pts, Uv) : [];
+  let out = o.step > 0 ? hyResample(pts, o.step, key) : pts.slice();
+  if (!(o.step > 0) && key.length) { key.forEach(k => { if (!out.some(p => Math.abs(p.x - k.x) < 0.005)) out.push({ x: k.x, Z: k.Z }); }); out.sort((a, b) => a.x - b.x); }
+  const f = (HY_SMOOTH[o.smooth] || HY_SMOOTH[0])[1];
+  if (f > 0) {
+    const dx = out.slice(1).map((p, i) => p.x - out[i].x).sort((a, b) => a - b), med = dx[Math.floor(dx.length / 2)] || 1;
+    out = hySmooth(out, f * Math.max(med, o.step || 0), key);
+  }
+  return out;
+}
 // 📈 Профиль: поперечник правится на графике (щелчок — точка, перетаскивание точки — отметка, ПКМ — удалить)
 // и таблицей (вставка из Excel); pre — точки из импорта файла
 function hySectionTable(pre, note) {
   const r = hySelRow(); if (!r) return; const d = r.data || {};
   const src = pre || (d.section || []).map(p => ({ x: +p.x, Z: +p.Z }));
   const txt = src.map(p => `${(+p.x).toFixed(2)}\t${(+p.Z).toFixed(2)}`).join('\n');
-  HY._secSt = {}; HY._secNote = note || '';
+  HY._secSt = {}; HY._secNote = note || ''; HY._secOrig = txt;
+  let tf = {}; try { tf = JSON.parse(localStorage.getItem('hydro_prof_tf') || '{}'); } catch (e) {}
+  HY._secTf = { step: 0, smooth: 0, keep: tf.keep !== false, lastStep: tf.step || 1, lastSmooth: tf.smooth || 0 };
   showModal('📈 Профиль поперечника', `<div class="hyd">
     <div class="hyd-help"><b>Поперечник</b> — отметки земли поперёк реки в створе, от левого берега к правому.${pre ? ` <b>Загружено из файла: ${plRu(pre.length, 'точка', 'точки', 'точек')}</b> — проверьте и нажмите «Применить».` : ''}</div>
     <div class="hy-snd-tip">🖱 <b>Щёлкните</b> на графике — новая точка · <b>перетащите точку</b> вверх-вниз — её отметка · <b>ПКМ</b> по точке — удалить</div>
     <div id="hy-sec-chart" class="hy-snd-chart"></div>
+    <div class="hy-sec-tools">
+      <b>⚙ Шаг и сглаживание</b>
+      <label>Шаг точек <select id="hy-sec-step" onchange="_hySecTf()">${[[0, 'как есть'], [0.5, '0,5 м'], [1, '1 м'], [2, '2 м'], [5, '5 м'], [10, '10 м'], [20, '20 м'], [50, '50 м'], ['c', 'свой…']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
+      <label>Сглаживание <select id="hy-sec-sm" onchange="_hySecTf()">${HY_SMOOTH.map(([t], i) => `<option value="${i}">${t}</option>`).join('')}</select></label>
+      <label title="Края профиля, самая низкая точка (дно) и урезы на уровне воды не сдвигаются"><input type="checkbox" id="hy-sec-keep" ${HY._secTf.keep ? 'checked' : ''} onchange="_hySecTf()"> не трогать дно и урезы</label>
+      <span id="hy-sec-tfinfo" class="hyn-note"></span>
+      <button class="btn bp bxs" id="hy-sec-tfok" onclick="_hySecTfApply()" disabled>✓ Применить к профилю</button>
+      <a href="#" id="hy-sec-undo" onclick="_hySecUndo();return false" style="display:none">вернуть исходный</a>
+    </div>
     <div id="hy-sec-prev"></div>
     <details class="hyp-det" ${src.length ? '' : 'open'}><summary>Таблица точек (вставка из Excel)</summary>
     <div class="hyd-fmt">
@@ -142,6 +198,36 @@ function hySectionTable(pre, note) {
     } }]);
   hyWide(900); hySecPrev();
 }
+// предпросмотр шага/сглаживания: оранжевая линия поверх профиля, пока не нажато «Применить к профилю»
+function _hySecTf() {
+  const T = HY._secTf, se = document.getElementById('hy-sec-step');
+  if (se.value === 'c') { const v = parseFloat(String(prompt('Шаг точек, м:', T.lastStep) || '').replace(',', '.')); if (v > 0) { if (![...se.options].some(o => +o.value === v)) se.add(new Option(`${String(v).replace('.', ',')} м`, v), se.options[se.options.length - 1]); se.value = v; } else se.value = T.step || 0; }
+  T.step = +se.value || 0; T.smooth = +document.getElementById('hy-sec-sm').value || 0; T.keep = document.getElementById('hy-sec-keep').checked;
+  try { localStorage.setItem('hydro_prof_tf', JSON.stringify({ keep: T.keep, step: T.step || T.lastStep, smooth: T.smooth })); } catch (e) {}
+  _hySecTfCalc(); _hySecChart();
+}
+// пересчёт предпросмотра (и после правки точек)
+function _hySecTfCalc() {
+  const T = HY._secTf; if (!T || !document.getElementById('hy-sec-tfok')) return;
+  const pts = _hySecPts(), on = (T.step > 0 || T.smooth > 0) && pts.length >= 2;
+  T.prev = on ? hyProfTransform(pts, T, hyN((hySelRow().data || {}).Uv)) : null;
+  const inf = document.getElementById('hy-sec-tfinfo');
+  if (inf) inf.innerHTML = T.prev ? `было ${pts.length} → станет ${T.prev.length} точек · отклонение до ${hyF(Math.max(...pts.map(p => Math.abs(p.Z - _hyZAt(T.prev, p.x)))))} м` : '';
+  document.getElementById('hy-sec-tfok').disabled = !T.prev;
+}
+const _hyZAt = (pts, q) => { if (q <= pts[0].x) return pts[0].Z; for (let i = 1; i < pts.length; i++) if (q <= pts[i].x) { const a = pts[i - 1], b = pts[i]; return a.Z + (b.Z - a.Z) * (q - a.x) / (b.x - a.x || 1); } return pts[pts.length - 1].Z; };
+function _hySecTfApply() {
+  const T = HY._secTf; if (!T.prev) return;
+  _hySecWrite(T.prev); T.prev = null;
+  document.getElementById('hy-sec-step').value = 0; document.getElementById('hy-sec-sm').value = 0; T.step = T.smooth = 0;
+  document.getElementById('hy-sec-tfok').disabled = true; document.getElementById('hy-sec-tfinfo').innerHTML = '';
+  document.getElementById('hy-sec-undo').style.display = '';
+  hySecPrev();
+}
+function _hySecUndo() {
+  document.getElementById('hy-sec-txt').value = HY._secOrig || ''; HY._secSt = {};
+  document.getElementById('hy-sec-undo').style.display = 'none'; _hySecTf(); hySecPrev();
+}
 function _hySecPts() {
   const t = document.getElementById('hy-sec-txt'); if (!t) return [];
   return hyParseRows(t.value, (document.querySelector('input[name=hy-fmt]:checked') || {}).value).pts;
@@ -156,7 +242,7 @@ function hySecPrev() {
   const fmt = (document.querySelector('input[name=hy-fmt]:checked') || {}).value, P = hyParseRows(document.getElementById('hy-sec-txt').value, fmt), p = P.pts;
   el.innerHTML = (p.length >= 2 ? `<div class="hyp-ok">✓ Точек: ${p.length} · длина ${hyF(p[p.length - 1].x - p[0].x, 1)} м · отметки ${hyF(Math.min(...p.map(q => q.Z)))}…${hyF(Math.max(...p.map(q => q.Z)))} мБС</div>` : '<div class="hyp-todo">Пока нет точек — щёлкайте по графику слева направо, вставьте таблицу или загрузите файл.</div>')
     + (P.bad.length ? `<div class="hy-wl">Не понял строки: ${P.bad.slice(0, 5).map(([n, t]) => `${n} («${esc(t.slice(0, 30))}»)`).join(', ')}${P.bad.length > 5 ? '…' : ''} — нужны числа через табуляцию, «;» или пробел.</div>` : '');
-  _hySecChart();
+  _hySecTfCalc(); _hySecChart();
 }
 function _hySecChart() {
   const r = hySelRow(); if (!r || !document.getElementById('hy-sec-chart')) return;
@@ -166,8 +252,12 @@ function _hySecChart() {
   hyIChart({ box: 'hy-sec-chart', st: HY._secSt = HY._secSt || {}, start: 'full', xMargin: 0.25, w: 900, h: 380,
     tip: 'колёсико — масштаб · перетащите фон — сдвиг',
     data: () => { const pts = drag ? drag.pts : _hySecPts(); return pts.length ? { key: 'pts', sec: pts, Uv } : empty; },
-    draw: h => (drag ? drag.pts : _hySecPts()).forEach((p, i) => {
-      h.mk('circle', { cx: h.X(p.x), cy: h.Y(p.Z), r: drag && drag.i === i ? 7 : 5, fill: drag && drag.i === i ? '#f59e0b' : '#78350f', stroke: '#fff', 'stroke-width': 2 }, h.g); }),
+    draw: h => { const T = HY._secTf, pv = T && T.prev && T.prev.length >= 2 ? T.prev : null, pts = drag ? drag.pts : _hySecPts();
+      // исходные точки (при предпросмотре — мелкие серые), поверх — оранжевая линия результата
+      pts.forEach((p, i) => { const on = drag && drag.i === i;
+        h.mk('circle', { cx: h.X(p.x), cy: h.Y(p.Z), r: on ? 7 : pv ? 2.2 : pts.length > 150 ? 3 : 5, fill: on ? '#f59e0b' : pv ? '#9ca3af' : '#78350f', stroke: pv ? 'none' : '#fff', 'stroke-width': 2 }, h.g); });
+      if (pv) { h.mk('polyline', { points: pv.map(p => `${h.X(p.x).toFixed(1)},${h.Y(p.Z).toFixed(1)}`).join(' '), fill: 'none', stroke: '#ea580c', 'stroke-width': 2.6 }, h.g);
+        if (pv.length <= 400) pv.forEach(p => h.mk('circle', { cx: h.X(p.x), cy: h.Y(p.Z), r: 3.5, fill: '#ea580c', stroke: '#fff', 'stroke-width': 1 }, h.g)); } },
     hover: (q, h) => { const pts = _hySecPts(), i = hyINear(pts, q, h);
       return i >= 0 ? { x: pts[i].x, z: pts[i].Z, cursor: 'ns-resize', text: `точка ${i + 1}: ${hyF(pts[i].x, 1)} м · ${hyF(pts[i].Z)} мБС` } : { text: `${hyF(q.x, 1)} м · ${hyF(q.z)} мБС — щёлкните, чтобы добавить` }; },
     click: q => { _hySecWrite(_hySecPts().concat([{ x: +q.x.toFixed(2), Z: +q.z.toFixed(2) }])); hySecPrev(); },

@@ -218,3 +218,21 @@ test('импорт поперечника из файла: разделител�
   const c = W.get('hyGeoZCoords')(gj, 'geojson'); assert.strictEqual(c.length, 3); assert.strictEqual(c[1][2], 3.3);
   assert.strictEqual(W.get('hyGeoZCoords')(JSON.stringify({ type: 'LineString', coordinates: [[71.93, 68.74], [71.931, 68.74]] }), 'geojson'), null, 'без высот — нет');
 });
+
+test('профиль: шаг точек и сглаживание, дно и урезы на месте', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js']);
+  const J = x => JSON.parse(JSON.stringify(x));
+  const pts = [{ x: 0, Z: 8 }, { x: 7, Z: 5 }, { x: 13, Z: 3 }, { x: 20, Z: 6 }];
+  const rs = J(W.get('hyResample')(pts, 5, []));
+  assert.deepStrictEqual(rs.map(p => p.x), [0, 5, 10, 15, 20], 'равный шаг, конец сохранён');
+  assert.strictEqual(rs[1].Z, +(8 - 3 * 5 / 7).toFixed(2), 'отметка — по линии между точками');
+  const noisy = []; for (let x = 0; x <= 100; x++) noisy.push({ x, Z: +(5 + (x % 2 ? 0.4 : -0.4)).toFixed(2) });
+  noisy[50].Z = 2;   // дно
+  const tf = J(W.get('hyProfTransform')(noisy, { step: 0, smooth: 2, keep: true }, 4.5));
+  const rough = a => a.slice(5, 45).reduce((s, p, i, arr) => s + (i ? Math.abs(p.Z - arr[i - 1].Z) : 0), 0);
+  assert.ok(rough(tf) < rough(noisy) / 4, 'зубцы сглажены');
+  assert.strictEqual(tf.find(p => p.x === 50).Z, 2, 'дно не сдвинуто');
+  assert.ok(tf.some(p => p.Z === 4.5), 'урез на уровне воды добавлен и сохранён');
+  assert.strictEqual(tf[0].Z, noisy[0].Z); assert.strictEqual(tf[tf.length - 1].Z, noisy[100].Z, 'края не сдвинуты');
+});
