@@ -11,9 +11,9 @@
 // лес — выше или шероховат: тени крон не принимаются за воду, тёмная хвоя — за болото.
 // Точность — примерная (±1–3 пикселя снимка, тени, облака, сезон) — для ориентира.
 // ═══════════════════════════════════════════════════════════
-const SATC = { WATER: 1, FOREST: 2, MEADOW: 3, BARE: 4, BOG: 5, SAND: 6, ROAD: 7 };
-const SATC_SIT = { 1: 'lake', 2: 'forest', 3: 'meadow', 4: 'bare', 5: 'bog', 6: 'sand' };
-const SATC_NAME = { 1: 'вода', 2: 'лес', 3: 'луг', 4: 'открытый грунт', 5: 'болото', 6: 'песок' };
+const SATC = { WATER: 1, FOREST: 2, MEADOW: 3, BARE: 4, BOG: 5, SAND: 6, ROAD: 7, FILL: 8 };
+const SATC_SIT = { 1: 'lake', 2: 'forest', 3: 'meadow', 4: 'bare', 5: 'bog', 6: 'sand', 8: 'fill' };
+const SATC_NAME = { 1: 'вода', 2: 'лес', 3: 'луг', 4: 'открытый грунт', 5: 'болото', 6: 'песок', 8: 'отсыпка' };
 
 // Оцу: порог, лучше всего делящий гистограмму на две группы
 function _satOtsu(hist, lo, hi) {
@@ -77,7 +77,7 @@ function _satDemFeat(dem, W, H, wm) {
   for (let j = 0; j < N; j++) rough[j] = Math.sqrt(Math.max(0, m2[j] - m1[j] * m1[j]));
   const R = Math.max(2, Math.round(75 / wm)), base = _satMinMax(_satMinMax(zf, W, H, R, false), W, H, R, true), hrel = new Float32Array(N);
   for (let j = 0; j < N; j++) hrel[j] = zf[j] - base[j];
-  return { ok, rough, hrel };
+  return { ok, rough, hrel, zf };
 }
 
 // rgba — Uint8ClampedArray w×h, mpp — метров в пикселе. opts.bogOpen — открытое считать болотом;
@@ -177,7 +177,8 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   const minPx = { 1: (opts.minWaterM2 || 300), 2: (opts.minForestM2 || 2500), 3: (opts.minMeadowM2 || 2500), 4: (opts.minBareM2 || 600), 5: (opts.minBogM2 || 5000), 0: 2500 };
   for (const c in minPx) minPx[c] = Math.max(2, minPx[c] / (wm * wm));
   _satAbsorbSmall(lab, W, H, minPx);
-  return { lab, W, H, k, mpp: wm, F: { Ls, Es, TX, FT, DF, valid, eT }, info: { tw, eT: +eT.toFixed(3), bareT, f50: +f50.toFixed(1), dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
+  const fillInfo = opts.fills === false ? null : _satFills(lab, W, H, wm, DF, opts, FT);
+  return { lab, W, H, k, mpp: wm, F: { Ls, Es, TX, FT, DF, valid, eT }, info: { fills: fillInfo, tw, eT: +eT.toFixed(3), bareT, f50: +f50.toFixed(1), dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
 }
 // ── дороги и просеки: узкие (3–20 м) длинные полосы, отличающиеся от земли по ОБЕ стороны ──
 // Для каждой ячейки и 8 направлений: среднее по отрезку ~30 м вдоль направления и по двум параллельным
@@ -278,27 +279,47 @@ function satRoads(C, opts = {}) {
   // отсев: узкие озёра и протоки (линия у воды), ряды вагончиков и края на площадке (обе стороны — грунт),
   // обочины и канавы рядом с дорогой (параллельно более сильной линии ближе 15 м — остаётся одна)
   const wr = Math.max(1, Math.round(4 / wm)), nearW = _satBox(Float32Array.from(lab, v => (v === SATC.WATER ? 1 : 0)), W, H, wr);
+  const wf = Float32Array.from(lab, v => (v === SATC.WATER ? 1 : 0)), nearW15 = _satBox(wf, W, H, Math.max(1, Math.round(15 / wm))), nearW25 = _satBox(wf, W, H, Math.max(1, Math.round(25 / wm)));
   const at = (x, y) => Math.min(H - 1, Math.max(0, y | 0)) * W + Math.min(W - 1, Math.max(0, x | 0));
   const len = c => { let L = 0; for (let i = 1; i < c.length; i++) L += Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]); return L * wm; };
   const cand = chains.map(c => {
-    let sc = 0, w = 0, w2 = 0, w1 = 0, bare = 0, cbare = 0, dark = 0, lowz = 0, corr = 0, emb = 0;
-    c.forEach(([x, y]) => { const j = at(x, y); sc += score[j]; if (nearW[j] > 0.05) w++;
+    let gsum = 0, inF = 0, w15 = 0, w25 = 0, sc = 0, w = 0, w2 = 0, w1 = 0, bare = 0, cbare = 0, dark = 0, lowz = 0, corr = 0, emb = 0, diff = 0;
+    c.forEach(([x, y]) => { const j = at(x, y); sc += score[j]; if (nearW[j] > 0.05) w++; if (nearW15[j] > 0.02) w15++; if (nearW25[j] > 0.02) w25++;
       const d = dirs[best[j]], px = d.p[0] * off, py = d.p[1] * off, s1 = at(x + px, y + py), s2 = at(x - px, y - py);
-      if (lab[s1] === SATC.BARE && lab[s2] === SATC.BARE) bare++;
+      if (_isBare(lab[s1]) && _isBare(lab[s2])) bare++;
       if (nearW[s1] > 0.3 && nearW[s2] > 0.3) w2++;                    // вода по обе стороны — протока между плёсами
       if (nearW[s1] > 0.3 || nearW[s2] > 0.3) w1++;                    // вода с одной стороны — берег
-      if (lab[j] === SATC.BARE) cbare++;
+      if (_isBare(lab[j])) cbare++;
+      gsum += Es[j]; if (lab[s1] === SATC.FOREST && lab[s2] === SATC.FOREST) inF++;
+      if (lab[s1] !== lab[s2]) diff++;                                 // по сторонам разное — край (лес|песок, песок|вода)
       if (rough && DF.ok[j]) { if (Math.min(rough[s1], rough[s2]) > rough[j] + 0.15) corr++; if (z[j] > Math.max(z[s1], z[s2]) + 0.25) emb++; }
       const dk = Ls[j] < Ls[s1] && Ls[j] < Ls[s2]; if (dk) dark++;
       if (dk && z && DF.ok[j] && z[j] < Math.min(z[s1], z[s2]) - 0.2) lowz++; });   // тёмное и ниже сторон — канава, ручей, узкое озеро
     const n = c.length;
-    return { c, L: len(c), sc: sc / n, water: w / n, water2: w2 / n, water1: w1 / n, bare: bare / n, cbare: cbare / n, dark: dark / n, lowz: lowz / n, corr: corr / n, emb: emb / n };
+    // прямолинейность: хорда / путь на отрезках ~80 м (медиана) — дороги и просеки прямые или плавные,
+    // кромки берегов и старицы извилисты
+    const sm = _satDP(c, Math.max(0.8, 1.5 / wm)), cum = [0];
+    for (let i = 1; i < sm.length; i++) cum.push(cum[i - 1] + Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]) * wm);
+    const rat = [], win = 80;
+    for (let i = 0, k = 0; i < sm.length; i++) {
+      while (k < sm.length - 1 && cum[k] - cum[i] < win) k++;
+      if (cum[k] - cum[i] >= win * 0.8) rat.push(Math.hypot(sm[k][0] - sm[i][0], sm[k][1] - sm[i][1]) * wm / (cum[k] - cum[i]));
+    }
+    rat.sort((a, b) => a - b);
+    const straight = rat.length ? rat[Math.floor(rat.length * 0.5)] : 1, straightLo = rat.length ? rat[Math.floor(rat.length * 0.2)] : 1;
+    const cut = gsum / n > F.eT * 0.85 && inF > n * 0.6;
+    return { c, L: len(c), cut, straight, straightLo, w15: w15 / n, w25: w25 / n, sc: sc / n, water: w / n, water2: w2 / n, water1: w1 / n, diff: diff / n, bare: bare / n, cbare: cbare / n, dark: dark / n, lowz: lowz / n, corr: corr / n, emb: emb / n };
   }).filter(o => {
     const bad = o.L < minLen || o.water2 > 0.3 || o.bare > 0.6 || o.lowz > 0.4 || (o.dark > 0.7 && o.water > 0.3)
       // тёмная полоса — дорога, только если это насыпь или гладкий коридор в лесу (иначе канава, протока, тень)
       || (o.dark > 0.6 && (rough ? o.corr + o.emb < 0.35 : o.water > 0.1))
-      // вдоль берега — только с открытым грунтом на оси (прибрежная трава и сплавина — не дорога)
-      || (o.water1 > 0.5 && o.cbare < 0.3);
+      // вдоль берега — не дорога (пляж — тоже грунт, прибрежная трава, сплавина)
+      || o.water1 > +(opts.roadShore || 0.5)
+      // по сторонам разные классы — граница контуров, а не полоса
+      || o.diff > +(opts.roadDiff || 0.6)
+      // «дорога» у воды (ближе 15 м на четверти длины) со слабым откликом — кромка берега, а не дорога;
+      // настоящая дорога вдоль реки — яркая полоса с сильным откликом
+      || (!o.cut && o.w15 > +(opts.roadShoreW || 0.25) && o.sc < +(opts.roadShoreSc || 10) && o.cbare < 0.3);   // отсыпанная дорога вдоль озера (грунт на оси) остаётся
     if (bad && o.L >= minLen) cnt.drop++;
     return !bad;
   }).sort((a, b) => b.sc * (1 + b.cbare) - a.sc * (1 + a.cbare));   // главнее — сильнее отличие от сторон и грунт на оси (полотно, а не обочина)
@@ -309,18 +330,73 @@ function satRoads(C, opts = {}) {
     acc.push(o);
     const R = Math.ceil(pr); o.c.forEach(([x, y], i) => { if (i % 2) return; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) if (dx * dx + dy * dy <= R * R) { const xx = (x | 0) + dx, yy = (y | 0) + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) occ[yy * W + xx] = 1; } });
   });
-  acc.forEach(({ c, L }) => {
-    // зелёный коридор с гладким рельефом в лесу — просека; иначе дорога
-    let g = 0, n = 0, inF = 0; c.forEach(([x, y]) => { const j = (y | 0) * W + (x | 0); g += Es[j]; n++; const d = dirs[best[j]], px = d.p[0] * off, py = d.p[1] * off;
-      const s1 = (((y | 0) + py) * W + (x | 0) + px), s2 = (((y | 0) - py) * W + (x | 0) - px); if (lab[s1] === SATC.FOREST && lab[s2] === SATC.FOREST) inF++; });
-    const cls = g / n > F.eT * 0.85 && inF > n * 0.6 ? 'cutline' : 'road_dirt';
+  acc.forEach(({ c, L, ...st }) => {
+    // зелёный коридор в лесу (cut, посчитан при отборе) — просека; иначе дорога
+    const cls = st.cut ? 'cutline' : 'road_dirt';
     let pts = _satDP(c, Math.max(0.8, 1.5 / wm)); if (pts.length > 2) pts = _satChaikinLine(pts);
-    lines.push({ pts, cls, len: Math.round(L), w: null });
+    lines.push({ pts, cls, len: Math.round(L), w: null, st: opts.roadDebug ? Object.fromEntries(Object.entries(st).map(([k, v]) => [k, +(+v).toFixed(2)])) : undefined });
     if (cls === 'cutline') cnt.cut++; else cnt.road++; cnt.len += L;
   });
   return { lines, info: { roads: cnt.road, cutlines: cnt.cut, km: +(cnt.len / 1000).toFixed(2), dropped: cnt.drop, sL: +sL.toFixed(1) } };
 }
+const _isBare = v => v === SATC.BARE || v === SATC.FILL;
 function _satChaikinLine(p) { const o = [p[0]]; for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } o.push(p[p.length - 1]); return o; }
+// ── отсыпки и площадки: из «открытого грунта» — связные области ≥ 0,2 га, НЕ у воды (пляжи и косы —
+// у воды) и либо приподнятые над окрестностью по рельефу (≥ 0,4 м), либо плотной формы (площадь / площадь
+// выпуклой оболочки ≥ 0,75 — прямые края отсыпки; песчаные выдувы и косы — рваные)
+function _satFills(lab, W, H, wm, DF, opts, FT) {
+  const N = W * H, seen = new Uint8Array(N), minA = (+opts.minFillM2 || 2000) / (wm * wm), res = [];
+  const nearWater = _satBox(Float32Array.from(lab, v => (v === SATC.WATER ? 1 : 0)), W, H, Math.max(1, Math.round(6 / wm)));
+  const hull = P => { P.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); const lo = [], up = [];
+    for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    const h = lo.slice(0, -1).concat(up.slice(0, -1)); let a = 0; for (let i = 0; i < h.length; i++) { const q = h[i], r = h[(i + 1) % h.length]; a += q[0] * r[1] - r[0] * q[1]; } return Math.abs(a) / 2; };
+  // площадку режут строения, вагончики, техника — склеиваем грунт через промежутки ~6 м (закрытие)
+  const rc = Math.max(1, Math.round((+opts.fillGapM || 6) / wm)), bm = Float32Array.from(lab, v => (v === SATC.BARE ? 1 : 0));
+  const dil = _satBox(bm, W, H, rc), dm = Float32Array.from(dil, v => (v > 0 ? 1 : 0)), ero = _satBox(dm, W, H, rc);
+  const M = new Uint8Array(N); for (let j = 0; j < N; j++) M[j] = (bm[j] || ero[j] > 0.999) && lab[j] !== SATC.WATER ? 1 : 0;
+  for (let j0 = 0; j0 < N; j0++) {
+    if (!M[j0] || seen[j0]) continue;
+    const comp = [j0]; seen[j0] = 1;
+    for (let i = 0; i < comp.length; i++) { const j = comp[i], x = j % W, y = (j / W) | 0;
+      for (const k of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, y > 0 ? j - W : -1, y < H - 1 ? j + W : -1]) if (k >= 0 && !seen[k] && M[k]) { seen[k] = 1; comp.push(k); } }
+    let nb = 0; comp.forEach(j => { if (bm[j]) nb++; });
+    if (nb < minA) continue;
+    let edge = 0, wet = 0; const pts = [];
+    comp.forEach(j => { const x = j % W, y = (j / W) | 0;
+      const b = x === 0 || y === 0 || x === W - 1 || y === H - 1 || !M[j - 1] || !M[j + 1] || !M[j - W] || !M[j + W];
+      if (b) { edge++; if (nearWater[j] > 0) wet++; pts.push([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]); } });
+    const solid = comp.length / Math.max(1, hull(pts)), touchW = wet / Math.max(1, edge);
+    // «прямоугольность»: направления границы (градиент сглаженной маски) по модулю 90° — у отсыпки края
+    // идут в двух перпендикулярных направлениях, у песчаных выдувов и кос — во все стороны
+    let rect = 0;
+    { let x0 = W, y0 = H, x1 = 0, y1 = 0; comp.forEach(j => { const x = j % W, y = (j / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+      const pad = 4, bw = x1 - x0 + 1 + 2 * pad, bh = y1 - y0 + 1 + 2 * pad, mk = new Float32Array(bw * bh);
+      comp.forEach(j => { mk[(((j / W) | 0) - y0 + pad) * bw + (j % W) - x0 + pad] = 1; });
+      const sm = _satBox(_satBox(mk, bw, bh, 1), bw, bh, 1), hb = new Float64Array(18); let tot = 0;
+      for (let y = 1; y < bh - 1; y++) for (let x = 1; x < bw - 1; x++) { const i = y * bw + x, v = sm[i]; if (v < 0.15 || v > 0.85) continue;
+        const gx = sm[i + 1] - sm[i - 1], gy = sm[i + bw] - sm[i - bw], g = Math.hypot(gx, gy); if (!g) continue;
+        let a = Math.atan2(gy, gx); a = ((a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2); hb[Math.min(17, Math.floor(a / (Math.PI / 36)))] += g; tot += g; }
+      for (let k = 0; k < 18; k++) rect = Math.max(rect, (hb[(k + 17) % 18] + hb[k] + hb[(k + 1) % 18]) / (tot || 1)); }
+    let raise = null;
+    if (DF) {   // приподнятость: средняя высота внутри против кольца 10–25 м вокруг
+      const inC = new Uint8Array(N); comp.forEach(j => { inC[j] = 1; });
+      const r1 = Math.max(1, Math.round(10 / wm)), r2 = Math.max(2, Math.round(25 / wm));
+      const ring = _satBox(Float32Array.from(inC), W, H, r2), near = _satBox(Float32Array.from(inC), W, H, r1);
+      let si = 0, ni = 0, so = 0, no = 0;
+      comp.forEach(j => { if (DF.ok[j]) { si += DF.zf[j]; ni++; } });
+      for (let j = 0; j < N; j++) if (!inC[j] && ring[j] > 0 && near[j] === 0 && DF.ok[j] && lab[j] !== SATC.WATER) { so += DF.zf[j]; no++; }
+      if (ni && no) raise = si / ni - so / no;
+    }
+    // площадка застроена: внутри склеенного контура «не грунт» (строения, техника) и пёстрая мелкая фактура
+    let ftS = 0; comp.forEach(j => { ftS += FT ? FT[j] : 0; });
+    const built = 1 - nb / comp.length, ftIn = ftS / comp.length;
+    const isFill = touchW < 0.15 && ((raise != null && raise >= 0.4) || ftIn >= +(opts.fillFt || 10));   // пёстрая (техника, колеи, строения) или приподнятая — отсыпка; ровный песок — нет
+    res.push({ built: +built.toFixed(2), ft: +ftIn.toFixed(1), cx: Math.round(comp.reduce((s, j) => s + j % W, 0) / comp.length), cy: Math.round(comp.reduce((s, j) => s + ((j / W) | 0), 0) / comp.length), ha: +(comp.length * wm * wm / 1e4).toFixed(2), rect: +rect.toFixed(2), solid: +solid.toFixed(2), touchW: +touchW.toFixed(2), raise: raise == null ? null : +raise.toFixed(2), fill: isFill });
+    if (isFill) comp.forEach(j => { lab[j] = SATC.FILL; });
+  }
+  return res;
+}
 // связные области меньше порога своего класса перекрашиваются в самый частый соседний класс
 function _satAbsorbSmall(lab, W, H, minPx) {
   for (let pass = 0; pass < 2; pass++) {
@@ -546,11 +622,12 @@ function satImageToFeatures(rgba, w, h, mpp, toLL, opts = {}) {
   const C = opts.topo ? topoClassify(rgba, w, h, Object.assign({ mpp }, opts)) : satClassify(rgba, w, h, mpp, opts);
   // классы: для топокарты луга нет, «открытый грунт» → пески
   const asked = opts.classes || [1, 2, 3, 4, 5];
-  const want = (opts.topo ? [1, 2, 5].filter(c => asked.includes(c)).concat(asked.includes(4) ? [6] : []) : asked).filter(c => c !== SATC.ROAD), feats = [];
+  const asked2 = asked.includes(4) && !asked.includes(8) ? asked.concat([8]) : asked;   // отсыпки — часть «открытого грунта»
+  const want = (opts.topo ? [1, 2, 5].filter(c => asked.includes(c)).concat(asked.includes(4) ? [6] : []) : asked2).filter(c => c !== SATC.ROAD), feats = [];
   // дороги и просеки — линиями по оси (только по снимку, не по топокарте)
   if (!opts.topo && asked.includes(SATC.ROAD) && C.F) {
     const R = satRoads(C, opts);
-    R.lines.forEach(ln => feats.push({ type: 'Feature', properties: { _sit: ln.cls, _src: 'снимок', _base: opts.baseName || '', name: '', 'ширина_м': ln.w },
+    R.lines.forEach(ln => feats.push({ type: 'Feature', properties: Object.assign({ _sit: ln.cls, _src: 'снимок', _base: opts.baseName || '', name: '', 'ширина_м': ln.w }, ln.st ? { _st: ln.st } : {}),
       geometry: { type: 'LineString', coordinates: ln.pts.map(([x, y]) => toLL(x * C.k, y * C.k)) } }));
     C.info.roads = R.info;
   }

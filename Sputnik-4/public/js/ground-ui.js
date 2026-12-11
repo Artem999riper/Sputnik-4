@@ -23,6 +23,14 @@ function groundStatHtml(st, short) {
   if (!(st.pct > 0)) return `🌲 Лес и постройки: ${short ? 'не найдены' : 'в области не найдены — поверхность не менялась'}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
   return `🌲 Лес и постройки убраны: <b>${n(st.pct)}%</b> площади (${n(st.area_ha, 1)} га), высота убранного в среднем <b>${n(st.dh_mean)} м</b>, до ${n(st.dh_max)} м${src ? ` · контуры: ${src}` : ''}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
 }
+// по какой подложке искать лес: та же, что выбрана для выгрузки (шаг «Подложка»), иначе — подложка ситуации
+function groundSatSource() {
+  const hasSat = typeof _dwHasSat === 'function' && _dwHasSat();
+  if (hasSat && /^google/.test(DW.satSource || '')) return 'gsat';
+  if (hasSat) return 'sat';
+  return /^g?sat$/.test(DW.sitSrc || '') ? DW.sitSrc : 'sat';
+}
+const _GR_SRC_NAME = { sat: 'Спутник Esri (World Imagery)', gsat: 'Спутник Google' };
 // ── блок в мастере выгрузки ──
 const _grOn = () => (DW.ground != null ? !!DW.ground : GR.on);
 function groundWizardHtml() {
@@ -32,7 +40,8 @@ function groundWizardHtml() {
   return `<div class="fg s2" id="gr-box"><div class="sit-box${on ? ' on' : ''}">
     <label class="sit-h"><input type="checkbox" id="dw-ground" ${on ? 'checked' : ''} onchange="DW.ground=this.checked;_dwSave();_grRe()"> 🌲 Убрать лес и постройки
       <small>ArcticDEM — высоты поверхности: в лесу это кроны, в посёлках — крыши. Горизонтали и отметки будут по земле; тундра и склоны не меняются</small></label>
-    ${on ? `<label class="sit-chk"><input type="checkbox" ${DW.groundSat !== false ? 'checked' : ''} onchange="DW.groundSat=this.checked;_dwSave()"> 🛰 искать лес и по снимку с рельефом — где в OpenStreetMap пусто (перед выгрузкой, ~10–30 с)</label>
+    ${on ? `<label class="sit-chk"><input type="checkbox" ${DW.groundSat !== false ? 'checked' : ''} onchange="DW.groundSat=this.checked;_dwSave();_grRe()"> 🛰 искать лес и по снимку с рельефом — где в OpenStreetMap пусто (перед выгрузкой, ~10–30 с)</label>
+      ${DW.groundSat !== false ? `<div class="sit-hint">Снимок для леса: <b>${esc(_GR_SRC_NAME[groundSatSource()])}</b> — ${typeof _dwHasSat === 'function' && _dwHasSat() ? 'та же подложка, что выбрана для выгрузки (шаг «Подложка»)' : 'подложка не выгружается — берётся подложка ситуации или Esri'}; плюс рельеф ArcticDEM. Лес — тёмное и зернистое на снимке (кроны), выше и шероховатее по рельефу. Срезается только там, где кроны в рельефе действительно есть (ступенька у опушки ≥ 2,5 м).${GR.lastSrc ? `<br>Последний раз: ${esc(GR.lastSrc)}` : ''}</div>` : ''}
       <div class="sit-hint">Ещё берутся: лес и здания из OSM, «щётка» крон на самом рельефе${DW.sit ? ', лес / кустарник / здания из слоя ситуации (с вашими правками)' : ''}.</div>
       <div class="sit-row">
         <button class="btn bs bsm" type="button" onclick="groundShowMask()" ${GR.busy ? 'disabled' : ''}>${GR.busy ? '⏳ Считаю…' : '🗺 Показать, где будет убрано'}</button>
@@ -57,15 +66,17 @@ async function groundAreasFor(bbox, say) {
     const sat = k === 'forest' && p._src === 'снимок'; if (sat) haveSat = true;
     feats.push({ type: 'Feature', properties: { kind: sat ? 'forest_sat' : k }, geometry: f.geometry });
   }); } catch (e) {} }
+  let srcNote = '';
   if (DW.groundSat !== false && !haveSat && typeof satRecognize === 'function') {
-    const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => (+bbox[k]).toFixed(5)).join('_');
+    const src = groundSatSource(), key = src + ':' + ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => (+bbox[k]).toFixed(5)).join('_');
     if (!GR.sat[key]) try {
-      const r = await satRecognize(bbox, { classes: [2], source: 'sat', onProgress: t => say && say('🛰 Лес по снимку: ' + t) });
-      GR.sat[key] = (r.features || []).filter(f => f.properties._sit === 'forest').map(f => ({ type: 'Feature', properties: { kind: 'forest_sat' }, geometry: f.geometry }));
-    } catch (e) { GR.sat[key] = []; if (say) say('🛰 Лес по снимку не получился: ' + e.message); }
-    feats.push(...GR.sat[key]);
-  }
-  return feats.length ? { type: 'FeatureCollection', features: feats } : null;
+      const r = await satRecognize(bbox, { classes: [2], source: src, onProgress: t => say && say('🛰 Лес по снимку: ' + t) });
+      GR.sat[key] = { f: (r.features || []).filter(f => f.properties._sit === 'forest').map(f => ({ type: 'Feature', properties: { kind: 'forest_sat' }, geometry: f.geometry })),
+        note: `${r.source} (z${r.zoom}, ~${(+r.mpp).toFixed(1)} м/пикс)${r.dem ? ' + рельеф ArcticDEM' : ''}` };
+    } catch (e) { GR.sat[key] = { f: [], note: '' }; if (say) say('🛰 Лес по снимку не получился: ' + e.message); }
+    feats.push(...GR.sat[key].f); srcNote = GR.sat[key].note; GR.lastSrc = srcNote;
+  } else if (haveSat) srcNote = 'контуры леса «по снимку» из слоя ситуации';
+  return feats.length ? { type: 'FeatureCollection', features: feats, source: srcNote } : null;
 }
 async function groundSave(patch) {
   const r = await fetch(`${API}/dem/ground`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });

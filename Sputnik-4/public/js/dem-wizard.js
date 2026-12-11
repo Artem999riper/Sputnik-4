@@ -92,6 +92,10 @@ function openDEMPanel(step) {
             до <input id="dem-jitter-max" type="number" min="0" step="0.1" value="${DW.jMax}" style="width:80px" onchange="DW.jMax=+this.value||0;_dwSave()"> м
             <span style="color:var(--tx3);font-size:10px">0 / 0 — строгая сетка</span></div></details></div>
         <div class="fg s2" style="font-size:11px;color:var(--tx3)">Высоты — в Балтийской системе (БСВ-77, по геоиду EGM2008).</div>
+        <div class="fg s2"><div class="sit-box${DW.tin ? ' on' : ''}"><label class="sit-h"><input type="checkbox" ${DW.tin ? 'checked' : ''} onchange="DW.tin=this.checked;_dwSave();openDEMPanel(3)"> ▲ Поверхность треугольниками, раскраска по высотам
+          <small>в DXF — отдельный слой POVERHNOST_TIN: треугольники (3DFACE) с отметками в вершинах, цвет — от синего (низ) через зелёный и жёлтый к коричневому (верх). В AutoCAD / Civil сразу видна поверхность; слой можно выключить</small></label>
+          ${DW.tin ? `<div class="sit-row"><label>Шаг сетки <select onchange="DW.tinStep=+this.value;_dwSave()">${[[0, 'авто (до ~300 тыс. треугольников)'], [2, '2 м'], [5, '5 м'], [10, '10 м'], [20, '20 м'], [50, '50 м']].map(([v, t]) => `<option value="${v}" ${(+DW.tinStep || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+            <span class="sit-hint">мельче шаг — подробнее, но тяжелее файл (1 км² при 5 м ≈ 80 тыс. треугольников)</span></div>` : ''}</div></div>
         ${typeof groundWizardHtml === 'function' ? groundWizardHtml() : ''}
         ${typeof sitWizardHtml === 'function' ? sitWizardHtml() : ''}` : ''}
       </div>
@@ -389,7 +393,8 @@ function _dwParams() {
     situation: _dwHasRelief() && typeof sitParams === 'function' ? sitParams() : null,
     kmlLayerIds: DW.what !== 'cache' && DW.kmlInc ? _dwKmlIncIds() : null,
     satClip: _dwHasSat() && _dwHasContour() && !!DW.satClip, satClipFill: DW.satClipFill === 'alpha' ? 'alpha' : 'white',
-    ground: DW.ground != null ? !!DW.ground : undefined };
+    ground: DW.ground != null ? !!DW.ground : undefined,
+    tin: _dwHasRelief() && DW.tin ? { on: true, step: +DW.tinStep || 0 } : null };
 }
 // «По KML» с ОДНИМ контуром — обычная выгрузка (один набор файлов, обрезка по контуру), а не пакет
 function _dwKmlOne() {

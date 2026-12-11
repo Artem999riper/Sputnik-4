@@ -81,7 +81,7 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   // из запроса (мастер выгрузки): лес по снимку и рельефу (уверенно — внутри срезается всё, кроме просветов)
   // и лес/кустарник/здания из слоя «Ситуация»
   const ex = ((extra && extra.features) || []).filter(f => f && f.geometry && /Polygon/.test(f.geometry.type));
-  const conf = ex.filter(f => (f.properties || {}).kind === 'forest_sat');
+  const conf = ex.filter(f => (f.properties || {}).kind === 'forest_sat'), satSrc = String((extra && extra.source) || '').slice(0, 200);
   const exAdd = ex.filter(f => (f.properties || {}).kind !== 'forest_sat').map(f => ({ type: 'Feature', properties: { kind: ['building', 'scrub'].includes((f.properties || {}).kind) ? f.properties.kind : 'forest' }, geometry: f.geometry }));
   fs.writeFileSync(mf, JSON.stringify({ type: 'FeatureCollection', features: (osm.features || []).concat(exAdd) }));
   fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf,
@@ -90,7 +90,7 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   const line = String(r.stdout || '').trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop();
   const st = line ? JSON.parse(line) : {};
   st.osm_note = osm.skipped || (osm.miss ? 'OSM недоступен — маска только по рельефу' : '');
-  st.sat = conf.length; st.sit = exAdd.length;
+  st.sat = conf.length; st.sit = exAdd.length; st.sat_src = satSrc;
   log && log.push(`Лес/постройки: убрано ${st.pct}% площади (${st.area_ha} га), высота убранного в среднем ${st.dh_mean} м; OSM-полигонов ${st.osm}${st.osm_note ? ' (' + st.osm_note + ')' : ''}; по снимку ${conf.length}, из ситуации ${exAdd.length}`);
   return st;
 }

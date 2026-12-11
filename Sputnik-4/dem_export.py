@@ -10,12 +10,40 @@
 
 import sys, os, json, math, random
 from osgeo import gdal, ogr, osr
+import numpy as np
 
 # ── Имена слоёв (только ASCII — R12 не поддерживает UTF-8) ─
 LAYER_CONTOURS = 'GORIZONTALI'   # горизонтали
 LAYER_LABELS   = 'PODPISI'       # подписи высот
 LAYER_POINTS   = 'TOCHKI_VYSOT'  # точки сетки высот
-BLOCK_POINT    = 'OTMETKA'       # блок отметки высоты: точка + атрибут H
+BLOCK_POINT    = 'OTMETKA'
+LAYER_TIN      = 'POVERHNOST_TIN'  # поверхность треугольниками (3DFACE), цвет — по высоте
+
+# палитра «низ → верх»: синий, голубой, зелёный, жёлтый, оранжевый, коричневый
+TIN_STOPS = [(0.0, (37, 99, 235)), (0.2, (6, 182, 212)), (0.4, (34, 197, 94)), (0.6, (250, 204, 21)), (0.8, (234, 88, 12)), (1.0, (120, 53, 15))]
+
+
+def _aci_table():
+    """приближённые RGB цветов AutoCAD (ACI 1–255): 1–9 базовые, 10–249 — оттенки по 15° с градациями."""
+    t = {1: (255, 0, 0), 2: (255, 255, 0), 3: (0, 255, 0), 4: (0, 255, 255), 5: (0, 0, 255), 6: (255, 0, 255), 7: (255, 255, 255), 8: (128, 128, 128), 9: (192, 192, 192)}
+    import colorsys
+    vals = [1.0, 1.0, 0.65, 0.65, 0.5, 0.5, 0.3, 0.3, 0.15, 0.15]
+    for i in range(10, 250):
+        h, sub = (i - 10) // 10, (i - 10) % 10
+        r, g, b = colorsys.hsv_to_rgb(h * 15 / 360.0, 1.0 if sub % 2 == 0 else 0.5, vals[sub])
+        t[i] = (int(r * 255), int(g * 255), int(b * 255))
+    for i, v in zip(range(250, 256), (51, 91, 132, 173, 214, 255)): t[i] = (v, v, v)
+    return t
+
+
+def tin_color(t, aci):
+    """t ∈ [0,1] → ближайший цвет ACI по палитре TIN_STOPS."""
+    t = min(1.0, max(0.0, t))
+    for k in range(1, len(TIN_STOPS)):
+        if t <= TIN_STOPS[k][0]:
+            (t0, c0), (t1, c1) = TIN_STOPS[k - 1], TIN_STOPS[k]
+            u = (t - t0) / (t1 - t0); rgb = tuple(c0[i] + (c1[i] - c0[i]) * u for i in range(3)); break
+    return min(aci, key=lambda i: sum((aci[i][j] - rgb[j]) ** 2 for j in range(3)) if i >= 10 else 1e9)       # блок отметки высоты: точка + атрибут H
 
 def run(params_file):
     with open(params_file, 'r', encoding='utf-8') as f:
@@ -76,7 +104,8 @@ def run(params_file):
     g(0,'ENDTAB')
 
     g(0,'TABLE'); g(2,'LAYER'); g(70,3)
-    for name, color in [(LAYER_CONTOURS,5),(LAYER_LABELS,2),(LAYER_POINTS,3)]:
+    tin = p.get('tin') or {}
+    for name, color in [(LAYER_CONTOURS,5),(LAYER_LABELS,2),(LAYER_POINTS,3)] + ([(LAYER_TIN, 8)] if tin.get('on') else []):
         g(0,'LAYER'); g(2,name); g(70,0); g(62,color); g(6,'CONTINUOUS')
     g(0,'ENDTAB')
 
@@ -255,6 +284,50 @@ def run(params_file):
 
             ds_raster = None
         print(f"[PY] Grid points written: {point_count}")
+
+    # ── поверхность треугольниками (3DFACE) — по желанию: регулярная сетка, ячейка = 2 треугольника ──
+    tin_info = None
+    if tin.get('on') and p.get('tin_tif'):
+        ds_t = gdal.Open(p['tin_tif']); bt = ds_t.GetRasterBand(1); gt_t = ds_t.GetGeoTransform()
+        Zt = bt.ReadAsArray().astype(float); ndt = bt.GetNoDataValue(); ds_t = None
+        okt = np.isfinite(Zt) & (Zt > -9000) & ((Zt != ndt) if ndt is not None else True)
+        px = abs(gt_t[1]); step = float(tin.get('step') or 0)
+        if step <= 0:   # авто: не больше ~300 тыс. треугольников, «круглый» шаг
+            need = math.sqrt(okt.sum() * px * px * 2 / 300000.0)
+            step = next((v for v in (2, 5, 10, 20, 25, 50, 100, 200) if v >= need), 200)
+        k = max(1, int(round(step / px)))
+        Zs, Os = Zt[::k, ::k], okt[::k, ::k]
+        vz = Zs[Os]
+        if vz.size >= 4:
+            zlo, zhi = float(np.percentile(vz, 1)), float(np.percentile(vz, 99))
+            if zhi - zlo < 0.01: zhi = zlo + 0.01
+            aci = _aci_table(); cache = {}
+            def col(z):
+                q = int(round((z - zlo) / (zhi - zlo) * 40))
+                if q not in cache: cache[q] = tin_color(q / 40.0, aci)
+                return cache[q]
+            R, C = Zs.shape; nt = 0
+            X = lambda j: gt_t[0] + (j * k + 0.5) * gt_t[1]
+            Y = lambda i: gt_t[3] + (i * k + 0.5) * gt_t[5]
+            def face(a, b, c):
+                nonlocal nt
+                zm = (a[2] + b[2] + c[2]) / 3
+                g(0, '3DFACE'); g(8, LAYER_TIN); g(62, col(zm))
+                for n, v in enumerate((a, b, c, c)):
+                    g(10 + n, f'{v[0]:.3f}'); g(20 + n, f'{v[1]:.3f}'); g(30 + n, f'{v[2]:.3f}')
+                nt += 1
+            for i in range(R - 1):
+                for j in range(C - 1):
+                    q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]
+                    v = [(X(jj), Y(ii), float(Zs[ii, jj])) if Os[ii, jj] else None for ii, jj in q]
+                    if v[0] and v[1] and v[2]: face(v[0], v[1], v[2])
+                    if v[0] and v[2] and v[3]: face(v[0], v[2], v[3])
+                    elif v[0] and v[1] and v[3] and not v[2]: face(v[0], v[1], v[3])
+            tin_info = {'faces': nt, 'step': step, 'zmin': round(zlo, 2), 'zmax': round(zhi, 2),
+                        'legend': [[round(zlo + (zhi - zlo) * t, 2), list(c)] for t, c in TIN_STOPS]}
+            print(f"[PY] TIN: {nt} faces, step {step} m, z {zlo:.2f}..{zhi:.2f}")
+    if p.get('info_json'):
+        with open(p['info_json'], 'w', encoding='utf-8') as fi: json.dump({'tin': tin_info}, fi)
 
     g(0,'ENDSEC')
     g(0,'EOF')

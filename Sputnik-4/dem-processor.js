@@ -1321,7 +1321,7 @@ function _kmlLayersDxf({ kmlLayerIds, bbox, proj4: p4, epsg, tmpDir, log }) {
 
 async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
                             interval,useGeoid,gridStep,jitterMin,jitterMax,exportSatellite,
-                            satelliteOnly,cacheOnly,satZoom,satMPP,satSourceUrl,satSourceSubdomains,satMaxZoom,situation,kmlLayerIds,satClip,satClipFill,ground,groundAreas,onProgress}) {
+                            satelliteOnly,cacheOnly,satZoom,satMPP,satSourceUrl,satSourceSubdomains,satMaxZoom,situation,kmlLayerIds,satClip,satClipFill,ground,groundAreas,tin,onProgress}) {
   const satCut = satClip && clip && clip.type === 'Polygon' ? { clip, fill: satClipFill === 'alpha' ? 'alpha' : 'white' } : null;
   gridStep = (gridStep !== undefined && gridStep !== null && gridStep !== '') ? parseInt(gridStep) : 20;
   if (isNaN(gridStep)) gridStep = 20;
@@ -1478,6 +1478,9 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
       text_height:   textHeight,
       jitter_min_m:  jMin,
       jitter_max_m:  jMax,
+      tin:           tin && tin.on ? { on: true, step: +tin.step || 0 } : null,
+      tin_tif:       filledTif,
+      info_json:     path.join(tmpDir, 'export_info.json'),
     }));
 
     // Запускаем Python из OSGeo4W
@@ -1580,6 +1583,9 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
     // При вставке: Insert point = точка привязки левого верхнего угла из JGW
     //              Scale = pixelSizeM (это и есть правильный масштаб)
     const satScaleInfo = satSections.length ? _satReadme(satSections) : '';
+    let tinInfo = null; try { tinInfo = JSON.parse(fs.readFileSync(path.join(tmpDir, 'export_info.json'), 'utf8')).tin; } catch (e) {}
+    const _rgbName = c => ({ '37,99,235': 'синий', '6,182,212': 'голубой', '34,197,94': 'зелёный', '250,204,21': 'жёлтый', '234,88,12': 'оранжевый', '120,53,15': 'коричневый' })[c.join(',')] || c.join(',');
+    const tinNote = tinInfo ? `Поверхность: ${tinInfo.faces} треугольников (3DFACE, слой POVERHNOST_TIN), шаг ${tinInfo.step} м; цвет по высоте: ${tinInfo.legend.map(([h, c]) => `${h} м — ${_rgbName(c)}`).join(', ')}\r\n` : (tin && tin.on ? 'Поверхность треугольниками: не построена (нет данных рельефа)\r\n' : '');
 
     fs.writeFileSync(infoFile,
       `ArcticDEM Export\r\n` +
@@ -1589,7 +1595,8 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
       `Высоты: ${geoid ? 'БСВ-77 (поправка геоида EGM применена)' : useGeoid ? '⚠ ЭЛЛИПСОИДАЛЬНЫЕ WGS-84 — перевод в БСВ-77 не удался (нет файлов геоида на сервере)' : 'эллипсоидальные WGS-84'}\r\n` +
       `Горизонтали: шаг ${interval}м${interval!==reqInterval?` (запрошено ${reqInterval} м — на этом шаге горизонталей нет, участок плоский)`:''}, источник ArcticDEM ${usedRes}\r\n` +
       `Точки: ${gridStep>0?`сетка ${gridStep}x${gridStep}м`:'без точек (отключены)'}\r\n` +
-      `Лес и постройки: ${gSt ? `убраны с поверхности — ${gSt.pct}% площади (${gSt.area_ha} га), высота убранного в среднем ${gSt.dh_mean} м, до ${gSt.dh_max} м; контуры: OSM ${gSt.osm}, по снимку с рельефом ${gSt.conf || 0}, из ситуации ${gSt.sit || 0}, вручную ${(gSt.add || 0) + (gSt.skip || 0)}, плюс «щётка» крон по самому рельефу${gSt.osm_note ? ' — ' + gSt.osm_note : ''}${(gSt.conf || gSt.sit) && gSt.dh_mean < 1.5 ? `\r\n  ⚠ В контурах леса рельеф выше земли вокруг в среднем всего на ${gSt.dh_mean} м — похоже, ArcticDEM здесь почти без крон (снят без листвы / по снегу или сглаженная мозаика): срезать нечего, высоты оставлены как есть. Проверьте отметки по своей съёмке.` : ''}` : 'не убирались — высоты как сняты (в лесу — по кронам, в застройке — по крышам)'}\r\n` +
+      tinNote +
+      `Лес и постройки: ${gSt ? `убраны с поверхности — ${gSt.pct}% площади (${gSt.area_ha} га), высота убранного в среднем ${gSt.dh_mean} м, до ${gSt.dh_max} м; контуры: OSM ${gSt.osm}, по снимку с рельефом ${gSt.conf || 0}${gSt.sat_src ? ` (снимок: ${gSt.sat_src})` : ''}${gSt.conf_nocanopy ? `, из них без крон в рельефе — не срезались: ${gSt.conf_nocanopy}` : ''}, из ситуации ${gSt.sit || 0}, вручную ${(gSt.add || 0) + (gSt.skip || 0)}, плюс «щётка» крон по самому рельефу${gSt.osm_note ? ' — ' + gSt.osm_note : ''}${(gSt.conf || gSt.sit) && gSt.dh_mean < 1.5 ? `\r\n  ⚠ В контурах леса рельеф выше земли вокруг в среднем всего на ${gSt.dh_mean} м — похоже, ArcticDEM здесь почти без крон (снят без листвы / по снегу или сглаженная мозаика): срезать нечего, высоты оставлены как есть. Проверьте отметки по своей съёмке.` : ''}` : 'не убирались — высоты как сняты (в лесу — по кронам, в застройке — по крышам)'}\r\n` +
       `\r\nСлои DXF (${situation&&situation.on&&!/НЕ ДОБАВЛЕНА/.test(sitNote)?'формат DXF 2000 — кириллические слои шаблона':'R12'}):\r\n` +
       `  GORIZONTALI  — синий (5), 3D LINE, Z=высота\r\n` +
       `  PODPISI      — жёлтый (2), TEXT, каждая 2-я горизонталь\r\n` +

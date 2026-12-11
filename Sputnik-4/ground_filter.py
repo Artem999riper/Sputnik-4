@@ -31,6 +31,7 @@ WINDOWS_M = (6.0, 12.0, 24.0, 40.0)   # окна открытия: кусты �
 DH0, SLOPE, DH_MAX = 0.3, 0.15, 3.0   # порог «не земля» = DH0 + SLOPE·окно, не больше DH_MAX
 HIGH, DENS_R, DENS = 2.0, 15.0, 0.30  # «щётка»: доля ячеек выше открытия на HIGH м в радиусе DENS_R м
 BUF = {'forest': 10.0, 'scrub': 6.0, 'building': 5.0, 'urban': 0.0}
+CANOPY_STEP = 2.5                     # м: контур леса по снимку срезается, если кроны у края выше земли снаружи
 GAP_DH = 7.0                          # просвет в уверенном лесу: ниже крон вокруг (±10 м) больше чем на 7 м
 FILL_M = 1000.0                       # дальше от земли пустоту не заполняем (оставляем как есть)
 
@@ -171,6 +172,41 @@ def _rasterize(ds, geoms, srs_wgs, buf_m_by_kind=None, dx=1.0):
     return out
 
 
+def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy):
+    """уверенные контуры леса (по снимку) — только те, где в рельефе есть кроны: высота у края ВНУТРИ
+    контура (полоса 10 м) выше, чем СНАРУЖИ (полоса 5–15 м), на ≥ CANOPY_STEP м (медианы): кроны дают резкую
+    ступеньку на опушке, склон и гребень на 15 м меняются плавно. Если ступеньки
+    нет — рельеф без крон (снят без листвы, по снегу, сглаженная мозаика): контур не трогает рельеф,
+    иначе сплошной срез и достройка по краям сгладили бы настоящий микрорельеф."""
+    rows, cols = src.RasterYSize, src.RasterXSize
+    mem = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_UInt16)
+    mem.SetGeoTransform(src.GetGeoTransform()); mem.SetProjection(src.GetProjection())
+    ds = ogr.GetDriverByName('Memory').CreateDataSource('m'); lyr = ds.CreateLayer('p', srs_wgs, ogr.wkbUnknown)
+    lyr.CreateField(ogr.FieldDefn('id', ogr.OFTInteger))
+    for i, (g, _) in enumerate(cfs):
+        f = ogr.Feature(lyr.GetLayerDefn()); f.SetField('id', i + 1); f.SetGeometry(ogr.CreateGeometryFromJson(json.dumps(g))); lyr.CreateFeature(f)
+    gdal.RasterizeLayer(mem, [1], lyr, options=['ATTRIBUTE=id'])
+    lab = mem.GetRasterBand(1).ReadAsArray()
+    out = np.zeros((rows, cols), bool); drop = 0
+    e30x, e30y = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
+    r10x, r10y, r40x, r40y = max(1, int(round(5 / dx))), max(1, int(round(5 / dy))), max(2, int(round(15 / dx))), max(2, int(round(15 / dy)))
+    for i in range(1, len(cfs) + 1):
+        yy, xx = np.nonzero(lab == i)
+        if not yy.size: continue
+        a0, a1, b0, b1 = max(0, yy.min() - r40y - 1), min(rows, yy.max() + r40y + 2), max(0, xx.min() - r40x - 1), min(cols, xx.max() + r40x + 2)
+        m = lab[a0:a1, b0:b1] == i
+        Z = band.ReadAsArray(int(b0), int(a0), int(b1 - b0), int(a1 - a0)).astype(np.float64)
+        ok = (Z > -9990) & np.isfinite(Z) & ((~np.isclose(Z, nd)) if nd is not None else True)
+        inner = m & ~(_box_mean(m, e30x, e30y) > 0.999)      # полоса 10 м внутри у края
+        ring = _dil_bool(m, r40x, r40y) & ~_dil_bool(m, r10x, r10y)
+        zi, zo = Z[inner & ok], Z[ring & ok & (lab[a0:a1, b0:b1] == 0)]
+        if zi.size > 20 and zo.size > 20 and np.median(zi) - np.median(zo) >= CANOPY_STEP:
+            out[a0:a1, b0:b1] |= m
+        else:
+            drop += 1
+    return (out if out.any() else None), drop
+
+
 def _cell_m(ds):
     gt = ds.GetGeoTransform()
     srs = osr.SpatialReference(wkt=ds.GetProjection()) if ds.GetProjection() else None
@@ -198,7 +234,7 @@ def run(p):
     mask_ext = _rasterize(src, osm + add, srs_wgs, BUF, (dx, dy))
     skip = _rasterize(src, skp, srs_wgs, None, (dx, dy))
     cfs = [(g, {'kind': 'conf'}) for g, _ in _geom_list(p.get('areas_conf'))]
-    conf = _rasterize(src, cfs, srs_wgs, None, (dx, dy)) if cfs else None
+    conf, conf_drop = _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy) if cfs else (None, 0)
     if conf is not None:   # и кайма 10 м вокруг — обычным фильтром (кроны за край контура)
         mask_ext |= _dil_bool(conf, int(round(10 / dx)), int(round(10 / dy)))
 
@@ -266,7 +302,7 @@ def run(p):
         'dh_mean': round(float(dd.mean()), 2) if dd.size else 0,
         'dh_p90': round(float(np.percentile(dd, 90)), 2) if dd.size else 0,
         'dh_max': round(float(dd.max()), 2) if dd.size else 0,
-        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs),
+        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop,
         'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
         'res': round((dx + dy) / 2, 2),
     }

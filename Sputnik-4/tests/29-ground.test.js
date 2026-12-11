@@ -23,6 +23,8 @@ test('фильтр земли: сплошной лес без просветов
   assert.ok(a.dense_after.mean > 10, 'без контура сплошной полог не срезается (нет просветов)');
   assert.ok(b.dense_after.mean < 4, `с контуром по снимку: ${b.dense_after.mean} м (было ${b.dense_before.mean} м)`);
   assert.strictEqual(b.tundra_changed_max, 0, 'тундра без изменений');
+  assert.strictEqual(b.bumps_changed_max, 0, 'ложный «лес» на голых буграх (кроны в рельефе нет) — рельеф не тронут');
+  assert.strictEqual(b.stats.conf_nocanopy, 1, 'контур без крон отброшен');
 });
 
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {

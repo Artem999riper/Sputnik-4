@@ -92,6 +92,7 @@ class Dxf2000 {
       case 'LINE': head('AcDbLine'); ['10', '20', '30', '11', '21', '31'].forEach(c => g(c, x(c))); break;
       case 'POINT': head('AcDbPoint'); ['10', '20', '30'].forEach(c => g(c, x(c))); break;
       case 'CIRCLE': head('AcDbCircle'); ['10', '20', '30', '40'].forEach(c => g(c, x(c))); break;
+      case '3DFACE': head('AcDbFace'); ['10', '20', '30', '11', '21', '31', '12', '22', '32', '13', '23', '33'].forEach(c => g(c, x(c))); break;   // поверхность треугольниками
       case 'SOLID': head('AcDbTrace'); ['10', '20', '30', '11', '21', '31', '12', '22', '32', '13', '23', '33'].forEach(c => g(c, x(c))); break;
       case 'INSERT': {
         const at = (e.a || []).filter(a => _get(a, '2'));

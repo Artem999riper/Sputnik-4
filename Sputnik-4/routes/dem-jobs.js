@@ -27,6 +27,7 @@ function demParams(b) {
     kmlLayerIds: Array.isArray(b.kmlLayerIds) ? b.kmlLayerIds.map(String).slice(0, 500) : null,
     satClip: !!b.satClip, satClipFill: b.satClipFill === 'alpha' ? 'alpha' : 'white',
     satSourceUrl: b.satSourceUrl || null, satSourceSubdomains: b.satSourceSubdomains || [],
+    tin: b.tin && b.tin.on ? { on: true, step: Math.max(0, Math.min(500, parseFloat(b.tin.step) || 0)) } : null,   // поверхность треугольниками
     ground: b.ground,   // убрать лес и постройки (не задано — общая настройка)
     groundAreas: b.groundAreas && Array.isArray(b.groundAreas.features) ? b.groundAreas : null,   // лес по снимку / из ситуации
   };

@@ -35,6 +35,13 @@ for _ in range(60):
 # сплошной полог без просветов (тайга): 80–480 × 400–760 м, кроны 14–17 м
 dense = (xx > 80) & (xx < 480) & (yy > 400) & (yy < 760)
 dsm[dense] += 15 + rng.normal(0, 1.0, dense.sum()); cls[dense] = 4
+# голые бугры 1–2 м (без леса) — под ложным «лесом по снимку» не должны срезаться: 520–680 × 820–1080 м
+bumps = (xx > 520) & (xx < 680) & (yy > 820) & (yy < 1080)
+for _ in range(25):
+    cx, cy, r, hb = rng.uniform(540, 660), rng.uniform(840, 1060), rng.uniform(8, 15), rng.uniform(1, 2)
+    m = (xx - cx) ** 2 + (yy - cy) ** 2 < r * r
+    ground[m] += hb * (1 - ((xx[m] - cx) ** 2 + (yy[m] - cy) ** 2) / (r * r)); dsm[m] = ground[m]
+cls[bumps & (cls == 0)] = 5
 dsm += rng.normal(0, 0.15, dsm.shape)            # шум ArcticDEM
 
 d = tempfile.mkdtemp(prefix='gsyn_')
@@ -46,7 +53,8 @@ ds.GetRasterBand(1).WriteArray(dsm.astype(np.float32)); ds.GetRasterBand(1).SetN
 conf = None
 if 'conf' in sys.argv:   # контур леса «по снимку» — чуть внутри массива (как у распознавания)
     def ll(x, y): return [lng0 + x / 2 * dx_deg, lat0 - y / 2 * dy_deg]
-    conf = [{'type': 'Polygon', 'coordinates': [[ll(86, 406), ll(474, 406), ll(474, 754), ll(86, 754), ll(86, 406)]]}]
+    conf = [{'type': 'Polygon', 'coordinates': [[ll(86, 406), ll(474, 406), ll(474, 754), ll(86, 754), ll(86, 406)]]},
+            {'type': 'Polygon', 'coordinates': [[ll(520, 820), ll(680, 820), ll(680, 1080), ll(520, 1080), ll(520, 820)]]}]   # ложный «лес» на голых буграх
 st = G.run({'src': src, 'dst': dst, 'auto': True, 'mask_out': os.path.join(d, 'm.geojson'), 'areas_conf': conf})
 gds = gdal.Open(dst); g = gds.GetRasterBand(1).ReadAsArray().astype(np.float64); gds = None
 inner = np.zeros((H, W), bool); inner[30:-30, 30:-30] = True
@@ -55,6 +63,7 @@ def err(m, a):
     return {'mean': round(float(e.mean()), 2), 'p90': round(float(np.percentile(np.abs(e), 90)), 2)}
 out = {'stats': st,
        'tundra_changed_max': round(float(np.abs(g - dsm)[(cls == 0) & inner].max()), 3),
+       'bumps_changed_max': round(float(np.abs(g - dsm)[(cls == 5) & inner].max()), 3),
        'tundra_changed_pct': round(100 * float((np.abs(g - dsm)[(cls == 0) & inner] > 0.05).mean()), 2),
        'forest_before': err(cls == 1, dsm), 'forest_after': err(cls == 1, g),
        'house_before': err(cls == 2, dsm), 'house_after': err(cls == 2, g),

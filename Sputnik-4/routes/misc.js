@@ -1630,7 +1630,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   app.post('/api/dem/export', async (req, res) => {
     if (!demProcessor) return res.status(503).json({ error: 'DEM процессор не доступен' });
-    const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill, ground, groundAreas } = req.body;
+    const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill, ground, groundAreas, tin } = req.body;
     if (!bbox || !bbox.minLat) return res.status(400).json({ error: 'Не указана область (bbox)' });
     { const te = require('./tile-hosts').checkTileUrl(satSourceUrl); if (te) return res.status(400).json({ error: te }); }
     let tmpDir = null;
@@ -1651,7 +1651,8 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
         satSourceUrl: satSourceUrl || null,
         satSourceSubdomains: satSourceSubdomains || [],
         satMaxZoom: parseInt(satMaxZoom) || 0,
-        ground, groundAreas: groundAreas && Array.isArray(groundAreas.features) ? groundAreas : null,
+        tin: tin && tin.on ? { on: true, step: Math.max(0, Math.min(500, parseFloat(tin.step) || 0)) } : null,
+        ground, groundAreas: groundAreas && Array.isArray(groundAreas.features) ? { type: 'FeatureCollection', features: groundAreas.features, source: String(groundAreas.source || '').slice(0, 200) } : null,
         situation: situation || null,
         kmlLayerIds: Array.isArray(kmlLayerIds) ? kmlLayerIds.map(String).slice(0, 500) : null,
         satClip: !!satClip, satClipFill: satClipFill === 'alpha' ? 'alpha' : 'white',
