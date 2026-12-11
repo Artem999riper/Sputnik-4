@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+"""
+ground_filter.py — «земля» вместо крон и крыш в ArcticDEM.
+
+ArcticDEM — модель ПОВЕРХНОСТИ (по стереоснимкам): в лесу и высоком кустарнике высоты — верхушки
+деревьев, в застройке — крыши. В тундре поверхность и есть земля. Здесь поверхность чистится только там,
+где лес или постройки:
+
+  1. маска «где чистить»: полигоны OSM (лес, кустарник, здания, жилая/промзона) + «щётка» по самому
+     рельефу (много ячеек заметно выше морфологического открытия — кроны, крыши) + области, добавленные
+     вручную; минус области «не чистить»;
+  2. фильтр земли (постепенное морфологическое открытие, PMF): окна 6 → 12 → 24 → 40 м; ячейка — не
+     земля, если выше открытия больше порога (0,3 м + 0,15·окно, т.е. допускается уклон ~ 8°);
+     на ровном склоне открытие точное, поэтому склоны и бровки почти не трогаются;
+  3. внутри маски «не земля» убирается, пустоты заполняются по оставшимся точкам земли (просветы, опушки,
+     улицы) — gdal.FillNodata + сглаживание; результат не выше исходной поверхности;
+  4. исходные пустоты рельефа (вода и т.п.) остаются пустыми.
+
+Только numpy + GDAL (scipy не нужен). Большие растры — блоками с перекрытием.
+Запуск: python ground_filter.py params.json → JSON со статистикой в stdout (последняя строка).
+params: src, dst, mask_geojson? (файл GeoJSON: полигоны OSM — свойство kind), areas_add?, areas_skip?
+        (геометрии GeoJSON в WGS-84), auto (по умолчанию да), mask_out? (GeoJSON полигонов убранного).
+"""
+import sys, json, math
+from osgeo import gdal, ogr, osr
+import numpy as np
+
+gdal.UseExceptions()
+
+WINDOWS_M = (6.0, 12.0, 24.0, 40.0)   # окна открытия: кусты → кроны → группы деревьев → здания
+DH0, SLOPE, DH_MAX = 0.3, 0.15, 3.0   # порог «не земля» = DH0 + SLOPE·окно, не больше DH_MAX
+HIGH, DENS_R, DENS = 2.0, 15.0, 0.30  # «щётка»: доля ячеек выше открытия на HIGH м в радиусе DENS_R м
+BUF = {'forest': 10.0, 'scrub': 6.0, 'building': 5.0, 'urban': 0.0}
+FILL_M = 1000.0                       # дальше от земли пустоту не заполняем (оставляем как есть)
+
+
+def _shift_ext(a, k, axis, fill):
+    """a, сдвинутый на k ячеек по оси (k>0 — вперёд), пустые края = fill."""
+    out = np.empty_like(a); out[...] = fill
+    if axis == 0:
+        if k > 0: out[k:] = a[:-k]
+        else: out[:k] = a[-k:]
+    else:
+        if k > 0: out[:, k:] = a[:, :-k]
+        else: out[:, :k] = a[:, -k:]
+    return out
+
+
+def _filt1(a, r, axis, op, fill):
+    """скользящий min/max по оси в окне [i-r, i+r]: удвоение окна, O(log r) операций."""
+    if r <= 0:
+        return a
+    n = a.shape[axis]
+    pw = [(0, 0), (0, 0)]; pw[axis] = (r, r)
+    P = np.pad(a, pw, constant_values=fill)  # P[j] = a[j-r]: окно [i-r, i+r] = P[i … i+2r]
+    W, m, w = 2 * r + 1, P, 1
+    while w * 2 <= W:                       # m[j] = op по P[j … j+w-1]
+        m = op(m, _shift_ext(m, -w, axis, fill)); w *= 2
+    R = op(m, _shift_ext(m, -(W - w), axis, fill))   # два перекрывающихся окна дают P[j … j+W-1]
+    return R[:n] if axis == 0 else R[:, :n]
+
+
+def _erode(a, rx, ry):
+    return _filt1(_filt1(a, rx, 1, np.fmin, np.inf), ry, 0, np.fmin, np.inf)
+
+
+def _dilate(a, rx, ry):
+    return _filt1(_filt1(a, rx, 1, np.fmax, -np.inf), ry, 0, np.fmax, -np.inf)
+
+
+def _open(a, rx, ry):
+    e = _erode(a, rx, ry)
+    e[~np.isfinite(e)] = np.nan
+    d = _dilate(np.where(np.isnan(e), -np.inf, e), rx, ry)
+    d[~np.isfinite(d)] = np.nan
+    return d
+
+
+def _box_mean(b, rx, ry):
+    """доля True в окне (2rx+1)×(2ry+1) — по интегральному изображению."""
+    a = b.astype(np.float64)
+    c = np.pad(a, ((ry + 1, ry), (rx + 1, rx))).cumsum(0).cumsum(1)
+    s = c[2 * ry + 1:, 2 * rx + 1:] - c[:-2 * ry - 1, 2 * rx + 1:] - c[2 * ry + 1:, :-2 * rx - 1] + c[:-2 * ry - 1, :-2 * rx - 1]
+    return s / ((2 * rx + 1) * (2 * ry + 1))
+
+
+def _dil_bool(b, rx, ry):
+    if rx <= 0 and ry <= 0:
+        return b
+    return _box_mean(b, max(rx, 0), max(ry, 0)) > 0
+
+
+def classify(Z, dx, dy, mask_ext, skip, auto=True):
+    """Z (float, NaN — пусто) → (removed bool, mask bool). mask_ext — заданная маска (OSM/вручную)."""
+    valid = np.isfinite(Z)
+    surf = np.where(valid, Z, np.nan)
+    nonground = np.zeros(Z.shape, bool)
+    prev = 0.0
+    O = surf
+    for w in WINDOWS_M:
+        rx, ry = max(1, int(round(w / 2 / dx))), max(1, int(round(w / 2 / dy)))
+        O = _open(surf, rx, ry)
+        dh = min(DH_MAX, DH0 + SLOPE * w)
+        with np.errstate(invalid='ignore'):
+            nonground |= valid & np.isfinite(O) & (surf - O > dh)
+        surf = np.where(np.isfinite(O), O, surf)   # следующее окно — по уже срезанной поверхности
+        prev = w
+    mask = mask_ext.copy()
+    if auto:
+        with np.errstate(invalid='ignore'):
+            high = valid & np.isfinite(O) & (Z - O > HIGH)
+        rx, ry = max(1, int(round(DENS_R / dx))), max(1, int(round(DENS_R / dy)))
+        brush = _box_mean(high, rx, ry) > DENS
+        mask |= _dil_bool(brush, max(1, int(round(6 / dx))), max(1, int(round(6 / dy))))
+    mask &= ~skip
+    return nonground & mask & valid, mask
+
+
+def _geom_list(fc_or_list):
+    if not fc_or_list:
+        return []
+    if isinstance(fc_or_list, dict):
+        fc_or_list = fc_or_list.get('features', [fc_or_list]) if fc_or_list.get('type') == 'FeatureCollection' else [fc_or_list]
+    out = []
+    for f in fc_or_list:
+        g = f.get('geometry') if isinstance(f, dict) and f.get('type') == 'Feature' else f
+        if g and g.get('type') in ('Polygon', 'MultiPolygon'):
+            out.append((g, (f.get('properties') or {}) if isinstance(f, dict) and f.get('type') == 'Feature' else {}))
+    return out
+
+
+def _rasterize(ds, geoms, srs_wgs, buf_m_by_kind=None, dx=1.0):
+    """полигоны WGS-84 → маска uint8 на сетке ds (с буфером по виду)."""
+    rows, cols = ds.RasterYSize, ds.RasterXSize
+    out = np.zeros((rows, cols), bool)
+    if not geoms:
+        return out
+    by = {}
+    for g, pr in geoms:
+        by.setdefault(pr.get('kind', ''), []).append(g)
+    for kind, gs in by.items():
+        mem = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_Byte)
+        mem.SetGeoTransform(ds.GetGeoTransform()); mem.SetProjection(ds.GetProjection())
+        drv = ogr.GetDriverByName('Memory'); src = drv.CreateDataSource('m'); lyr = src.CreateLayer('p', srs_wgs, ogr.wkbUnknown)
+        for g in gs:
+            f = ogr.Feature(lyr.GetLayerDefn()); f.SetGeometry(ogr.CreateGeometryFromJson(json.dumps(g))); lyr.CreateFeature(f)
+        gdal.RasterizeLayer(mem, [1], lyr, burn_values=[1], options=['ALL_TOUCHED=TRUE'])
+        m = mem.GetRasterBand(1).ReadAsArray().astype(bool)
+        b = (buf_m_by_kind or {}).get(kind, 0)
+        if b > 0:
+            m = _dil_bool(m, int(round(b / dx[0])), int(round(b / dx[1])))
+        out |= m
+    return out
+
+
+def _cell_m(ds):
+    gt = ds.GetGeoTransform()
+    srs = osr.SpatialReference(wkt=ds.GetProjection()) if ds.GetProjection() else None
+    if srs is None or srs.IsGeographic():
+        lat = gt[3] + gt[5] * ds.RasterYSize / 2
+        return abs(gt[1]) * 111320 * math.cos(math.radians(lat)), abs(gt[5]) * 110540
+    return abs(gt[1]), abs(gt[5])
+
+
+def run(p):
+    src = gdal.Open(p['src'])
+    band = src.GetRasterBand(1)
+    nd = band.GetNoDataValue()
+    rows, cols = src.RasterYSize, src.RasterXSize
+    dx, dy = _cell_m(src)
+    srs_wgs = osr.SpatialReference(); srs_wgs.ImportFromEPSG(4326)
+    try: srs_wgs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    except Exception: pass
+    osm = []
+    if p.get('mask_geojson'):
+        try: osm = _geom_list(json.load(open(p['mask_geojson'], encoding='utf-8')))
+        except Exception: osm = []
+    add = [(g, {'kind': 'add'}) for g, _ in _geom_list(p.get('areas_add'))]
+    skp = [(g, {'kind': 'skip'}) for g, _ in _geom_list(p.get('areas_skip'))]
+    mask_ext = _rasterize(src, osm + add, srs_wgs, BUF, (dx, dy))
+    skip = _rasterize(src, skp, srs_wgs, None, (dx, dy))
+
+    drv = gdal.GetDriverByName('GTiff')
+    dst = drv.Create(p['dst'], cols, rows, 1, gdal.GDT_Float32, ['COMPRESS=LZW', 'BIGTIFF=IF_SAFER', 'TILED=YES'])
+    dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection())
+    db = dst.GetRasterBand(1); db.SetNoDataValue(-9999)
+    removed_all = np.zeros((rows, cols), bool)
+    mask_all = np.zeros((rows, cols), bool)
+
+    rmax = int(math.ceil(max(WINDOWS_M) / 2 / min(dx, dy))) * 2 + int(math.ceil(DENS_R / min(dx, dy))) + 8
+    B = 2048
+    nvalid = 0
+    for r0 in range(0, rows, B):
+        for c0 in range(0, cols, B):
+            r1, c1 = min(rows, r0 + B), min(cols, c0 + B)
+            a0, b0, a1, b1 = max(0, r0 - rmax), max(0, c0 - rmax), min(rows, r1 + rmax), min(cols, c1 + rmax)
+            Z = band.ReadAsArray(b0, a0, b1 - b0, a1 - a0).astype(np.float32)
+            bad = (Z <= -9990) | (np.isclose(Z, nd) if nd is not None else False) | ~np.isfinite(Z)
+            Z[bad] = np.nan
+            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False)
+            sl = (slice(r0 - a0, r0 - a0 + (r1 - r0)), slice(c0 - b0, c0 - b0 + (c1 - c0)))
+            Zc, rc = Z[sl], rem[sl]
+            removed_all[r0:r1, c0:c1] = rc; mask_all[r0:r1, c0:c1] = msk[sl]
+            nvalid += int(np.isfinite(Zc).sum())
+            out = np.where(np.isfinite(Zc) & ~rc, Zc, -9999).astype(np.float32)
+            db.WriteArray(out, c0, r0)
+    db.FlushCache()
+    nrem = int(removed_all.sum())
+    filled_bad = 0
+    dh = []
+    if nrem:
+        gdal.FillNodata(db, None, max(10, int(FILL_M / min(dx, dy))), 0)
+        db.FlushCache()
+        # сглаживание заполненного (IDW даёт «звёзды»), не выше поверхности, исходные пустоты — пусто
+        for r0 in range(0, rows, 512):   # полосами по 512 строк — память не растёт с шириной
+            r1 = min(rows, r0 + 512); a0, a1 = max(0, r0 - 4), min(rows, r1 + 4)
+            G = db.ReadAsArray(0, a0, cols, a1 - a0).astype(np.float64)
+            Z = band.ReadAsArray(0, a0, cols, a1 - a0).astype(np.float64)
+            bad = (Z <= -9990) | (np.isclose(Z, nd) if nd is not None else False) | ~np.isfinite(Z)
+            R = removed_all[a0:a1]
+            gv = np.where(G > -9990, G, np.nan)
+            for _ in range(2):
+                ok = np.isfinite(gv)
+                s = _box_mean(np.where(ok, gv, 0), 2, 2); n = _box_mean(ok, 2, 2)
+                with np.errstate(invalid='ignore', divide='ignore'):
+                    sm = s / n
+                gv = np.where(R & ok & (n > 0), sm, gv)
+            un = R & ~np.isfinite(gv)
+            gv = np.where(R & np.isfinite(gv), np.fmin(gv, Z), gv)
+            gv = np.where(un, Z, gv)          # дальше FILL_M от земли — как было
+            gv = np.where(bad, np.nan, gv)
+            k0 = r0 - a0
+            blk = gv[k0:k0 + (r1 - r0)]; zb = Z[k0:k0 + (r1 - r0)]; rb = R[k0:k0 + (r1 - r0)]
+            filled_bad += int(un[k0:k0 + (r1 - r0)].sum())
+            d = (zb - blk)[rb & np.isfinite(blk)]
+            if d.size: dh.append(d[::max(1, d.size // 20000)])
+            db.WriteArray(np.where(np.isfinite(blk), blk, -9999).astype(np.float32), 0, r0)
+        db.FlushCache()
+    dd = np.concatenate(dh) if dh else np.array([])
+    st = {
+        'pct': round(100.0 * nrem / max(1, nvalid), 2),
+        'mask_pct': round(100.0 * int(mask_all.sum()) / max(1, rows * cols), 2),
+        'area_ha': round(nrem * dx * dy / 1e4, 2),
+        'dh_mean': round(float(dd.mean()), 2) if dd.size else 0,
+        'dh_p90': round(float(np.percentile(dd, 90)), 2) if dd.size else 0,
+        'dh_max': round(float(dd.max()), 2) if dd.size else 0,
+        'osm': len(osm), 'add': len(add), 'skip': len(skp),
+        'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
+        'res': round((dx + dy) / 2, 2),
+    }
+    if p.get('mask_tif'):   # маска убранного — для сравнения со съёмкой по классам
+        mt = drv.Create(p['mask_tif'], cols, rows, 1, gdal.GDT_Byte, ['COMPRESS=LZW'])
+        mt.SetGeoTransform(src.GetGeoTransform()); mt.SetProjection(src.GetProjection())
+        mt.GetRasterBand(1).WriteArray(removed_all.astype(np.uint8)); mt = None
+    if p.get('mask_out'):
+        _polygonize(removed_all, src, dx, dy, p['mask_out'])
+    dst = None
+    return st
+
+
+def _polygonize(rem, src, dx, dy, out):
+    """контуры убранного — на сетке ~10 м, без мелочи (< 300 м²), в WGS-84."""
+    k = max(1, int(round(10 / max(dx, dy))))
+    rows, cols = rem.shape
+    R, C = (rows + k - 1) // k, (cols + k - 1) // k
+    pad = np.zeros((R * k, C * k), np.float32); pad[:rows, :cols] = rem
+    coarse = (pad.reshape(R, k, C, k).mean(axis=(1, 3)) > 0.35).astype(np.uint8)
+    gt = src.GetGeoTransform()
+    mem = gdal.GetDriverByName('MEM').Create('', C, R, 1, gdal.GDT_Byte)
+    mem.SetGeoTransform((gt[0], gt[1] * k, 0, gt[3], 0, gt[5] * k)); mem.SetProjection(src.GetProjection())
+    mb = mem.GetRasterBand(1); mb.WriteArray(coarse)
+    drv = ogr.GetDriverByName('Memory'); ds = drv.CreateDataSource('m')
+    srs = osr.SpatialReference(wkt=src.GetProjection())
+    lyr = ds.CreateLayer('p', srs, ogr.wkbPolygon); lyr.CreateField(ogr.FieldDefn('v', ogr.OFTInteger))
+    gdal.Polygonize(mb, mb, lyr, 0, [])
+    wgs = osr.SpatialReference(); wgs.ImportFromEPSG(4326)
+    try:
+        wgs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER); srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    except Exception: pass
+    tr = osr.CoordinateTransformation(srs, wgs) if not srs.IsSame(wgs) else None
+    feats = []
+    cell = dx * dy * k * k
+    for f in lyr:
+        if f.GetField('v') != 1: continue
+        g = f.GetGeometryRef().Clone()
+        if g.GetArea() / (abs(gt[1] * gt[5]) * k * k) * cell < 300: continue
+        g = g.SimplifyPreserveTopology(abs(gt[1]) * k * 0.5)
+        if tr: g.Transform(tr)
+        feats.append({'type': 'Feature', 'properties': {}, 'geometry': json.loads(g.ExportToJson())})
+    json.dump({'type': 'FeatureCollection', 'features': feats}, open(out, 'w', encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    try:
+        p = json.load(open(sys.argv[1], encoding='utf-8'))
+        print(json.dumps(run(p)))
+    except SystemExit as e:
+        print(str(e), file=sys.stderr); sys.exit(1)
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        print(f'ERROR: {e}', file=sys.stderr); sys.exit(1)

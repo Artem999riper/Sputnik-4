@@ -542,6 +542,46 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     } catch(_) {}
   }
 
+  // «Земля» вместо крон и крыш: включатель (dem_ground) и области «чистить / не чистить» (dem_ground_areas)
+  const _groundLoad = () => {
+    if (!demProcessor || !demProcessor.GROUND) return;
+    try {
+      const on = get(db(), "SELECT value FROM app_settings WHERE key='dem_ground'"), ar = get(db(), "SELECT value FROM app_settings WHERE key='dem_ground_areas'");
+      demProcessor.GROUND.setGroundConfig({ on: on ? on.value !== '0' : true, areas: ar ? JSON.parse(ar.value) : { type: 'FeatureCollection', features: [] } });
+    } catch (_) {}
+  };
+  _groundLoad();
+  app.get('/api/dem/ground', (req, res) => {
+    if (!demProcessor || !demProcessor.GROUND) return res.json({ on: false, areas: { type: 'FeatureCollection', features: [] }, unavailable: true });
+    res.json(demProcessor.GROUND.getGroundConfig());
+  });
+  app.put('/api/dem/ground', wrap((req, res) => {
+    if (!demProcessor || !demProcessor.GROUND) return res.status(503).json({ error: 'DEM процессор не доступен' });
+    const b = req.body || {};
+    if (b.on != null) {
+      if (!(isAdmin && isAdmin(req))) return res.status(403).json({ error: 'Включать и выключать очистку для всех может только администратор' });
+      run(db(), "INSERT OR REPLACE INTO app_settings(key,value) VALUES('dem_ground',?)", [b.on ? '1' : '0']);
+    }
+    if (b.areas != null) {
+      const feats = (Array.isArray(b.areas.features) ? b.areas.features : []).filter(f => f && f.geometry && /Polygon/.test(f.geometry.type)).slice(0, 500)
+        .map(f => ({ type: 'Feature', properties: { mode: (f.properties || {}).mode === 'skip' ? 'skip' : 'add', name: String((f.properties || {}).name || '').slice(0, 100), who: (f.properties || {}).who || (() => { try { return decodeURIComponent(req.get('X-User-Name') || ''); } catch (e) { return ''; } })(), at: (f.properties || {}).at || new Date().toISOString() }, geometry: f.geometry }));
+      run(db(), "INSERT OR REPLACE INTO app_settings(key,value) VALUES('dem_ground_areas',?)", [JSON.stringify({ type: 'FeatureCollection', features: feats })]);
+    }
+    _groundLoad();
+    broadcast({ type: 'dem_ground' });
+    res.json(demProcessor.GROUND.getGroundConfig());
+  }));
+  app.post('/api/dem/ground-mask', async (req, res) => {
+    if (!demProcessor || !demProcessor.groundMask) return res.status(503).json({ error: 'Нужен GDAL (OSGeo4W) на сервере' });
+    const bb = (req.body || {}).bbox || {};
+    if (![bb.minLat, bb.maxLat, bb.minLng, bb.maxLng].every(v => Number.isFinite(+v)) || +bb.minLat >= +bb.maxLat || +bb.minLng >= +bb.maxLng) return res.status(400).json({ error: 'Не указана область' });
+    const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
+    const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
+    if (km2 > 400) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — для показа маски не больше 400 км²` });
+    try { res.json(await demProcessor.groundMask(bbox, (pct, text) => broadcast({ type: 'flood_progress', pct, text }))); }
+    catch (e) { res.status(500).json({ error: e.message || 'Ошибка' }); }
+  });
+
   // ── APP SETTINGS (shared key-value store) ──────────────────
   // Только «общие» настройки интерфейса. Служебные ключи (admin_token, пароль, права, блокировки,
   // папки на диске…) отсюда недоступны — у них свои маршруты с проверкой администратора.
@@ -1396,7 +1436,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     try {
       res.json(await demProcessor.terrainAnalysis({ mode: b.mode, bbox, clip: b.clip && b.clip.type === 'Polygon' ? b.clip : null,
         steep: parseFloat(b.steep) || 10, min_area: parseFloat(b.minArea) || 200, threshold_km2: parseFloat(b.threshold_km2) || 0,
-        point: b.point || null, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0, vertex_acc: !!b.vertex_acc },
+        point: b.point || null, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0, vertex_acc: !!b.vertex_acc, ground: b.ground },
         (pct, text) => broadcast({ type: 'flood_progress', pct, text })));
     } catch (e) {
       // нет доступа к тайлам ArcticDEM в интернете — понятным текстом вместо вывода GDAL
@@ -1528,7 +1568,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     if (isNaN(lat) || isNaN(lng)) return res.status(400).json({ error: 'lat и lng обязательны' });
     if (!demProcessor || !demProcessor.getElevationAtPoint) return res.json({ elevation: null, error: 'no_processor' });
     try {
-      const result = await demProcessor.getElevationAtPoint(lat, lng);
+      const result = await demProcessor.getElevationAtPoint(lat, lng, req.query.ground);
       res.json(result);
     } catch(e) {
       res.json({ elevation: null, error: e.message });
@@ -1542,7 +1582,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     const points = req.body;
     if (!Array.isArray(points) || points.length === 0) return res.status(400).json({ error: 'points required' });
     try {
-      const elevs = await demProcessor.getElevationProfile(points);
+      const elevs = await demProcessor.getElevationProfile(points, req.query.ground);
       res.json(elevs);
     } catch(e) {
       console.error('[/api/elevation/profile]', e.message);
@@ -1577,7 +1617,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   app.post('/api/dem/export', async (req, res) => {
     if (!demProcessor) return res.status(503).json({ error: 'DEM процессор не доступен' });
-    const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill } = req.body;
+    const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill, ground } = req.body;
     if (!bbox || !bbox.minLat) return res.status(400).json({ error: 'Не указана область (bbox)' });
     { const te = require('./tile-hosts').checkTileUrl(satSourceUrl); if (te) return res.status(400).json({ error: te }); }
     let tmpDir = null;
@@ -1598,6 +1638,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
         satSourceUrl: satSourceUrl || null,
         satSourceSubdomains: satSourceSubdomains || [],
         satMaxZoom: parseInt(satMaxZoom) || 0,
+        ground,
         situation: situation || null,
         kmlLayerIds: Array.isArray(kmlLayerIds) ? kmlLayerIds.map(String).slice(0, 500) : null,
         satClip: !!satClip, satClipFill: satClipFill === 'alpha' ? 'alpha' : 'white',
@@ -1659,7 +1700,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
       const gj = await demProcessor.floodZones({
         bbox, clip: b.clip || null, level,
         minArea: Math.max(0, parseFloat(b.minArea) || 0),
-        waterAsFlood: b.waterAsFlood !== false, connectedOnly: !!b.connectedOnly, axis: levels ? axis : null, levels,
+        waterAsFlood: b.waterAsFlood !== false, connectedOnly: !!b.connectedOnly, axis: levels ? axis : null, levels, ground: b.ground,
         onProgress: (pct, text) => broadcast({ type: 'flood_progress', pct, text }),
       });
       res.json(gj);

@@ -92,6 +92,8 @@ function openDEMPanel(step) {
             до <input id="dem-jitter-max" type="number" min="0" step="0.1" value="${DW.jMax}" style="width:80px" onchange="DW.jMax=+this.value||0;_dwSave()"> м
             <span style="color:var(--tx3);font-size:10px">0 / 0 — строгая сетка</span></div></details></div>
         <div class="fg s2" style="font-size:11px;color:var(--tx3)">Высоты — в Балтийской системе (БСВ-77, по геоиду EGM2008).</div>
+        <div class="fg s2"><label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:500;font-size:12px;margin:0"><input type="checkbox" id="dw-ground" ${(DW.ground != null ? DW.ground : (typeof GR === 'undefined' || GR.on)) ? 'checked' : ''} onchange="DW.ground=this.checked;_dwSave()">
+          🌲 Убрать лес и постройки — горизонтали и отметки по земле, а не по кронам и крышам <a href="#" onclick="closeModal();groundOpen();return false" style="font-size:11px">подробнее</a></label></div>
         ${typeof sitWizardHtml === 'function' ? sitWizardHtml() : ''}` : ''}
       </div>
       ${isAdminClient() ? _dwAdminHtml() : ''}`;
@@ -387,7 +389,8 @@ function _dwParams() {
     satZoom: DW.satZoom || 0, satMPP: DW.satMPP || 0, satSourceUrl: so.url, satSourceSubdomains: so.subdomains, satMaxZoom: so.maxZoom || 0,
     situation: _dwHasRelief() && typeof sitParams === 'function' ? sitParams() : null,
     kmlLayerIds: DW.what !== 'cache' && DW.kmlInc ? _dwKmlIncIds() : null,
-    satClip: _dwHasSat() && _dwHasContour() && !!DW.satClip, satClipFill: DW.satClipFill === 'alpha' ? 'alpha' : 'white' };
+    satClip: _dwHasSat() && _dwHasContour() && !!DW.satClip, satClipFill: DW.satClipFill === 'alpha' ? 'alpha' : 'white',
+    ground: DW.ground != null ? !!DW.ground : undefined };
 }
 // «По KML» с ОДНИМ контуром — обычная выгрузка (один набор файлов, обрезка по контуру), а не пакет
 function _dwKmlOne() {

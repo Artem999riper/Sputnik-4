@@ -301,7 +301,7 @@ async function hyFindCreate() {
       const ll = hyRouteSlice(lines, c.s - half, c.s + half);
       if (ll) try { const s = await hySampleLine(ll, 1);
         const raw = s.pts.map(p => ({ x: +p.x.toFixed(2), Z: +(+p.Z).toFixed(2) })); let sp = hySimplify(raw, 0.05); if (sp.length < 3) sp = hySimplify(raw, 0.005); if (sp.length < 3) sp = raw;
-        if (sp.length >= 3) { data.section = sp; data.section_line = ll; data.src.section = 'sputnik'; data.section_note = `по рельефу ArcticDEM вдоль трассы${s.geoid ? ', БСВ-77' : ''}, ${hyF(s.len, 0)} м`; secOk++; } } catch (e) {}
+        if (sp.length >= 3) { data.section = sp; data.section_line = ll; data.src.section = 'sputnik'; data.section_note = `по рельефу ArcticDEM вдоль трассы${s.geoid ? ', БСВ-77' : ''}${s.ground && s.ground.pct > 0 ? ', лес/постройки убраны' : ''}, ${hyF(s.len, 0)} м`; secOk++; } } catch (e) {}
     }
     if (withSl && c.feat && c.feats) try {
       const ll = hyFlowSlice(hyFlowPath(c.feats, c.feat), c.lat, c.lng, hySlopeHalf(c.A || 0));

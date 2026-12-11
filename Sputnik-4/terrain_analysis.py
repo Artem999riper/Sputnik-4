@@ -342,13 +342,42 @@ def mode_watershed(p):
                       'max_h': round(float(G.dem[mask].max()), 2) if mask.any() else None}}
 
 
+def _sample_wgs(path, pts, win=0):
+    """значения растра (сетка WGS-84) в точках [(lng, lat)]; win>0 — максимум в окне ±win ячеек."""
+    ds = gdal.Open(path); b = ds.GetRasterBand(1); gt = ds.GetGeoTransform(); nd = b.GetNoDataValue()
+    a = b.ReadAsArray().astype(np.float64); ds = None
+    R, C = a.shape; out = []
+    for lng, lat in pts:
+        c, r = int((lng - gt[0]) / gt[1]), int((lat - gt[3]) / gt[5])
+        if not (0 <= r < R and 0 <= c < C): out.append(None); continue
+        v = float(a[max(0, r - win):r + win + 1, max(0, c - win):c + win + 1].max()) if win else float(a[r, c])
+        out.append(None if v <= -9990 or (nd is not None and v == nd) else v)
+    return out
+
+
+def _compare_ground(p, vpts):
+    """съёмка против рельефа «как снято» и очищенного от леса/построек — по классам точек."""
+    raw = _sample_wgs(p['dem_tif_raw'], [(q[0], q[1]) for q in vpts])
+    msk = _sample_wgs(p['mask_tif'], [(q[0], q[1]) for q in vpts], 1) if p.get('mask_tif') else [0] * len(vpts)
+    def S(a):
+        a = np.array(a, float)
+        return None if not a.size else {'n': int(a.size), 'mean': round(float(a.mean()), 2), 'rms': round(float(np.sqrt((a ** 2).mean())), 2)}
+    cb, ca, ob, allb = [], [], [], []
+    for (lng, lat, h, dz), zr, m in zip(vpts, raw, msk):
+        if zr is None: continue
+        dzr = h - zr; allb.append(dzr)
+        if m: cb.append(dzr); ca.append(dz)
+        else: ob.append(dz)
+    return {'raw_all': S(allb), 'cleaned_before': S(cb), 'cleaned_after': S(ca), 'open': S(ob)}
+
+
 def mode_compare(p):
     pts = [q for q in (p.get('points') or []) if q and len(q) >= 3 and q[2] is not None]
     if len(pts) < 3:
         raise SystemExit('ERROR: нужно минимум 3 точки съёмки с высотой')
     G = Grid(p, 4_000_000)
     zz = np.where(G.nodata, np.nan, G.dem)
-    out, dzs, xy = [], [], []
+    out, dzs, xy, vpts = [], [], [], []
     for lng, lat, h in pts:
         x, y, _ = G.to_m.TransformPoint(lng, lat)
         fc = (x - G.gt[0]) / G.gt[1] - 0.5; fr = (y - G.gt[3]) / G.gt[5] - 0.5
@@ -364,7 +393,7 @@ def mode_compare(p):
         out.append({'type': 'Feature', 'properties': {'h': round(float(h), 3), 'dem': None if dem is None else round(float(dem), 3), 'dz': None if dz is None else round(dz, 3)},
                     'geometry': {'type': 'Point', 'coordinates': [lng, lat]}})
         if dz is not None:
-            dzs.append(dz); xy.append((x, y))
+            dzs.append(dz); xy.append((x, y)); vpts.append((lng, lat, float(h), dz))
     if len(dzs) < 3:
         outside = sum(1 for f in out if f['properties']['dem'] is None)
         raise SystemExit(f'ERROR: из {len(pts)} точек съёмки на рельеф ArcticDEM попали {len(dzs)} — остальные ({outside}) вне выбранной области '
@@ -408,6 +437,8 @@ def mode_compare(p):
         overlay = G2.overlay(rgba); overlay['limit'] = round(lim, 2)
     st = {'n': len(dzs), 'mean': round(float(d.mean()), 3), 'median': round(float(np.median(d)), 3), 'rms': round(float(np.sqrt((d ** 2).mean())), 3),
           'std': round(float(d.std()), 3), 'min': round(float(d.min()), 3), 'max': round(float(d.max()), 3), **vol}
+    if p.get('dem_tif_raw'):
+        st['ground_cmp'] = _compare_ground(p, vpts)
     return {'points': {'type': 'FeatureCollection', 'features': out}, 'overlay': overlay, 'stats': st}
 
 

@@ -432,7 +432,7 @@ async function hySampleLine(ll, step) {
   pts.push({ lat: ll[ll.length - 1][0], lng: ll[ll.length - 1][1], x: tot });
   const r = await fetch(`${API}/elevation/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pts.map(p => ({ lat: p.lat, lng: p.lng }))) }).then(x => x.json()).catch(() => null);
   if (!r || !Array.isArray(r.values)) return { pts: [], noServer: true, len: tot };
-  return { pts: pts.map((p, i) => ({ x: p.x, Z: r.values[i] })).filter(p => p.Z != null && Number.isFinite(+p.Z)), geoid: !!r.geoidApplied, len: tot, n: pts.length };
+  return { pts: pts.map((p, i) => ({ x: p.x, Z: r.values[i] })).filter(p => p.Z != null && Number.isFinite(+p.Z)), geoid: !!r.geoidApplied, len: tot, n: pts.length, ground: r.ground || null };
 }
 // упрощение профиля: точки, где излом больше tol (м по высоте), — для таблицы и листа
 function hySimplify(pts, tol) {
@@ -547,7 +547,7 @@ function hySectionFromMap() {
     if (s.pts.length < s.n * 0.9) toast(`Часть линии без данных рельефа (${s.n - s.pts.length} из ${s.n} точек) — эти места пропущены`, 'warn');
     const pts = hySimplify(s.pts.map(p => ({ x: +p.x.toFixed(2), Z: +(+p.Z).toFixed(2) })), 0.05);
     r.data = r.data || {}; r.data.section = pts; r.data.section_line = ll; (r.data.src = r.data.src || {}).section = 'sputnik';
-    r.data.section_note = `по рельефу ArcticDEM${s.geoid ? ', БСВ-77' : ' (без поправки геоида!)'}, ${hyF(s.len, 0)} м`;
+    r.data.section_note = `по рельефу ArcticDEM${s.geoid ? ', БСВ-77' : ' (без поправки геоида!)'}${s.ground && s.ground.pct > 0 ? ', лес/постройки убраны' : ''}, ${hyF(s.len, 0)} м`;
     if (r.lat == null && ll.length) { const m = ll[Math.floor(ll.length / 2)]; r.lat = m[0]; r.lng = m[1]; fetch(`${API}/hydro/crossings/${encodeURIComponent(r.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lat: r.lat, lng: r.lng }) }); }
     hySaveData(r, `📡 Поперечник по рельефу: ${plRu(pts.length, 'точка', 'точки', 'точек')}`);
   });

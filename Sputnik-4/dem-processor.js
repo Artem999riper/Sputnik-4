@@ -10,6 +10,7 @@ const path    = require('path');
 const fs      = require('fs');
 const os      = require('os');
 const { promisify } = require('util');
+const GROUND = require('./ground');   // «земля» вместо крон и крыш (ground_filter.py)
 const _execFileP = promisify(execFile);
 // GDAL и Python — с пониженным приоритетом: тяжёлая выгрузка не должна отнимать процессор
 // у самого сервера (иначе у всех «нет связи», пока идёт перепроецирование подложки)
@@ -321,7 +322,7 @@ function runGDALProgress(exe, args, onPct) {
 let _demTilesDir = path.join(__dirname, 'dem_tiles');
 
 function getDemTilesDir() { return _demTilesDir; }
-function setDemTilesDir(dir) { _demTilesDir = path.resolve(dir); }
+function setDemTilesDir(dir) { _demTilesDir = path.resolve(dir); GROUND.setGroundCacheDir(path.join(_demTilesDir, 'osm_ground')); }
 
 function _findLocalTiles() {
   if (!fs.existsSync(getDemTilesDir())) return [];
@@ -500,7 +501,13 @@ async function _sampleElevationsAtPoints(points, opts = {}) {
       '-r', 'bilinear', '-dstnodata', '-9999', vrtFile, clipped,
     ]);
 
-    const srcPath = clipped.replace(/\\/g, '/');
+    let srcPath = clipped.replace(/\\/g, '/');
+    let groundSt = null;
+    if (GROUND.groundWanted(opts.ground)) try {
+      const gT = path.join(tmpDir, 'ground.tif');
+      groundSt = await GROUND.groundify({ src: clipped, dst: gT, bbox: { minLat, maxLat, minLng, maxLng }, python: _pythonExe, env: gdalEnv(), exec: execFileP });
+      srcPath = gT.replace(/\\/g, '/');
+    } catch (e) { console.error('[ground]', String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); }
     const ptsJson = JSON.stringify(points.map(p => [p.lat, p.lng]));
     const pyCode = `
 import sys, json
@@ -564,7 +571,7 @@ print(json.dumps({"values": results, "geoid": corr is not None}))
     // из кэша пришли пустые точки (дыры/устаревший кэш) — берём эти точки из ArcticDEM
     if (fromCache && nNull && !opts.remote) {
       const again = await _sampleElevationsAtPoints(points, Object.assign({}, opts, { remote: true })).catch(() => null);
-      if (again && again.values) return { values: parsed.values.map((v, i) => (v == null ? again.values[i] : v)), geoidApplied: !!parsed.geoid && again.geoidApplied };
+      if (again && again.values) return { values: parsed.values.map((v, i) => (v == null ? again.values[i] : v)), geoidApplied: !!parsed.geoid && again.geoidApplied, ground: again.ground || groundSt };
     }
     // Кэшируем вырезку для следующих обращений (тот же кэш, что и у экспорта) — только полную
     // и только загруженную из ArcticDEM: пустая или дырявая вырезка под именем своей рамки
@@ -576,7 +583,7 @@ print(json.dumps({"values": results, "geoid": corr is not None}))
       if (!fs.existsSync(cacheTif) && ((await _validPct(clipped)) ?? 100) >= 50) fs.copyFileSync(clipped, cacheTif);
     } catch(_) {}
 
-    return { values: parsed.values, geoidApplied: !!parsed.geoid };
+    return { values: parsed.values, geoidApplied: !!parsed.geoid, ground: groundSt };
   } catch(e) {
     console.error('[_sampleElevationsAtPoints]', e.message);
     return null;
@@ -585,8 +592,8 @@ print(json.dumps({"values": results, "geoid": corr is not None}))
   }
 }
 
-async function getElevationAtPoint(lat, lng) {
-  const r = await _sampleElevationsAtPoints([{ lat, lng }], { margin: 0.005 });
+async function getElevationAtPoint(lat, lng, ground) {
+  const r = await _sampleElevationsAtPoints([{ lat, lng }], { margin: 0.005, ground });
   if (!r) throw new Error('no_tiles');
   const v = r.values[0];
   if (v == null) throw new Error('no_elev');
@@ -594,14 +601,15 @@ async function getElevationAtPoint(lat, lng) {
     elevation: v,
     source: 'arcticdem',
     datum: r.geoidApplied ? 'bsv77' : 'wgs84_ellipsoidal',
+    ground: !!(r.ground && r.ground.pct > 0),
   };
 }
 
 // ── Профиль высот: пакетный запрос по ArcticDEM + геоид ───
-async function getElevationProfile(points) {
-  const r = await _sampleElevationsAtPoints(points, { margin: 0.01 });
+async function getElevationProfile(points, ground) {
+  const r = await _sampleElevationsAtPoints(points, { margin: 0.01, ground });
   if (!r) return null;
-  return { values: r.values, geoidApplied: r.geoidApplied };
+  return { values: r.values, geoidApplied: r.geoidApplied, ground: r.ground || null };
 }
 
 function getDemTilesInfo() {
@@ -1082,7 +1090,7 @@ function _satReadme(sections) {
 // Возвращает { demTif, usedRes } или (cacheOnly) { cacheOnly, cached, file, usedRes }.
 // res — нужный размер ячейки, м (анализ рельефа на крупной сетке): качается не полный 2 м, а 10 м-мозаика
 // и/или обзорные уровни COG в этом разрешении — в десятки раз меньше данных; такой тайл не кладётся в кэш dem_tiles
-async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, res }) {
+async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, res, ground }) {
     res = cacheOnly ? 0 : (+res > 2.5 ? +res : 0);
     const {minLat,maxLat,minLng,maxLng}=bbox;
     // 1. Поиск тайлов ArcticDEM: сначала локальный кэш, затем STAC → S3
@@ -1253,7 +1261,18 @@ ds.FlushCache(); ds=None; print('GEOID_OK')
       }catch(e){log.push('Geoid error: '+e.message.slice(0,80));}
       if(!geoidOk) log.push('Geoid skip (нет grid-файлов)');
     }
-    return { demTif, usedRes, geoid: demTif !== clippedTif };
+    const geoidOk = demTif !== clippedTif;
+    // лес и постройки: ArcticDEM — поверхность (кроны, крыши); чистим до земли там, где они есть
+    let groundSt = null, rawTif = null, groundMask = null, groundMaskTif = null;
+    if (GROUND.groundWanted(ground)) try {
+      checkCancel();
+      onProgress && onProgress(62, 'Убираю лес и постройки с поверхности рельефа…');
+      const gT = path.join(tmpDir, 'dem_ground.tif');
+      groundMask = path.join(tmpDir, 'ground_mask.geojson'); groundMaskTif = path.join(tmpDir, 'ground_mask.tif');
+      groundSt = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log });
+      rawTif = demTif; demTif = gT;
+    } catch (e) { if (e.message === CANCEL_MSG) throw e; log.push('Очистка от леса/построек не удалась: ' + String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); groundSt = null; groundMask = groundMaskTif = null; }
+    return { demTif, usedRes, geoid: geoidOk, rawTif, ground: groundSt, groundMask, groundMaskTif };
 }
 
 // ── Главная функция ────────────────────────────────────────
@@ -1302,7 +1321,7 @@ function _kmlLayersDxf({ kmlLayerIds, bbox, proj4: p4, epsg, tmpDir, log }) {
 
 async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
                             interval,useGeoid,gridStep,jitterMin,jitterMax,exportSatellite,
-                            satelliteOnly,cacheOnly,satZoom,satMPP,satSourceUrl,satSourceSubdomains,satMaxZoom,situation,kmlLayerIds,satClip,satClipFill,onProgress}) {
+                            satelliteOnly,cacheOnly,satZoom,satMPP,satSourceUrl,satSourceSubdomains,satMaxZoom,situation,kmlLayerIds,satClip,satClipFill,ground,onProgress}) {
   const satCut = satClip && clip && clip.type === 'Polygon' ? { clip, fill: satClipFill === 'alpha' ? 'alpha' : 'white' } : null;
   gridStep = (gridStep !== undefined && gridStep !== null && gridStep !== '') ? parseInt(gridStep) : 20;
   if (isNaN(gridStep)) gridStep = 20;
@@ -1345,9 +1364,9 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
       return {file:zipFile,tmpDir,log,mime:'application/zip'};
     }
 
-    const fetched = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid });
+    const fetched = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, ground });
     if (fetched.cacheOnly) return { cacheOnly: true, tmpDir, log, cached: fetched.cached, file: fetched.file };
-    const { demTif, usedRes, geoid } = fetched;
+    const { demTif, usedRes, geoid } = fetched, gSt = fetched.ground;
 
     // 4. Репроекция (+ обрезка по контуру/коридору, если задан clip-полигон)
     onProgress&&onProgress(36,'Перепроецирование...');
@@ -1570,6 +1589,7 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
       `Высоты: ${geoid ? 'БСВ-77 (поправка геоида EGM применена)' : useGeoid ? '⚠ ЭЛЛИПСОИДАЛЬНЫЕ WGS-84 — перевод в БСВ-77 не удался (нет файлов геоида на сервере)' : 'эллипсоидальные WGS-84'}\r\n` +
       `Горизонтали: шаг ${interval}м${interval!==reqInterval?` (запрошено ${reqInterval} м — на этом шаге горизонталей нет, участок плоский)`:''}, источник ArcticDEM ${usedRes}\r\n` +
       `Точки: ${gridStep>0?`сетка ${gridStep}x${gridStep}м`:'без точек (отключены)'}\r\n` +
+      `Лес и постройки: ${gSt ? `убраны с поверхности — ${gSt.pct}% площади (${gSt.area_ha} га), высота убранного в среднем ${gSt.dh_mean} м, до ${gSt.dh_max} м; по OSM-полигонам (${gSt.osm}) и по самому рельефу${gSt.osm_note ? ' — ' + gSt.osm_note : ''}` : 'не убирались — высоты как сняты (в лесу — по кронам, в застройке — по крышам)'}\r\n` +
       `\r\nСлои DXF (${situation&&situation.on&&!/НЕ ДОБАВЛЕНА/.test(sitNote)?'формат DXF 2000 — кириллические слои шаблона':'R12'}):\r\n` +
       `  GORIZONTALI  — синий (5), 3D LINE, Z=высота\r\n` +
       `  PODPISI      — жёлтый (2), TEXT, каждая 2-я горизонталь\r\n` +
@@ -1613,25 +1633,26 @@ function _floodCacheSweep() {
   for (const [k, v] of _floodDemCache) if (now - v.t > FLOOD_CACHE_MS) { cleanupTmp(v.tmpDir); _floodDemCache.delete(k); }
 }
 // Рельеф области в БСВ-77 (WGS-84 GeoTIFF) из кэша на 30 минут: затопление, анализ рельефа
-async function demCached(bbox, onProgress, res) {
+async function demCached(bbox, onProgress, res, ground) {
   findGDALBin();
   _floodCacheSweep();
-  const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => Number(bbox[k]).toFixed(5)).join('_') + (res ? '_r' + res : '');
+  const g = GROUND.groundWanted(ground);
+  const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => Number(bbox[k]).toFixed(5)).join('_') + (res ? '_r' + res : '') + (g ? '_g' + GROUND.areasHash() : '');
   let c = _floodDemCache.get(key);
   const log = [];
   if (!c || !fs.existsSync(c.demTif)) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flood_'));
     try {
-      const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true, res });
-      c = { tmpDir, demTif: r.demTif, usedRes: r.usedRes, geoid: !!r.geoid };
+      const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true, res, ground: g });
+      c = { tmpDir, demTif: r.demTif, usedRes: r.usedRes, geoid: !!r.geoid, rawTif: r.rawTif, ground: r.ground, groundMask: r.groundMask, groundMaskTif: r.groundMaskTif };
       _floodDemCache.set(key, c);
     } catch (e) { cleanupTmp(tmpDir); e.gdal_log = log; throw e; }
   }
   c.t = Date.now();
   return c;
 }
-async function floodZones({ bbox, clip, level, minArea, waterAsFlood, connectedOnly, axis, levels, onProgress }) {
-  const c = await demCached(bbox, onProgress);
+async function floodZones({ bbox, clip, level, minArea, waterAsFlood, connectedOnly, axis, levels, ground, onProgress }) {
+  const c = await demCached(bbox, onProgress, 0, ground);
   onProgress && onProgress(70, 'Расчёт зон затопления...');
   const runDir = fs.mkdtempSync(path.join(c.tmpDir, 'run_'));
   try {
@@ -1649,7 +1670,7 @@ async function floodZones({ bbox, clip, level, minArea, waterAsFlood, connectedO
       throw new Error('Расчёт затопления: ' + msg.replace(/^ERROR:\s*/, '').slice(0, 300));
     }
     const gj = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-    gj.stats = Object.assign(gj.stats || {}, { source: c.usedRes, geoid: !!c.geoid });
+    gj.stats = Object.assign(gj.stats || {}, { source: c.usedRes, geoid: !!c.geoid, ground: c.ground || null });
     onProgress && onProgress(100, 'Готово');
     return gj;
   } finally { cleanupTmp(runDir); }
@@ -1713,11 +1734,20 @@ function analysisRes(mode, bbox) {
   const r = Math.max(P[1], Math.sqrt(Math.max(m2, 1) / P[0]));
   return r / 2 >= 3 ? Math.round(r / 2) : 0;
 }
+// где убраны лес и постройки: контуры (WGS-84) + статистика — для слоя на карте
+async function groundMask(bbox, onProgress) {
+  const c = await demCached(bbox, onProgress, 0, true);
+  let gj = { type: 'FeatureCollection', features: [] };
+  try { if (c.groundMask && fs.existsSync(c.groundMask)) gj = JSON.parse(fs.readFileSync(c.groundMask, 'utf8')); } catch (e) {}
+  return Object.assign(gj, { stats: c.ground || null });
+}
 async function terrainAnalysis(params, onProgress) {
-  const c = await demCached(params.bbox, onProgress, analysisRes(params.mode, params.bbox));
+  const c = await demCached(params.bbox, onProgress, analysisRes(params.mode, params.bbox), params.ground);
   onProgress && onProgress(70, params.mode === 'watershed' ? 'Рельеф загружен — расчёт водосбора...' : 'Анализ рельефа...');
-  const r = await runPyJson('terrain_analysis.py', { ...params, dem_tif: c.demTif, cache_dir: c.tmpDir }, 600000);
-  r.stats = Object.assign(r.stats || {}, { geoid: !!c.geoid, source: c.usedRes });
+  // сравнение со съёмкой: и по очищенному рельефу, и «как снято» — видно, насколько стало лучше
+  const extra = params.mode === 'compare' && c.rawTif ? { dem_tif_raw: c.rawTif, mask_tif: c.groundMaskTif } : {};
+  const r = await runPyJson('terrain_analysis.py', { ...params, ...extra, dem_tif: c.demTif, cache_dir: c.tmpDir }, 600000);
+  r.stats = Object.assign(r.stats || {}, { geoid: !!c.geoid, source: c.usedRes, ground: c.ground || null });
   onProgress && onProgress(100, 'Готово');
   return r;
 }
@@ -1887,7 +1917,7 @@ async function convertToGeoJSONRaw(srcPath, outPath) {
 }
 
 module.exports = {
-  processDEM, floodZones, terrainAnalysis, analysisRes, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
+  processDEM, floodZones, terrainAnalysis, groundMask, GROUND, analysisRes, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
   getElevationAtPoint, getElevationProfile, getDemTilesInfo, computeGeoidN,
   getDemTilesDir, setDemTilesDir, setLayerLoader, withCancel, checkCancel, CANCEL_MSG,
   _test: { cacheTileOk: f => _cacheTileOk(f), resolveTiles: (b, o) => _resolveTilesForBbox(b, o), findCovering: b => _findCoveringLocalTile(b) },

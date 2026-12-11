@@ -7,7 +7,7 @@
 const TA = Object.assign({ mode: 'slope', steep: 10, thr: '', layer: '', hfield: '', snap: 50, interval: 1, clabel: 'major', majorN: 5 },
   (() => { try { return JSON.parse(localStorage.getItem('terrain_opts') || '{}'); } catch (e) { return {}; } })(),
   { res: null, busy: false, ov: null, vec: null, area: '', name: '', point: null });
-function _taSave() { try { const { mode, steep, thr, layer, hfield, snap, interval, clabel, majorN } = TA; localStorage.setItem('terrain_opts', JSON.stringify({ mode, steep, thr, layer, hfield, snap, interval, clabel, majorN })); } catch (e) {} }
+function _taSave() { try { const { mode, steep, thr, layer, hfield, snap, interval, clabel, majorN, ground } = TA; localStorage.setItem('terrain_opts', JSON.stringify({ mode, steep, thr, layer, hfield, snap, interval, clabel, majorN, ground })); } catch (e) {} }
 const TA_MODES = [
   ['contours', '〰', 'Горизонтали', 'сразу на карте, с подписями высот, шаг на выбор'],
   ['slope', '📐', 'Уклоны', 'крутизна склонов по классам, контуры крутых участков'],
@@ -59,6 +59,8 @@ function openTerrainPanel() {
         ${r.overlay ? `<br>Картограмма: красный — съёмка выше, синий — ниже (шкала ±${n(r.overlay.limit)} м).` : ''}` }[TA.res.mode] || '';
     res = `<div class="dw-info" style="margin-top:8px">${info}${st.res ? `<span style="color:var(--tx3)"> Сетка ${n(st.res, 1)} м.</span>` : ''}
       ${st.geoid === false ? '<br><b style="color:var(--red)">⚠️ Высоты не в БСВ-77 (нет файлов геоида на сервере).</b>' : ''}
+      ${typeof groundStatHtml === 'function' ? (st.ground ? '<br>' + groundStatHtml(st.ground, true) : '<br><span style="color:var(--tx3)">🌲 Лес и постройки не убирались — высоты как сняты.</span>') : ''}
+      ${TA.res.mode === 'compare' && st.ground_cmp && typeof groundCompareHtml === 'function' ? groundCompareHtml(st.ground_cmp) : ''}
       ${leg ? `<div style="display:flex;flex-direction:column;gap:2px;margin-top:6px;font-size:11px">${leg}</div>` : ''}</div>`;
   }
   const vecN = r ? _taVec(r).length : 0;
@@ -73,7 +75,9 @@ function openTerrainPanel() {
     <div class="dw-info">${b ? `✅ ${TA.name ? '«' + esc(TA.name) + '»' : _demClip ? 'Полигон' : 'Прямоугольник'} ≈ ${km2.toFixed(km2 < 1 ? 3 : 1)} км²` : '<span style="color:var(--tx3)">Область ещё не выбрана</span>'}</div>
     <div class="dw-h" style="margin-top:14px">2. Что посчитать</div>
     <div class="dw-grid">${TA_MODES.map(([k, ic, t, sub]) => card(TA.mode === k, k === 'watershed' ? `TA.mode='watershed';_taSave();_taClear();TA.point=null;_demBbox?_taPickPoint():openTerrainPanel()` : `TA.mode='${k}';_taSave();_taClear();openTerrainPanel()`, ic, t, sub)).join('')}</div>
-    <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${opts}</div>
+    <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${opts}
+      <label style="display:flex;gap:6px;align-items:center;font-size:12px;text-transform:none;font-weight:500;margin:0"><input type="checkbox" id="ta-ground" ${(TA.ground != null ? TA.ground : (typeof GR === 'undefined' || GR.on)) ? 'checked' : ''} onchange="TA.ground=this.checked;_taSave();_taClear();openTerrainPanel()">
+        🌲 Без леса и построек — высоты земли, а не крон и крыш <a href="#" onclick="closeModal();groundOpen();return false" style="font-size:11px">подробнее</a></label></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px"><div id="ta-st" style="font-size:11px;color:var(--acc);font-weight:700;min-height:14px;flex:1">${TA.busy ? '⏳ Расчёт…' : ''}</div>
       <button class="btn bs bxs" id="ta-cancel" style="color:var(--red);${TA.busy ? '' : 'display:none'}" onclick="if(TA.ac)TA.ac.abort()" title="Прервать расчёт — сервер сразу остановит его">✕ Отменить</button></div>
     ${res}</div>`, [
@@ -127,7 +131,7 @@ function _taPickPoint() {
 }
 async function terrainRun() {
   if (!_demBbox) { toast('Сначала выберите область', 'err'); return; }
-  const body = { mode: TA.mode, bbox: _demBbox, clip: _demClip || null };
+  const body = { mode: TA.mode, bbox: _demBbox, clip: _demClip || null, ground: TA.ground != null ? !!TA.ground : undefined };
   const steep = document.getElementById('ta-steep'); if (steep) { TA.steep = +steep.value || 10; body.steep = TA.steep; }
   const ti = document.getElementById('ta-int');
   const tis = document.getElementById('ta-int-s');
