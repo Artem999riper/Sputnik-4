@@ -5,3 +5,5 @@ survey.db-wal
 backups/
 public/uploads/
 exports/
+__pycache__/
+*.pyc
