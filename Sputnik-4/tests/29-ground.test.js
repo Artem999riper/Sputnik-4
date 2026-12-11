@@ -17,6 +17,14 @@ test('фильтр земли: лес и дом срезаны, тундра и 
   assert.ok(r.mask_polys > 0, 'контуры убранного для карты');
 });
 
+test('фильтр земли: сплошной лес без просветов — по контуру леса «по снимку»', { skip: !pyOk && 'нет Python с GDAL' }, () => {
+  const run = a => JSON.parse(execFileSync(pyOk, [path.join(__dirname, 'ground_synth.py'), a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
+  const a = run('x'), b = run('conf');
+  assert.ok(a.dense_after.mean > 10, 'без контура сплошной полог не срезается (нет просветов)');
+  assert.ok(b.dense_after.mean < 4, `с контуром по снимку: ${b.dense_after.mean} м (было ${b.dense_before.mean} м)`);
+  assert.strictEqual(b.tundra_changed_max, 0, 'тундра без изменений');
+});
+
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {
   const out = execFileSync(pyOk, ['-c', `
 import sys, numpy as np; sys.path.insert(0, ${JSON.stringify(path.join(__dirname, '..'))})
@@ -49,4 +57,29 @@ test('настройки очистки: по умолчанию вкл., обл
   assert.strictEqual(r.status, 200); assert.strictEqual(r.body.on, false);
   assert.strictEqual((await S.api('GET', '/api/dem/ground')).body.on, false);
   assert.strictEqual((await S.api('POST', '/api/dem/ground-mask', { bbox: {} })).status, 400, 'без области — 400');
+});
+
+test('распознавание по снимку с рельефом: тень в лесу — не вода, тёмная хвоя — не болото', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/sat-classify.js']);
+  const w = 200, h = 200, rgba = new Uint8ClampedArray(w * h * 4), z = new Float32Array(100 * 100);
+  let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    let c = [70 + rnd() * 30, 120 + rnd() * 30, 60 + rnd() * 20];                       // лес — зелёный
+    if (x < 60 && y < 60) c = [30, 38, 34];                                               // озеро — тёмное
+    if (x > 120 && y > 120 && x < 180 && y < 180) c = [32 + rnd() * 6, 40 + rnd() * 6, 34];  // тень в лесу — тоже тёмная
+    if (x < 80 && y > 120) c = [95 + rnd() * 10, 95 + rnd() * 10, 85 + rnd() * 8];        // тёмная хвоя «незелёная»
+    rgba[i] = c[0]; rgba[i + 1] = c[1]; rgba[i + 2] = c[2]; rgba[i + 3] = 255;
+  }
+  for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) {
+    const lake = x < 30 && y < 30;
+    z[y * 100 + x] = lake ? 10 : 10.5 + (x < 15 || y < 15 ? 0 : 0) + 6 + (rnd() - 0.5) * 3;  // кроны 15–18 м над водой, шероховато
+  }
+  const cls = (dem, px, py) => { const r = W.get('satClassify')(rgba, w, h, 1, { dem, minWaterM2: 50, minForestM2: 50, minBogM2: 50 }); return r.lab[Math.floor(py / r.k) * r.W + Math.floor(px / r.k)]; };
+  const dem = { z, w: 100, h: 100 };
+  assert.strictEqual(cls(dem, 20, 20), 1, 'озеро — вода');
+  assert.strictEqual(cls(dem, 150, 150), 2, 'тень в лесу — лес (с рельефом)');
+  assert.notStrictEqual(cls(null, 150, 150), 2, 'без рельефа тень — не лес (вода или болото)');
+  assert.strictEqual(cls(dem, 40, 160), 2, 'тёмная хвоя — лес (с рельефом)');
 });

@@ -92,8 +92,7 @@ function openDEMPanel(step) {
             до <input id="dem-jitter-max" type="number" min="0" step="0.1" value="${DW.jMax}" style="width:80px" onchange="DW.jMax=+this.value||0;_dwSave()"> м
             <span style="color:var(--tx3);font-size:10px">0 / 0 — строгая сетка</span></div></details></div>
         <div class="fg s2" style="font-size:11px;color:var(--tx3)">Высоты — в Балтийской системе (БСВ-77, по геоиду EGM2008).</div>
-        <div class="fg s2"><label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:500;font-size:12px;margin:0"><input type="checkbox" id="dw-ground" ${(DW.ground != null ? DW.ground : (typeof GR === 'undefined' || GR.on)) ? 'checked' : ''} onchange="DW.ground=this.checked;_dwSave()">
-          🌲 Убрать лес и постройки — горизонтали и отметки по земле, а не по кронам и крышам <a href="#" onclick="closeModal();groundOpen();return false" style="font-size:11px">подробнее</a></label></div>
+        ${typeof groundWizardHtml === 'function' ? groundWizardHtml() : ''}
         ${typeof sitWizardHtml === 'function' ? sitWizardHtml() : ''}` : ''}
       </div>
       ${isAdminClient() ? _dwAdminHtml() : ''}`;
@@ -421,6 +420,9 @@ async function _dwExport() {
   const ac = window._dwAbort = new AbortController();
   const cb = document.getElementById('dem-cancel'); if (cb) cb.style.display = '';
   try {
+    // лес по снимку с рельефом и из слоя ситуации — для очистки поверхности (где OSM пуст)
+    if ((P.ground != null ? P.ground : (typeof GR === 'undefined' || GR.on)) && !P.satelliteOnly && !P.cacheOnly && typeof groundAreasFor === 'function')
+      P.groundAreas = await groundAreasFor(_demBbox, t => setP(3, t));
     setP(5, '⏳ Запрос к ArcticDEM...');
     const res = await fetch(`${API}/dem/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ac.signal,
       body: JSON.stringify({ bbox: _demBbox, clip: _demClip || null, projId: proj.id, proj4: proj.proj4 || null, epsg: proj.epsg || null, projName: proj.name || null, format: 'dxf', ...P }) });
@@ -489,6 +491,11 @@ async function _dwQueue() {
   if (!_dwAreaReady()) { toast('Сначала выберите область', 'err'); return; }
   const rq = _dwRequest(); if (!rq) { toast('Выберите систему координат', 'err'); _dwGo(3); return; }
   try {
+    const P = rq.params;
+    if (rq.kind === 'dem' && (P.ground != null ? P.ground : (typeof GR === 'undefined' || GR.on)) && !P.satelliteOnly && !P.cacheOnly && typeof groundAreasFor === 'function') {
+      toast('🛰 Ищу лес по снимку и рельефу перед постановкой в очередь…', 'ok');
+      P.groundAreas = await groundAreasFor(P.bbox);
+    }
     const r = await fetch(`${API}/dem/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...rq, user_name: un() }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Ошибка сервера');

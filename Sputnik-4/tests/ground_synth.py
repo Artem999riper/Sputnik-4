@@ -32,6 +32,9 @@ for _ in range(60):
     cx, cy = rng.uniform(100, 500), rng.uniform(800, 1150)
     m = (xx - cx) ** 2 + (yy - cy) ** 2 < 4 ** 2
     dsm[m] += 2; cls[m] = 3
+# сплошной полог без просветов (тайга): 80–480 × 400–760 м, кроны 14–17 м
+dense = (xx > 80) & (xx < 480) & (yy > 400) & (yy < 760)
+dsm[dense] += 15 + rng.normal(0, 1.0, dense.sum()); cls[dense] = 4
 dsm += rng.normal(0, 0.15, dsm.shape)            # шум ArcticDEM
 
 d = tempfile.mkdtemp(prefix='gsyn_')
@@ -40,7 +43,11 @@ ds = gdal.GetDriverByName('GTiff').Create(src, W, H, 1, gdal.GDT_Float32)
 ds.SetGeoTransform((lng0, dx_deg, 0, lat0, 0, -dy_deg))
 s = osr.SpatialReference(); s.ImportFromEPSG(4326); ds.SetProjection(s.ExportToWkt())
 ds.GetRasterBand(1).WriteArray(dsm.astype(np.float32)); ds.GetRasterBand(1).SetNoDataValue(-9999); ds = None
-st = G.run({'src': src, 'dst': dst, 'auto': True, 'mask_out': os.path.join(d, 'm.geojson')})
+conf = None
+if 'conf' in sys.argv:   # контур леса «по снимку» — чуть внутри массива (как у распознавания)
+    def ll(x, y): return [lng0 + x / 2 * dx_deg, lat0 - y / 2 * dy_deg]
+    conf = [{'type': 'Polygon', 'coordinates': [[ll(86, 406), ll(474, 406), ll(474, 754), ll(86, 754), ll(86, 406)]]}]
+st = G.run({'src': src, 'dst': dst, 'auto': True, 'mask_out': os.path.join(d, 'm.geojson'), 'areas_conf': conf})
 gds = gdal.Open(dst); g = gds.GetRasterBand(1).ReadAsArray().astype(np.float64); gds = None
 inner = np.zeros((H, W), bool); inner[30:-30, 30:-30] = True
 def err(m, a):
@@ -51,6 +58,6 @@ out = {'stats': st,
        'tundra_changed_pct': round(100 * float((np.abs(g - dsm)[(cls == 0) & inner] > 0.05).mean()), 2),
        'forest_before': err(cls == 1, dsm), 'forest_after': err(cls == 1, g),
        'house_before': err(cls == 2, dsm), 'house_after': err(cls == 2, g),
-       'shrub_after': err(cls == 3, g),
+       'shrub_after': err(cls == 3, g), 'dense_before': err(cls == 4, dsm), 'dense_after': err(cls == 4, g),
        'mask_polys': len(json.load(open(os.path.join(d, 'm.geojson')))['features'])}
 print(json.dumps(out, ensure_ascii=False))

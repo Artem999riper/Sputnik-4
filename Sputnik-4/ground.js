@@ -18,7 +18,7 @@ function getGroundConfig() { return { on: CFG.on, areas: CFG.areas }; }
 function setGroundCacheDir(d) { _cacheDir = d; }
 // включено ли для запроса: явный параметр запроса важнее общей настройки
 function groundWanted(v) { return v === true || v === 'true' || v === 1 || v === '1' ? true : v === false || v === 'false' || v === 0 || v === '0' ? false : CFG.on; }
-function areasHash() { return crypto.createHash('md5').update(JSON.stringify(CFG.areas.features || [])).digest('hex').slice(0, 8); }
+function areasHash(extra) { return crypto.createHash('md5').update(JSON.stringify(CFG.areas.features || []) + (extra ? JSON.stringify(extra.features || extra) : '')).digest('hex').slice(0, 8); }
 
 // ── OSM: полигоны леса/построек ячейками 0,05° (кэш на диске; ошибка — 10 мин не спрашиваем) ──
 const CELL = 0.05;
@@ -73,19 +73,25 @@ async function osmMask(bbox) {
 }
 
 // ── очистка растра: src → dst (тот же формат/сетка), статистика ──
-async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, log, onProgress }) {
+async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, log, onProgress, extra }) {
   onProgress && onProgress(null, 'Убираю лес и постройки с поверхности…');
   const osm = await osmMask(bbox).catch(() => ({ features: [] }));
   const dir = path.dirname(dst), mf = path.join(dir, 'ground_osm.geojson'), pf = path.join(dir, 'ground_params.json');
-  fs.writeFileSync(mf, JSON.stringify({ type: 'FeatureCollection', features: osm.features || [] }));
   const feats = (CFG.areas.features || []).filter(f => f && f.geometry);
-  fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null,
+  // из запроса (мастер выгрузки): лес по снимку и рельефу (уверенно — внутри срезается всё, кроме просветов)
+  // и лес/кустарник/здания из слоя «Ситуация»
+  const ex = ((extra && extra.features) || []).filter(f => f && f.geometry && /Polygon/.test(f.geometry.type));
+  const conf = ex.filter(f => (f.properties || {}).kind === 'forest_sat');
+  const exAdd = ex.filter(f => (f.properties || {}).kind !== 'forest_sat').map(f => ({ type: 'Feature', properties: { kind: ['building', 'scrub'].includes((f.properties || {}).kind) ? f.properties.kind : 'forest' }, geometry: f.geometry }));
+  fs.writeFileSync(mf, JSON.stringify({ type: 'FeatureCollection', features: (osm.features || []).concat(exAdd) }));
+  fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf,
     areas_add: feats.filter(f => (f.properties || {}).mode !== 'skip'), areas_skip: feats.filter(f => (f.properties || {}).mode === 'skip') }));
   const r = await exec(python, [path.join(__dirname, 'ground_filter.py'), pf], { env, timeout: 900000, maxBuffer: 16 * 1024 * 1024 });
   const line = String(r.stdout || '').trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop();
   const st = line ? JSON.parse(line) : {};
   st.osm_note = osm.skipped || (osm.miss ? 'OSM недоступен — маска только по рельефу' : '');
-  log && log.push(`Лес/постройки: убрано ${st.pct}% площади (${st.area_ha} га), высота убранного в среднем ${st.dh_mean} м; OSM-полигонов ${st.osm}${st.osm_note ? ' (' + st.osm_note + ')' : ''}`);
+  st.sat = conf.length; st.sit = exAdd.length;
+  log && log.push(`Лес/постройки: убрано ${st.pct}% площади (${st.area_ha} га), высота убранного в среднем ${st.dh_mean} м; OSM-полигонов ${st.osm}${st.osm_note ? ' (' + st.osm_note + ')' : ''}; по снимку ${conf.length}, из ситуации ${exAdd.length}`);
   return st;
 }
 

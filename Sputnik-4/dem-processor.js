@@ -1090,7 +1090,7 @@ function _satReadme(sections) {
 // Возвращает { demTif, usedRes } или (cacheOnly) { cacheOnly, cached, file, usedRes }.
 // res — нужный размер ячейки, м (анализ рельефа на крупной сетке): качается не полный 2 м, а 10 м-мозаика
 // и/или обзорные уровни COG в этом разрешении — в десятки раз меньше данных; такой тайл не кладётся в кэш dem_tiles
-async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, res, ground }) {
+async function _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, res, ground, groundAreas }) {
     res = cacheOnly ? 0 : (+res > 2.5 ? +res : 0);
     const {minLat,maxLat,minLng,maxLng}=bbox;
     // 1. Поиск тайлов ArcticDEM: сначала локальный кэш, затем STAC → S3
@@ -1269,7 +1269,7 @@ ds.FlushCache(); ds=None; print('GEOID_OK')
       onProgress && onProgress(62, 'Убираю лес и постройки с поверхности рельефа…');
       const gT = path.join(tmpDir, 'dem_ground.tif');
       groundMask = path.join(tmpDir, 'ground_mask.geojson'); groundMaskTif = path.join(tmpDir, 'ground_mask.tif');
-      groundSt = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log });
+      groundSt = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log, extra: groundAreas });
       rawTif = demTif; demTif = gT;
     } catch (e) { if (e.message === CANCEL_MSG) throw e; log.push('Очистка от леса/построек не удалась: ' + String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); groundSt = null; groundMask = groundMaskTif = null; }
     return { demTif, usedRes, geoid: geoidOk, rawTif, ground: groundSt, groundMask, groundMaskTif };
@@ -1321,7 +1321,7 @@ function _kmlLayersDxf({ kmlLayerIds, bbox, proj4: p4, epsg, tmpDir, log }) {
 
 async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
                             interval,useGeoid,gridStep,jitterMin,jitterMax,exportSatellite,
-                            satelliteOnly,cacheOnly,satZoom,satMPP,satSourceUrl,satSourceSubdomains,satMaxZoom,situation,kmlLayerIds,satClip,satClipFill,ground,onProgress}) {
+                            satelliteOnly,cacheOnly,satZoom,satMPP,satSourceUrl,satSourceSubdomains,satMaxZoom,situation,kmlLayerIds,satClip,satClipFill,ground,groundAreas,onProgress}) {
   const satCut = satClip && clip && clip.type === 'Polygon' ? { clip, fill: satClipFill === 'alpha' ? 'alpha' : 'white' } : null;
   gridStep = (gridStep !== undefined && gridStep !== null && gridStep !== '') ? parseInt(gridStep) : 20;
   if (isNaN(gridStep)) gridStep = 20;
@@ -1364,7 +1364,7 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
       return {file:zipFile,tmpDir,log,mime:'application/zip'};
     }
 
-    const fetched = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, ground });
+    const fetched = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly, useGeoid, ground, groundAreas });
     if (fetched.cacheOnly) return { cacheOnly: true, tmpDir, log, cached: fetched.cached, file: fetched.file };
     const { demTif, usedRes, geoid } = fetched, gSt = fetched.ground;
 
@@ -1589,7 +1589,7 @@ async function processDEM({bbox,clip,projId,proj4,epsg,projName,format,
       `Высоты: ${geoid ? 'БСВ-77 (поправка геоида EGM применена)' : useGeoid ? '⚠ ЭЛЛИПСОИДАЛЬНЫЕ WGS-84 — перевод в БСВ-77 не удался (нет файлов геоида на сервере)' : 'эллипсоидальные WGS-84'}\r\n` +
       `Горизонтали: шаг ${interval}м${interval!==reqInterval?` (запрошено ${reqInterval} м — на этом шаге горизонталей нет, участок плоский)`:''}, источник ArcticDEM ${usedRes}\r\n` +
       `Точки: ${gridStep>0?`сетка ${gridStep}x${gridStep}м`:'без точек (отключены)'}\r\n` +
-      `Лес и постройки: ${gSt ? `убраны с поверхности — ${gSt.pct}% площади (${gSt.area_ha} га), высота убранного в среднем ${gSt.dh_mean} м, до ${gSt.dh_max} м; по OSM-полигонам (${gSt.osm}) и по самому рельефу${gSt.osm_note ? ' — ' + gSt.osm_note : ''}` : 'не убирались — высоты как сняты (в лесу — по кронам, в застройке — по крышам)'}\r\n` +
+      `Лес и постройки: ${gSt ? `убраны с поверхности — ${gSt.pct}% площади (${gSt.area_ha} га), высота убранного в среднем ${gSt.dh_mean} м, до ${gSt.dh_max} м; контуры: OSM ${gSt.osm}, по снимку с рельефом ${gSt.conf || 0}, из ситуации ${gSt.sit || 0}, вручную ${(gSt.add || 0) + (gSt.skip || 0)}, плюс «щётка» крон по самому рельефу${gSt.osm_note ? ' — ' + gSt.osm_note : ''}` : 'не убирались — высоты как сняты (в лесу — по кронам, в застройке — по крышам)'}\r\n` +
       `\r\nСлои DXF (${situation&&situation.on&&!/НЕ ДОБАВЛЕНА/.test(sitNote)?'формат DXF 2000 — кириллические слои шаблона':'R12'}):\r\n` +
       `  GORIZONTALI  — синий (5), 3D LINE, Z=высота\r\n` +
       `  PODPISI      — жёлтый (2), TEXT, каждая 2-я горизонталь\r\n` +
@@ -1633,17 +1633,17 @@ function _floodCacheSweep() {
   for (const [k, v] of _floodDemCache) if (now - v.t > FLOOD_CACHE_MS) { cleanupTmp(v.tmpDir); _floodDemCache.delete(k); }
 }
 // Рельеф области в БСВ-77 (WGS-84 GeoTIFF) из кэша на 30 минут: затопление, анализ рельефа
-async function demCached(bbox, onProgress, res, ground) {
+async function demCached(bbox, onProgress, res, ground, extra) {
   findGDALBin();
   _floodCacheSweep();
   const g = GROUND.groundWanted(ground);
-  const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => Number(bbox[k]).toFixed(5)).join('_') + (res ? '_r' + res : '') + (g ? '_g' + GROUND.areasHash() : '');
+  const key = ['minLng', 'minLat', 'maxLng', 'maxLat'].map(k => Number(bbox[k]).toFixed(5)).join('_') + (res ? '_r' + res : '') + (g ? '_g' + GROUND.areasHash(extra) : '');
   let c = _floodDemCache.get(key);
   const log = [];
   if (!c || !fs.existsSync(c.demTif)) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flood_'));
     try {
-      const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true, res, ground: g });
+      const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true, res, ground: g, groundAreas: extra });
       c = { tmpDir, demTif: r.demTif, usedRes: r.usedRes, geoid: !!r.geoid, rawTif: r.rawTif, ground: r.ground, groundMask: r.groundMask, groundMaskTif: r.groundMaskTif };
       _floodDemCache.set(key, c);
     } catch (e) { cleanupTmp(tmpDir); e.gdal_log = log; throw e; }
@@ -1735,11 +1735,25 @@ function analysisRes(mode, bbox) {
   return r / 2 >= 3 ? Math.round(r / 2) : 0;
 }
 // где убраны лес и постройки: контуры (WGS-84) + статистика — для слоя на карте
-async function groundMask(bbox, onProgress) {
-  const c = await demCached(bbox, onProgress, 0, true);
+async function groundMask(bbox, onProgress, extra) {
+  const c = await demCached(bbox, onProgress, 0, true, extra);
   let gj = { type: 'FeatureCollection', features: [] };
   try { if (c.groundMask && fs.existsSync(c.groundMask)) gj = JSON.parse(fs.readFileSync(c.groundMask, 'utf8')); } catch (e) {}
   return Object.assign(gj, { stats: c.ground || null });
+}
+// сетка высот ПОВЕРХНОСТИ (без очистки) в рамке bbox, w×h, в Web Mercator — для распознавания по снимку
+// (вода и болото низко и гладко, лес выше и шероховат). Float32 little-endian, -9999 — нет данных
+async function demGrid(bbox, w, h, onProgress) {
+  const lat = (bbox.minLat + bbox.maxLat) / 2, m2 = (bbox.maxLat - bbox.minLat) * 110540 * (bbox.maxLng - bbox.minLng) * 111320 * Math.cos(lat * Math.PI / 180);
+  const cell = Math.sqrt(m2 / (w * h)), res = cell / 2 >= 3 ? Math.round(cell / 2) : 0;
+  const c = await demCached(bbox, onProgress, res, false);
+  const out = path.join(c.tmpDir, `grid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.bin`);
+  try {
+    await runGDAL('gdalwarp', ['-te', String(bbox.minLng), String(bbox.minLat), String(bbox.maxLng), String(bbox.maxLat), '-te_srs', 'EPSG:4326', '-t_srs', 'EPSG:3857',
+      '-ts', String(w), String(h), '-r', 'bilinear', '-ot', 'Float32', '-of', 'ENVI', '-dstnodata', '-9999', c.demTif, out]);
+    const buf = fs.readFileSync(out);
+    return { w, h, z: buf.toString('base64'), geoid: !!c.geoid, source: c.usedRes };
+  } finally { for (const f of [out, out.replace(/\.bin$/, '.hdr'), out + '.aux.xml']) try { fs.unlinkSync(f); } catch (e) {} }
 }
 async function terrainAnalysis(params, onProgress) {
   const c = await demCached(params.bbox, onProgress, analysisRes(params.mode, params.bbox), params.ground);
@@ -1917,7 +1931,7 @@ async function convertToGeoJSONRaw(srcPath, outPath) {
 }
 
 module.exports = {
-  processDEM, floodZones, terrainAnalysis, groundMask, GROUND, analysisRes, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
+  processDEM, floodZones, terrainAnalysis, groundMask, demGrid, GROUND, analysisRes, geoidTest, runPyJson, cleanupTmp, checkGDAL, convertToTab, convertToGeoJSON, convertToGeoJSONRaw,
   getElevationAtPoint, getElevationProfile, getDemTilesInfo, computeGeoidN,
   getDemTilesDir, setDemTilesDir, setLayerLoader, withCancel, checkCancel, CANCEL_MSG,
   _test: { cacheTileOk: f => _cacheTileOk(f), resolveTiles: (b, o) => _resolveTilesForBbox(b, o), findCovering: b => _findCoveringLocalTile(b) },

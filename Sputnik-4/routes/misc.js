@@ -526,7 +526,7 @@ function _dxfHatchRings(c) {
 module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, getBackupSettings, setBackupSettings, performAutoBackup, isAdmin }) => {
   // Отмена долгих расчётов: браузер оборвал запрос (кнопка «✕ Отменить», закрытая вкладка) —
   // GDAL / Python, запущенные этим запросом, завершаются сразу (dem-processor.withCancel)
-  if (demProcessor && demProcessor.withCancel) app.use(['/api/dem/export', '/api/dem/export-batch', '/api/dem/analysis', '/api/dem/flood', '/api/gis/op'], (req, res, next) => {
+  if (demProcessor && demProcessor.withCancel) app.use(['/api/dem/export', '/api/dem/export-batch', '/api/dem/analysis', '/api/dem/flood', '/api/dem/grid', '/api/dem/ground-mask', '/api/gis/op'], (req, res, next) => {
     if (req.method !== 'POST') return next();
     const ac = new AbortController();
     res.on('close', () => { if (!res.writableFinished) { ac.abort(); console.log(`  ⏹  Отменено: ${req.path}`); } });
@@ -578,7 +578,20 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
     const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
     if (km2 > 400) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — для показа маски не больше 400 км²` });
-    try { res.json(await demProcessor.groundMask(bbox, (pct, text) => broadcast({ type: 'flood_progress', pct, text }))); }
+    const areas = (req.body || {}).areas && Array.isArray(req.body.areas.features) ? { type: 'FeatureCollection', features: req.body.areas.features.slice(0, 5000) } : null;
+    try { res.json(await demProcessor.groundMask(bbox, (pct, text) => broadcast({ type: 'flood_progress', pct, text }), areas)); }
+    catch (e) { res.status(500).json({ error: e.message || 'Ошибка' }); }
+  });
+  // сетка высот поверхности для распознавания по снимку (sat-classify.js): { w, h, z: base64 Float32 LE }
+  app.post('/api/dem/grid', async (req, res) => {
+    if (!demProcessor || !demProcessor.demGrid) return res.status(503).json({ error: 'Нужен GDAL (OSGeo4W) на сервере' });
+    const b = req.body || {}, bb = b.bbox || {}, w = parseInt(b.w), h = parseInt(b.h);
+    if (![bb.minLat, bb.maxLat, bb.minLng, bb.maxLng].every(v => Number.isFinite(+v)) || +bb.minLat >= +bb.maxLat || +bb.minLng >= +bb.maxLng) return res.status(400).json({ error: 'Не указана область' });
+    if (!(w >= 2 && h >= 2 && w * h <= 6e6)) return res.status(400).json({ error: 'Размер сетки — до 6 млн ячеек' });
+    const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
+    const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
+    if (km2 > 400) return res.status(400).json({ error: 'Область больше 400 км²' });
+    try { res.json(await demProcessor.demGrid(bbox, w, h)); }
     catch (e) { res.status(500).json({ error: e.message || 'Ошибка' }); }
   });
 
@@ -1617,7 +1630,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   app.post('/api/dem/export', async (req, res) => {
     if (!demProcessor) return res.status(503).json({ error: 'DEM процессор не доступен' });
-    const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill, ground } = req.body;
+    const { bbox, clip, projId, proj4, epsg, projName, format, interval, useGeoid, gridStep, jitterMin, jitterMax, exportSatellite, satelliteOnly, cacheOnly, satZoom, satMPP, satSourceUrl, satSourceSubdomains, satMaxZoom, situation, kmlLayerIds, satClip, satClipFill, ground, groundAreas } = req.body;
     if (!bbox || !bbox.minLat) return res.status(400).json({ error: 'Не указана область (bbox)' });
     { const te = require('./tile-hosts').checkTileUrl(satSourceUrl); if (te) return res.status(400).json({ error: te }); }
     let tmpDir = null;
@@ -1638,7 +1651,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
         satSourceUrl: satSourceUrl || null,
         satSourceSubdomains: satSourceSubdomains || [],
         satMaxZoom: parseInt(satMaxZoom) || 0,
-        ground,
+        ground, groundAreas: groundAreas && Array.isArray(groundAreas.features) ? groundAreas : null,
         situation: situation || null,
         kmlLayerIds: Array.isArray(kmlLayerIds) ? kmlLayerIds.map(String).slice(0, 500) : null,
         satClip: !!satClip, satClipFill: satClipFill === 'alpha' ? 'alpha' : 'white',

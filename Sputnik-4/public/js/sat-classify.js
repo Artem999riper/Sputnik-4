@@ -7,6 +7,8 @@
 // (Оцу, процентили), поэтому работает на разных снимках и сезонах.
 // Дальше — сглаживание, удаление мелочи (меньше заданной площади), контуры по
 // границам пикселей, упрощение (Дуглас–Пекер) и сглаживание углов.
+// С рельефом ArcticDEM (opts.dem, сервер /api/dem/grid): вода и болото — низко над «основанием» и гладко,
+// лес — выше или шероховат: тени крон не принимаются за воду, тёмная хвоя — за болото.
 // Точность — примерная (±1–3 пикселя снимка, тени, облака, сезон) — для ориентира.
 // ═══════════════════════════════════════════════════════════
 const SATC = { WATER: 1, FOREST: 2, MEADOW: 3, BARE: 4, BOG: 5, SAND: 6 };
@@ -36,7 +38,50 @@ function _satBox(src, W, H, r) {
   return out;
 }
 
-// rgba — Uint8ClampedArray w×h, mpp — метров в пикселе. opts.bogOpen — открытое считать болотом
+// скользящий минимум/максимум в окне (2r+1)² — раздельно по строкам и столбцам, монотонная очередь, O(N)
+function _satMinMax(src, W, H, r, isMax) {
+  const tmp = new Float32Array(W * H), out = new Float32Array(W * H), q = new Int32Array(Math.max(W, H));
+  const better = isMax ? (a, b) => a >= b : (a, b) => a <= b;
+  const pass = (get, set, n, m) => {
+    for (let line = 0; line < m; line++) {
+      let h = 0, t = 0;
+      for (let i = 0; i < n + r; i++) {
+        if (i < n) { const v = get(line, i); while (t > h && better(v, get(line, q[t - 1]))) t--; q[t++] = i; }
+        const c = i - r; if (c < 0) continue;
+        while (q[h] < c - r) h++;
+        set(line, c, get(line, q[h]));
+      }
+    }
+  };
+  pass((y, x) => src[y * W + x], (y, x, v) => { tmp[y * W + x] = v; }, W, H);
+  pass((x, y) => tmp[y * W + x], (x, y, v) => { out[y * W + x] = v; }, H, W);
+  return out;
+}
+// признаки рельефа (ArcticDEM, поверхность) на рабочей сетке: шероховатость (разброс высот в окне ~10 м:
+// кроны — шероховатые, вода и болото — гладкие) и высота над «основанием» (морфологическое открытие
+// окном ~150 м: вода и болото — у основания, лес и постройки — выше)
+function _satDemFeat(dem, W, H, wm) {
+  if (!dem || !dem.z) return null;
+  let z = dem.z;
+  if (dem.w !== W || dem.h !== H) {   // к рабочей сетке — ближайший
+    const o = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = z[Math.min(dem.h - 1, Math.floor(y * dem.h / H)) * dem.w + Math.min(dem.w - 1, Math.floor(x * dem.w / W))];
+    z = o;
+  }
+  const N = W * H, ok = new Uint8Array(N); let nv = 0, sum = 0;
+  for (let j = 0; j < N; j++) if (z[j] > -9000 && Number.isFinite(z[j])) { ok[j] = 1; nv++; sum += z[j]; }
+  if (nv < N * 0.5) return null;
+  const zf = new Float32Array(N), z2 = new Float32Array(N), mean = sum / nv;
+  for (let j = 0; j < N; j++) { zf[j] = ok[j] ? z[j] : mean; z2[j] = zf[j] * zf[j]; }
+  const rr = Math.max(1, Math.round(5 / wm)), m1 = _satBox(zf, W, H, rr), m2 = _satBox(z2, W, H, rr), rough = new Float32Array(N);
+  for (let j = 0; j < N; j++) rough[j] = Math.sqrt(Math.max(0, m2[j] - m1[j] * m1[j]));
+  const R = Math.max(2, Math.round(75 / wm)), base = _satMinMax(_satMinMax(zf, W, H, R, false), W, H, R, true), hrel = new Float32Array(N);
+  for (let j = 0; j < N; j++) hrel[j] = zf[j] - base[j];
+  return { ok, rough, hrel };
+}
+
+// rgba — Uint8ClampedArray w×h, mpp — метров в пикселе. opts.bogOpen — открытое считать болотом;
+// opts.dem = { z: Float32Array (высоты поверхности ArcticDEM, -9999 — нет), w, h } — сетка той же рамки
 // → { lab: Uint8Array(W*H), W, H, k (во сколько раз уменьшено), mpp (рабочий), info }
 function satClassify(rgba, w, h, mpp, opts = {}) {
   // рабочее разрешение ~2 м (шум крон, машин, бликов уходит)
@@ -58,15 +103,27 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   for (let j = 0; j < N; j++) if (valid[j]) { hL[Math.min(255, Ls[j] | 0)]++; hT[Math.min(255, TX[j] | 0)]++; nv++; }
   if (!nv) return { lab: new Uint8Array(N), W, H, k, mpp: wm, info: {} };
   const p50 = _satPct(hL, nv, 0.5), p97 = _satPct(hL, nv, 0.97), t50 = _satPct(hT, nv, 0.5);
-  // вода: тёмное и гладкое; порог — Оцу по тёмной части гистограммы, не выше 60 % медианы
-  let tw = Math.min(_satOtsu(hL, 0, Math.min(255, Math.round(p50 * 1.1))), Math.round(p50 * 0.6));
+  // рельеф (если дан): высота над основанием и шероховатость — вода и болото низко и гладко, лес выше
+  const DF = _satDemFeat(opts.dem, W, H, wm);
+  // вода: тёмное и гладкое; порог — Оцу по тёмной части гистограммы, не выше 60 % медианы.
+  // С рельефом потолок мягче (тёмную тайгу, принятую за воду, отсечёт высота)
+  let tw = Math.min(_satOtsu(hL, 0, Math.min(255, Math.round(p50 * 1.1))), Math.round(p50 * (DF ? 0.75 : 0.6)));
   if (opts.waterK) tw = Math.round(tw * opts.waterK);
   const texW = Math.max(3, t50 * 1.6);
   const lab = new Uint8Array(N);
   // «зелёность» и яркость суши
   const hE = new Uint32Array(256), hS = new Uint32Array(256); let ns = 0;
+  // рельеф: «низко и гладко» / «высоко или шероховато» (кроны, крыши)
+  const HW = 1.3, RW = 0.5, HF = 1.5, RF = 0.6, BOG_L = +(opts.bogL || 0.86), BOG_T = +(opts.bogT || 1.25);
+  const low = j => !DF || !DF.ok[j] || (DF.hrel[j] < HW && DF.rough[j] < RW);
+  const tall = j => DF && DF.ok[j] && (DF.hrel[j] >= HF || DF.rough[j] >= RF);
+  let nShadow = 0;
   for (let j = 0; j < N; j++) { if (!valid[j]) continue; // тёмная вода; мутная бурая речная вода — «незелёная», насыщенная, гладкая и темнее середины снимка
-    if ((Ls[j] < tw && TX[j] < texW && Es[j] < 0.1) || (Es[j] < -0.015 && Cs[j] > 0.14 && Ls[j] < p50 * 0.9 && TX[j] < texW * 2.5)) { lab[j] = SATC.WATER; continue; }
+    const dark = (Ls[j] < tw && TX[j] < texW * (DF ? 1.5 : 1) && Es[j] < (DF ? 0.2 : 0.1)) || (Es[j] < -0.015 && Cs[j] > 0.14 && Ls[j] < p50 * 0.9 && TX[j] < texW * 2.5)
+      // с рельефом: темноватое и совсем ровное у основания — тоже вода (края озёр, заросшие плёсы)
+      || (DF && DF.ok[j] && Ls[j] < tw * 1.2 && DF.rough[j] < 0.12 && DF.hrel[j] < 0.5);
+    if (dark && low(j)) { lab[j] = SATC.WATER; continue; }
+    if (dark) nShadow++;   // тёмное, но высоко/шероховато — тень в лесу, не вода
     hE[Math.max(0, Math.min(255, Math.round((Es[j] + 0.2) * 400)))]++; hS[Math.min(255, Ls[j] | 0)]++; ns++; }
   // лес: зелёное и не светлое; порог зелёности — Оцу по суше, но не ниже 0,035
   const eT = Math.max(0.035, _satOtsu(hE, 0, 255) / 400 - 0.2) + (opts.forestK ? (opts.forestK - 1) * 0.03 : 0);
@@ -77,11 +134,18 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
     if (!valid[j]) continue;
     if (lab[j] === SATC.WATER) { nW++; continue; }
     if (Ls[j] > bareT && Cs[j] < 0.22) { lab[j] = SATC.BARE; nB++; continue; }
+    // с рельефом: высоко или шероховато — лес (тёмная хвоя «незелёная» и раньше уходила в болото)
+    if (tall(j)) { lab[j] = SATC.FOREST; nF++; continue; }
     if (Es[j] > eT) {
-      // тёмная зелень — лес; яркая — луг/пойма
-      if (Ls[j] <= sMed * 1.05 || TX[j] > t50 * 1.4) { lab[j] = SATC.FOREST; nF++; } else { lab[j] = SATC.MEADOW; nM++; }
+      // тёмная зелень — лес; яркая — луг/пойма; с рельефом: зелёное, но низко и гладко — не лес
+      if (Ls[j] <= sMed * 1.05 || TX[j] > t50 * 1.4) {
+        if (DF && DF.ok[j] && DF.hrel[j] < 0.6 && DF.rough[j] < 0.25) { lab[j] = opts.bogOpen === false ? 0 : SATC.BOG; nO++; } else { lab[j] = SATC.FOREST; nF++; }
+      } else { lab[j] = SATC.MEADOW; nM++; }
       continue;
     }
+    // не зелёное и не светлое: с рельефом — болото только низко (у основания), иначе лес
+    // и по цвету: болото светлее и глаже леса (тёмное шероховатое «незелёное» — тень и хвоя)
+    if (DF && DF.ok[j] && (DF.hrel[j] >= HF || Ls[j] < sMed * BOG_L || TX[j] > t50 * BOG_T)) { lab[j] = SATC.FOREST; nF++; continue; }
     lab[j] = opts.bogOpen === false ? 0 : SATC.BOG; nO++;
   }
   // сглаживание: мода 3×3 дважды
@@ -98,7 +162,7 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   const minPx = { 1: (opts.minWaterM2 || 300), 2: (opts.minForestM2 || 2500), 3: (opts.minMeadowM2 || 2500), 4: (opts.minBareM2 || 600), 5: (opts.minBogM2 || 5000), 0: 2500 };
   for (const c in minPx) minPx[c] = Math.max(2, minPx[c] / (wm * wm));
   _satAbsorbSmall(lab, W, H, minPx);
-  return { lab, W, H, k, mpp: wm, info: { tw, eT: +eT.toFixed(3), bareT, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
+  return { lab, W, H, k, mpp: wm, info: { tw, eT: +eT.toFixed(3), bareT, dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
 }
 // связные области меньше порога своего класса перекрашиваются в самый частый соседний класс
 function _satAbsorbSmall(lab, W, H, minPx) {
@@ -300,12 +364,24 @@ async function satRecognize(bbox, opts = {}) {
     jobs.push(new Promise(ok => { const im = new Image(); im.onload = () => { g.drawImage(im, x * 256 - px0, y * 256 - py0); ok(); }; im.onerror = ok; im.src = (b64.startsWith('/9j') ? 'data:image/jpeg;base64,' : 'data:image/png;base64,') + b64; }));
   }
   await Promise.all(jobs);
-  prog('Распознавание…');
+  // рельеф ArcticDEM той же рамки на рабочей сетке (~2 м): вода и болото — низко и гладко, лес — выше и
+  // шероховат (тени в лесу больше не «вода», тёмная хвоя — не «болото»). Нет рельефа — только по цвету
+  let dem = null;
+  if (!S.topo && opts.dem !== false) {
+    const k = Math.max(1, Math.round((opts.workM || 2) / mpp)), Wd = Math.floor(pw / k), Hd = Math.floor(ph / k);
+    prog('Рельеф ArcticDEM для распознавания…');
+    try {
+      const dr = await fetch(`${API}/dem/grid`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bbox, w: Wd, h: Hd }) });
+      const dj = dr.ok ? await dr.json() : null;
+      if (dj && dj.z) { const bin = atob(dj.z), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); dem = { z: new Float32Array(u8.buffer), w: Wd, h: Hd }; }
+    } catch (e) {}
+  }
+  prog(dem ? 'Распознавание по снимку и рельефу…' : 'Распознавание (только по снимку — рельеф недоступен)…');
   await new Promise(r2 => setTimeout(r2, 20));
   const res = satImageToFeatures(g.getImageData(0, 0, pw, ph).data, pw, ph, mpp,
     (px, py) => { const X = (px0 + px) / 256 / 2 ** z, Y = (py0 + py) / 256 / 2 ** z; return [+(X * 360 - 180).toFixed(7), +(Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180 / Math.PI).toFixed(7)]; },
-    Object.assign({}, opts, S.topo ? { topo: true, rpx: 22 * 2 ** (z - S.nz), baseName: S.n } : { baseName: S.n }));
-  res.zoom = z; res.mpp = mpp; res.source = S.n; res.cover = nGot / nAll;
+    Object.assign({}, opts, S.topo ? { topo: true, rpx: 22 * 2 ** (z - S.nz), baseName: S.n } : { baseName: S.n, dem }));
+  res.zoom = z; res.mpp = mpp; res.source = S.n; res.cover = nGot / nAll; res.dem = !!(res.info && res.info.dem);
   return res;
 }
 // изображение → признаки; toLL(px, py) — пиксель исходного снимка → [lng, lat]

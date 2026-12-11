@@ -31,6 +31,7 @@ WINDOWS_M = (6.0, 12.0, 24.0, 40.0)   # окна открытия: кусты �
 DH0, SLOPE, DH_MAX = 0.3, 0.15, 3.0   # порог «не земля» = DH0 + SLOPE·окно, не больше DH_MAX
 HIGH, DENS_R, DENS = 2.0, 15.0, 0.30  # «щётка»: доля ячеек выше открытия на HIGH м в радиусе DENS_R м
 BUF = {'forest': 10.0, 'scrub': 6.0, 'building': 5.0, 'urban': 0.0}
+GAP_DH = 7.0                          # просвет в уверенном лесу: ниже крон вокруг (±10 м) больше чем на 7 м
 FILL_M = 1000.0                       # дальше от земли пустоту не заполняем (оставляем как есть)
 
 
@@ -90,7 +91,7 @@ def _dil_bool(b, rx, ry):
     return _box_mean(b, max(rx, 0), max(ry, 0)) > 0
 
 
-def classify(Z, dx, dy, mask_ext, skip, auto=True):
+def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None):
     """Z (float, NaN — пусто) → (removed bool, mask bool). mask_ext — заданная маска (OSM/вручную)."""
     valid = np.isfinite(Z)
     surf = np.where(valid, Z, np.nan)
@@ -112,6 +113,23 @@ def classify(Z, dx, dy, mask_ext, skip, auto=True):
         rx, ry = max(1, int(round(DENS_R / dx))), max(1, int(round(DENS_R / dy)))
         brush = _box_mean(high, rx, ry) > DENS
         mask |= _dil_bool(brush, max(1, int(round(6 / dx))), max(1, int(round(6 / dy))))
+    if conf is not None and conf.any():
+        # уверенный лес (по снимку и рельефу): внутри срезается всё, кроме просветов до земли —
+        # ячеек намного ниже соседних крон (сплошной полог без просветов фильтр выше не берёт)
+        rx, ry = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
+        zf = np.where(valid, Z, np.nan)
+        hi = _dilate(np.where(valid, Z, -np.inf), rx, ry); lo = _erode(np.where(valid, Z, np.inf), rx, ry)
+        with np.errstate(invalid='ignore'):
+            gap = valid & (hi - zf > GAP_DH) & (zf - lo < 1.0)
+        nonground |= conf & ~gap
+        # кайма 10 м за контуром: контур по снимку неточен (±2–5 м), кроны за его краем — то, что выше
+        # самой низкой точки в радиусе 20 м больше чем на 2,5 м (рядом открытая земля)
+        kx, ky = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
+        rim = _dil_bool(conf, kx, ky) & ~conf
+        lo20 = _erode(np.where(valid, Z, np.inf), 2 * kx, 2 * ky)
+        with np.errstate(invalid='ignore'):
+            nonground |= rim & valid & (zf - lo20 > 2.5)
+        mask |= conf | rim
     mask &= ~skip
     return nonground & mask & valid, mask
 
@@ -179,6 +197,10 @@ def run(p):
     skp = [(g, {'kind': 'skip'}) for g, _ in _geom_list(p.get('areas_skip'))]
     mask_ext = _rasterize(src, osm + add, srs_wgs, BUF, (dx, dy))
     skip = _rasterize(src, skp, srs_wgs, None, (dx, dy))
+    cfs = [(g, {'kind': 'conf'}) for g, _ in _geom_list(p.get('areas_conf'))]
+    conf = _rasterize(src, cfs, srs_wgs, None, (dx, dy)) if cfs else None
+    if conf is not None:   # и кайма 10 м вокруг — обычным фильтром (кроны за край контура)
+        mask_ext |= _dil_bool(conf, int(round(10 / dx)), int(round(10 / dy)))
 
     drv = gdal.GetDriverByName('GTiff')
     dst = drv.Create(p['dst'], cols, rows, 1, gdal.GDT_Float32, ['COMPRESS=LZW', 'BIGTIFF=IF_SAFER', 'TILED=YES'])
@@ -197,7 +219,7 @@ def run(p):
             Z = band.ReadAsArray(b0, a0, b1 - b0, a1 - a0).astype(np.float32)
             bad = (Z <= -9990) | (np.isclose(Z, nd) if nd is not None else False) | ~np.isfinite(Z)
             Z[bad] = np.nan
-            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False)
+            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False, conf[a0:a1, b0:b1] if conf is not None else None)
             sl = (slice(r0 - a0, r0 - a0 + (r1 - r0)), slice(c0 - b0, c0 - b0 + (c1 - c0)))
             Zc, rc = Z[sl], rem[sl]
             removed_all[r0:r1, c0:c1] = rc; mask_all[r0:r1, c0:c1] = msk[sl]
@@ -244,7 +266,7 @@ def run(p):
         'dh_mean': round(float(dd.mean()), 2) if dd.size else 0,
         'dh_p90': round(float(np.percentile(dd, 90)), 2) if dd.size else 0,
         'dh_max': round(float(dd.max()), 2) if dd.size else 0,
-        'osm': len(osm), 'add': len(add), 'skip': len(skp),
+        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs),
         'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
         'res': round((dx + dy) / 2, 2),
     }

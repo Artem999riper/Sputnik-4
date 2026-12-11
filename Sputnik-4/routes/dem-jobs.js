@@ -28,6 +28,7 @@ function demParams(b) {
     satClip: !!b.satClip, satClipFill: b.satClipFill === 'alpha' ? 'alpha' : 'white',
     satSourceUrl: b.satSourceUrl || null, satSourceSubdomains: b.satSourceSubdomains || [],
     ground: b.ground,   // убрать лес и постройки (не задано — общая настройка)
+    groundAreas: b.groundAreas && Array.isArray(b.groundAreas.features) ? b.groundAreas : null,   // лес по снимку / из ситуации
   };
 }
 

@@ -77,7 +77,7 @@ function openTerrainPanel() {
     <div class="dw-grid">${TA_MODES.map(([k, ic, t, sub]) => card(TA.mode === k, k === 'watershed' ? `TA.mode='watershed';_taSave();_taClear();TA.point=null;_demBbox?_taPickPoint():openTerrainPanel()` : `TA.mode='${k}';_taSave();_taClear();openTerrainPanel()`, ic, t, sub)).join('')}</div>
     <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${opts}
       <label style="display:flex;gap:6px;align-items:center;font-size:12px;text-transform:none;font-weight:500;margin:0"><input type="checkbox" id="ta-ground" ${(TA.ground != null ? TA.ground : (typeof GR === 'undefined' || GR.on)) ? 'checked' : ''} onchange="TA.ground=this.checked;_taSave();_taClear();openTerrainPanel()">
-        🌲 Без леса и построек — высоты земли, а не крон и крыш <a href="#" onclick="closeModal();groundOpen();return false" style="font-size:11px">подробнее</a></label></div>
+        🌲 Без леса и построек — высоты земли, а не крон и крыш <a href="#" onclick="closeModal();helpOpen('ground');return false" style="font-size:11px">подробнее</a></label></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px"><div id="ta-st" style="font-size:11px;color:var(--acc);font-weight:700;min-height:14px;flex:1">${TA.busy ? '⏳ Расчёт…' : ''}</div>
       <button class="btn bs bxs" id="ta-cancel" style="color:var(--red);${TA.busy ? '' : 'display:none'}" onclick="if(TA.ac)TA.ac.abort()" title="Прервать расчёт — сервер сразу остановит его">✕ Отменить</button></div>
     ${res}</div>`, [
