@@ -18,13 +18,16 @@ test('фильтр земли: лес и дом срезаны, тундра и 
 });
 
 test('фильтр земли: сплошной лес без просветов — по контуру леса «по снимку»', { skip: !pyOk && 'нет Python с GDAL' }, () => {
-  const run = a => JSON.parse(execFileSync(pyOk, [path.join(__dirname, 'ground_synth.py'), a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
+  const run = a => JSON.parse(execFileSync(pyOk, [path.join(__dirname, 'ground_synth.py'), ...a.split(' ')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
   const a = run('x'), b = run('conf');
   assert.ok(a.dense_after.mean > 10, 'без контура сплошной полог не срезается (нет просветов)');
   assert.ok(b.dense_after.mean < 4, `с контуром по снимку: ${b.dense_after.mean} м (было ${b.dense_before.mean} м)`);
   assert.strictEqual(b.tundra_changed_max, 0, 'тундра без изменений');
   assert.strictEqual(b.bumps_changed_max, 0, 'ложный «лес» на голых буграх (кроны в рельефе нет) — рельеф не тронут');
   assert.strictEqual(b.stats.conf_nocanopy, 1, 'контур без крон отброшен');
+  const c = run('conf force');
+  assert.strictEqual(c.stats.canopy_min, 0); assert.strictEqual(c.stats.conf_nocanopy, 0, 'порог 0 — срезается по контуру всегда');
+  assert.ok(c.bumps_changed_max > 1, 'с порогом 0 контур без крон тоже срезается (по просьбе пользователя)');
 });
 
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {

@@ -20,12 +20,13 @@ function groundStatHtml(st, short) {
   if (!st) return '';
   const n = (v, d = 1) => (v == null ? '—' : (+v).toLocaleString('ru-RU', { maximumFractionDigits: d }));
   // лес по снимку найден, но в рельефе крон нет — не «не найдено», а «не срезано»
-  if (!(st.pct > 0) && st.conf) return `🌲 Лес по подложке найден: <b>${st.conf}</b> контуров${st.conf_ha ? ` (${n(st.conf_ha, 1)} га)` : ''}, но в рельефе ArcticDEM крон нет (лес выше земли рядом меньше чем на 2,5 м) — высоты оставлены как есть${st.sat_src ? ` <span style="color:var(--tx3)">(${esc(st.sat_src)})</span>` : ''}`;
+  if (!(st.pct > 0) && st.conf) return `🌲 Лес по подложке найден: <b>${st.conf}</b> контуров${st.conf_ha ? ` (${n(st.conf_ha, 1)} га)` : ''}, но в рельефе ArcticDEM крон нет (лес выше земли рядом ${st.conf_step != null ? `на ${n(st.conf_step, 2)} м` : 'меньше'}, порог ${n(st.canopy_min != null ? st.canopy_min : 2.5)} м) — высоты оставлены как есть; чтобы срезать, уменьшите порог${st.sat_src ? ` <span style="color:var(--tx3)">(${esc(st.sat_src)})</span>` : ''}`;
   const src = [st.osm ? `OSM ${st.osm}` : '', st.conf ? `по снимку ${st.conf}` : '', st.sit ? `из ситуации ${st.sit}` : ''].filter(Boolean).join(', ');
   if (!(st.pct > 0)) return `🌲 Лес и постройки: ${short ? 'не найдены' : 'в области не найдены — поверхность не менялась'}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
   return `🌲 Лес и постройки убраны: <b>${n(st.pct)}%</b> площади (${n(st.area_ha, 1)} га), высота убранного в среднем <b>${n(st.dh_mean)} м</b>, до ${n(st.dh_max)} м${src ? ` · контуры: ${src}` : ''}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
 }
 // по какой подложке искать лес: та же, что выбрана для выгрузки (шаг «Подложка»), иначе — подложка ситуации
+const _grStep = () => (DW.groundStep != null && isFinite(+DW.groundStep) ? Math.max(0, +DW.groundStep) : 2.5);
 function groundSatSource() {
   if (DW.groundSrc) return DW.groundSrc;   // выбрано в блоке «Убрать лес и постройки»
   const hasSat = typeof _dwHasSat === 'function' && _dwHasSat();
@@ -47,7 +48,9 @@ function groundWizardHtml() {
       ${DW.groundSat !== false ? `<div class="sit-row"><label>Искать лес по <select onchange="DW.groundSrc=this.value;_dwSave();_grRe()">
           <option value="" ${!DW.groundSrc ? 'selected' : ''}>как у выгрузки (сейчас: ${esc(_grSrcName((() => { const s = DW.groundSrc; DW.groundSrc = ''; const v = groundSatSource(); DW.groundSrc = s; return v; })()))})</option>
           ${(typeof SAT_SRC_OPTIONS !== 'undefined' ? SAT_SRC_OPTIONS : []).map(([v, t]) => `<option value="${v}" ${DW.groundSrc === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-        <div class="sit-hint">Подложка для леса: <b>${esc(_grSrcName(groundSatSource()))}</b>${/^g?sat$/.test(groundSatSource()) ? ' — по снимку: лес тёмный и зернистый (кроны)' : ' — по топокарте: лес — зелёная заливка (надёжно, где снимок тёмный; состояние на год съёмки карты)'}; плюс рельеф ArcticDEM. Лес — тёмное и зернистое на снимке (кроны), выше и шероховатее по рельефу. Срезается только там, где кроны в рельефе действительно есть (ступенька у опушки ≥ 2,5 м).${GR.lastSrc ? `<br>Последний раз: ${esc(GR.lastSrc)}` : ''}</div>` : ''}
+        <div class="sit-hint">Подложка для леса: <b>${esc(_grSrcName(groundSatSource()))}</b>${/^g?sat$/.test(groundSatSource()) ? ' — по снимку: лес тёмный и зернистый (кроны)' : ' — по топокарте: лес — зелёная заливка (надёжно, где снимок тёмный; состояние на год съёмки карты)'}; плюс рельеф ArcticDEM. Лес — тёмное и зернистое на снимке (кроны), выше и шероховатее по рельефу.${GR.lastSrc ? `<br>Последний раз: ${esc(GR.lastSrc)}` : ''}</div>
+        <div class="sit-row"><label>Срезать лес, если он выше земли рядом на <input type="number" min="0" max="30" step="0.5" value="${_grStep()}" style="width:70px" onchange="DW.groundStep=Math.max(0,+String(this.value).replace(',','.')||0);_dwSave();GR.mask=null;_grRe()"> м</label></div>
+        <div class="sit-hint">Высота меряется по рельефу ArcticDEM у опушки: внутри контура леса против открытого места рядом. Деревья 10–20 м дают ступеньку в метры; если рельеф снят без крон, ступенька мала — тогда лес не срезается, чтобы не сгладить настоящий микрорельеф. Уменьшите порог, если лес низкий; <b>0</b> — срезать по контурам всегда (земля внутри достраивается по краям и просветам).${GR.mask && GR.mask.stats && GR.mask.stats.conf_step != null ? ` По последней проверке лес выше земли рядом на <b>${String(GR.mask.stats.conf_step).replace('.', ',')} м</b>.` : ''}</div>` : ''}
       <div class="sit-hint">Ещё берутся: лес и здания из OSM, «щётка» крон на самом рельефе${DW.sit ? ', лес / кустарник / здания из слоя ситуации (с вашими правками)' : ''}.</div>
       <div class="sit-row">
         <button class="btn bs bsm" type="button" onclick="groundShowMask()" ${GR.busy ? 'disabled' : ''}>${GR.busy ? '⏳ Считаю…' : '🗺 Показать, где будет убрано'}</button>
@@ -82,7 +85,7 @@ async function groundAreasFor(bbox, say) {
     } catch (e) { GR.sat[key] = { f: [], note: '' }; if (say) say('🛰 Лес по снимку не получился: ' + e.message); }
     feats.push(...GR.sat[key].f); srcNote = GR.sat[key].note; GR.lastSrc = srcNote;
   } else if (haveSat) srcNote = 'контуры леса «по снимку» из слоя ситуации';
-  return feats.length ? { type: 'FeatureCollection', features: feats, source: srcNote } : null;
+  return feats.length ? { type: 'FeatureCollection', features: feats, source: srcNote, canopy_step: _grStep() } : null;
 }
 async function groundSave(patch) {
   const r = await fetch(`${API}/dem/ground`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });

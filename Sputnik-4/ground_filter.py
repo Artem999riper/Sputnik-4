@@ -172,7 +172,7 @@ def _rasterize(ds, geoms, srs_wgs, buf_m_by_kind=None, dx=1.0):
     return out
 
 
-def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy):
+def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy, step_min=None):
     """уверенные контуры леса (по снимку) — только те, где в рельефе есть кроны: высота у края ВНУТРИ
     контура (полоса 10 м) выше, чем СНАРУЖИ (полоса 5–15 м), на ≥ CANOPY_STEP м (медианы): кроны дают резкую
     ступеньку на опушке, склон и гребень на 15 м меняются плавно. Если ступеньки
@@ -187,7 +187,8 @@ def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy):
         f = ogr.Feature(lyr.GetLayerDefn()); f.SetField('id', i + 1); f.SetGeometry(ogr.CreateGeometryFromJson(json.dumps(g))); lyr.CreateFeature(f)
     gdal.RasterizeLayer(mem, [1], lyr, options=['ATTRIBUTE=id'])
     lab = mem.GetRasterBand(1).ReadAsArray()
-    out = np.zeros((rows, cols), bool); drop = 0
+    out = np.zeros((rows, cols), bool); drop = 0; steps = []
+    step_min = CANOPY_STEP if step_min is None else float(step_min)
     e30x, e30y = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
     r10x, r10y, r40x, r40y = max(1, int(round(5 / dx))), max(1, int(round(5 / dy))), max(2, int(round(15 / dx))), max(2, int(round(15 / dy)))
     for i in range(1, len(cfs) + 1):
@@ -200,11 +201,14 @@ def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy):
         inner = m & ~(_box_mean(m, e30x, e30y) > 0.999)      # полоса 10 м внутри у края
         ring = _dil_bool(m, r40x, r40y) & ~_dil_bool(m, r10x, r10y)
         zi, zo = Z[inner & ok], Z[ring & ok & (lab[a0:a1, b0:b1] == 0)]
-        if zi.size > 20 and zo.size > 20 and np.median(zi) - np.median(zo) >= CANOPY_STEP:
+        st = float(np.median(zi) - np.median(zo)) if zi.size > 20 and zo.size > 20 else None
+        if st is not None: steps.append(st)
+        # порог задаёт пользователь (мастер выгрузки); 0 — срезать по контуру всегда
+        if (st is not None and st >= step_min) or step_min <= 0:
             out[a0:a1, b0:b1] |= m
         else:
             drop += 1
-    return (out if out.any() else None), drop, int((lab > 0).sum())
+    return (out if out.any() else None), drop, int((lab > 0).sum()), (round(float(np.median(steps)), 2) if steps else None), step_min
 
 
 def _cell_m(ds):
@@ -234,7 +238,7 @@ def run(p):
     mask_ext = _rasterize(src, osm + add, srs_wgs, BUF, (dx, dy))
     skip = _rasterize(src, skp, srs_wgs, None, (dx, dy))
     cfs = [(g, {'kind': 'conf'}) for g, _ in _geom_list(p.get('areas_conf'))]
-    conf, conf_drop, conf_px = _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy) if cfs else (None, 0, 0)
+    conf, conf_drop, conf_px, conf_step, step_used = _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy, p.get('canopy_step')) if cfs else (None, 0, 0, None, None)
     if conf is not None:   # и кайма 10 м вокруг — обычным фильтром (кроны за край контура)
         mask_ext |= _dil_bool(conf, int(round(10 / dx)), int(round(10 / dy)))
 
@@ -302,7 +306,7 @@ def run(p):
         'dh_mean': round(float(dd.mean()), 2) if dd.size else 0,
         'dh_p90': round(float(np.percentile(dd, 90)), 2) if dd.size else 0,
         'dh_max': round(float(dd.max()), 2) if dd.size else 0,
-        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop, 'conf_ha': round(conf_px * dx * dy / 1e4, 2),
+        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop, 'conf_ha': round(conf_px * dx * dy / 1e4, 2), 'conf_step': conf_step, 'canopy_min': step_used,
         'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
         'res': round((dx + dy) / 2, 2),
     }

@@ -55,7 +55,7 @@ if 'conf' in sys.argv:   # контур леса «по снимку» — чу�
     def ll(x, y): return [lng0 + x / 2 * dx_deg, lat0 - y / 2 * dy_deg]
     conf = [{'type': 'Polygon', 'coordinates': [[ll(86, 406), ll(474, 406), ll(474, 754), ll(86, 754), ll(86, 406)]]},
             {'type': 'Polygon', 'coordinates': [[ll(520, 820), ll(680, 820), ll(680, 1080), ll(520, 1080), ll(520, 820)]]}]   # ложный «лес» на голых буграх
-st = G.run({'src': src, 'dst': dst, 'auto': True, 'mask_out': os.path.join(d, 'm.geojson'), 'areas_conf': conf})
+st = G.run({'src': src, 'dst': dst, 'auto': True, 'mask_out': os.path.join(d, 'm.geojson'), 'areas_conf': conf, 'canopy_step': 0 if 'force' in sys.argv else None})
 gds = gdal.Open(dst); g = gds.GetRasterBand(1).ReadAsArray().astype(np.float64); gds = None
 inner = np.zeros((H, W), bool); inner[30:-30, 30:-30] = True
 def err(m, a):

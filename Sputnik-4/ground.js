@@ -18,7 +18,7 @@ function getGroundConfig() { return { on: CFG.on, areas: CFG.areas }; }
 function setGroundCacheDir(d) { _cacheDir = d; }
 // включено ли для запроса: явный параметр запроса важнее общей настройки
 function groundWanted(v) { return v === true || v === 'true' || v === 1 || v === '1' ? true : v === false || v === 'false' || v === 0 || v === '0' ? false : CFG.on; }
-function areasHash(extra) { return crypto.createHash('md5').update(JSON.stringify(CFG.areas.features || []) + (extra ? JSON.stringify(extra.features || extra) : '')).digest('hex').slice(0, 8); }
+function areasHash(extra) { return crypto.createHash('md5').update(JSON.stringify(CFG.areas.features || []) + (extra ? JSON.stringify([extra.features || extra, extra.canopy_step]) : '')).digest('hex').slice(0, 8); }
 
 // ── OSM: полигоны леса/построек ячейками 0,05° (кэш на диске; ошибка — 10 мин не спрашиваем) ──
 const CELL = 0.05;
@@ -84,7 +84,7 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   const conf = ex.filter(f => (f.properties || {}).kind === 'forest_sat'), satSrc = String((extra && extra.source) || '').slice(0, 200);
   const exAdd = ex.filter(f => (f.properties || {}).kind !== 'forest_sat').map(f => ({ type: 'Feature', properties: { kind: ['building', 'scrub'].includes((f.properties || {}).kind) ? f.properties.kind : 'forest' }, geometry: f.geometry }));
   fs.writeFileSync(mf, JSON.stringify({ type: 'FeatureCollection', features: (osm.features || []).concat(exAdd) }));
-  fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf,
+  fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf, canopy_step: extra && extra.canopy_step != null && isFinite(+extra.canopy_step) ? Math.max(0, Math.min(30, +extra.canopy_step)) : null,
     areas_add: feats.filter(f => (f.properties || {}).mode !== 'skip'), areas_skip: feats.filter(f => (f.properties || {}).mode === 'skip') }));
   const r = await exec(python, [path.join(__dirname, 'ground_filter.py'), pf], { env, timeout: 900000, maxBuffer: 16 * 1024 * 1024 });
   const line = String(r.stdout || '').trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop();
