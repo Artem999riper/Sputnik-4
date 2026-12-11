@@ -10,6 +10,7 @@ const SITW = { classes: null, groups: null, busy: false };
 if (DW.sit == null) DW.sit = false;
 if (!DW.sitScale) DW.sitScale = 2000;
 if (DW.sitTpl == null) DW.sitTpl = true;
+if (Array.isArray(DW.sitImg) && !DW._sitImg7) { if (!DW.sitImg.includes(7)) DW.sitImg.push(7); DW._sitImg7 = 1; }   // дороги по снимку — включены у всех
 async function _sitClasses() {
   if (SITW.classes) return;
   try { const j = await fetch(`${API}/situation/classes`).then(r => r.json()); SITW.classes = j.classes; SITW.groups = j.groups; } catch (e) {}
@@ -57,8 +58,8 @@ function sitWizardHtml() {
       </div>
       <div class="sit-hint" id="sit-status">${l ? `✅ Слой «${esc(l.name)}» — ${n} объектов: при выгрузке возьмётся он, со всеми вашими правками (удалённое не попадёт, дорисованное — попадёт; класс объекта — поле «класс» в таблице).`
         : 'Можно сразу выгружать — ситуация скачается на сервере. Или сначала загрузите на карту, проверьте и поправьте.'}</div>
-      <div class="sit-groups" title="Что распознавать по снимку">${[[1, 'вода'], [2, 'лес'], [3, 'луг'], [5, 'болото (всё открытое, не лес и не вода)'], [4, 'открытый грунт']].map(([c, t]) => `<label><input type="checkbox" ${(DW.sitImg || [1, 2, 3, 4, 5]).includes(c) ? 'checked' : ''} onchange="_sitImgCls(${c},this.checked)"> 🛰 ${t}</label>`).join('')}</div>
-      <div class="sit-hint">${/^g?sat$/.test(DW.sitSrc || 'sat') ? '«🛰 Дополнить по подложке» — по снимку (Esri или Google) по цвету и фактуре <b>и по рельефу ArcticDEM</b>: вода и болото — низко и гладко, лес — выше и шероховат (тени в лесу не считаются водой, тёмная хвоя — болотом). Примерно (±2–5 м, облака, сезон снимка). Ручьи и дороги по снимку не распознаются.'
+      <div class="sit-groups" title="Что распознавать по снимку">${[[1, 'вода'], [2, 'лес'], [3, 'луг'], [5, 'болото (всё открытое, не лес и не вода)'], [4, 'открытый грунт'], [7, 'дороги и просеки (узкие длинные полосы)']].map(([c, t]) => `<label><input type="checkbox" ${(DW.sitImg || [1, 2, 3, 4, 5, 7]).includes(c) ? 'checked' : ''} onchange="_sitImgCls(${c},this.checked)"> 🛰 ${t}</label>`).join('')}</div>
+      <div class="sit-hint">${/^g?sat$/.test(DW.sitSrc || 'sat') ? '«🛰 Дополнить по подложке» — по снимку (Esri или Google) по цвету и фактуре <b>и по рельефу ArcticDEM</b>: вода и болото — низко и гладко, лес — выше и шероховат (тени в лесу не считаются водой, тёмная хвоя — болотом). Примерно (±2–5 м, облака, сезон снимка). Дороги и просеки — по форме: узкая (3–20 м) длинная (от 100 м) полоса, отличающаяся от обеих сторон (цвет не важен), с рельефом — ещё насыпь или гладкий коридор в лесу; зелёный коридор в лесу — просека. Ручьи по снимку не распознаются.'
         : '«🛰 Дополнить по подложке» — по топокарте: лес — зелёная заливка, вода — голубая, болото — синяя штриховка, пески — розовые с точками; точность — как у карты (1:50 000 ≈ 10–25 м), состояние на год съёмки карты. Луга на топокарте нет.'}
         Добавляется только там, где ещё пусто (OSM и уже добавленное главнее). Контуры с разных подложек накапливаются — например, одна карта покрывает часть области, другая — остальное.</div>
       <div class="sit-hint">Точность OpenStreetMap — 5–20 м, для ориентира. Где ничего не нарисовано (глухая тайга, тундра), ситуации не будет.</div>` : ''}
@@ -115,8 +116,8 @@ function sitSummary() {
   return `1 : ${(DW.sitScale || 2000).toLocaleString('ru-RU')}, ${esc(gs)}; ${l ? `из слоя «${esc(l.name)}»` : 'из OpenStreetMap'}`;
 }
 
-function _sitImgCls(c, on) { const s = new Set(DW.sitImg || [1, 2, 3, 4, 5]); if (on) s.add(c); else s.delete(c); DW.sitImg = [...s]; _dwSave(); }
-const _SIT_IMG_GROUP = { lake: 'water', river_area: 'water', forest: 'veg', meadow: 'veg', bog: 'wet', bare: 'soil', sand: 'soil' };
+function _sitImgCls(c, on) { const s = new Set(DW.sitImg || [1, 2, 3, 4, 5, 7]); if (on) s.add(c); else s.delete(c); DW.sitImg = [...s]; _dwSave(); }
+const _SIT_IMG_GROUP = { lake: 'water', river_area: 'water', forest: 'veg', meadow: 'veg', bog: 'wet', bare: 'soil', sand: 'soil', road_dirt: 'road', cutline: 'road' };
 // По снимку: распознать, отбросить то, что уже есть в слое (OSM) той же группы, дописать в слой «Ситуация»
 async function sitFromImagery() {
   const b = typeof _dwBbox === 'function' ? _dwBbox() : null;
@@ -126,7 +127,7 @@ async function sitFromImagery() {
   SITW.busy = true; _sitRe();
   const st = t => { const e = document.getElementById('sit-status'); if (e) e.textContent = '⏳ ' + t; };
   try {
-    const res = await satRecognize(b, { classes: DW.sitImg || [1, 2, 3, 4, 5], source: DW.sitSrc || 'sat', onProgress: st });
+    const res = await satRecognize(b, { classes: DW.sitImg || [1, 2, 3, 4, 5, 7], source: DW.sitSrc || 'sat', onProgress: st });
     const C = Object.fromEntries((SITW.classes || []).map(c => [c.k, c]));
     let l = _sitLayer(), old = [];
     if (l) { try { old = JSON.parse(l.geojson).features || []; } catch (e) {} }
@@ -138,7 +139,16 @@ async function sitFromImagery() {
     const polys = old.filter(f => f.geometry && /Polygon/.test(f.geometry.type)).map(f => ({ g: grpOf(f), rings: f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0]) }));
     const inside = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], q = r[j]; if ((a[1] > y) !== (q[1] > y) && x < (q[0] - a[0]) * (y - a[1]) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
     let dropped = 0;
+    // линии (дороги, просеки): уже нарисованная рядом (ближе ~15 м) линия той же группы — главнее
+    const lineSegs = old.filter(f => f.geometry && /LineString/.test(f.geometry.type) && ['road', 'other'].includes(grpOf(f) === 'other' ? 'road' : grpOf(f)))
+      .flatMap(f => (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates));
+    const nearLine = (x, y) => { const kx = Math.cos(y * Math.PI / 180) * 111320, ky = 110540;
+      return lineSegs.some(c => c.some((p, i) => { if (!i) return false; const a = c[i - 1], ax = (a[0] - x) * kx, ay = (a[1] - y) * ky, bx = (p[0] - x) * kx, by = (p[1] - y) * ky, L2 = (bx - ax) ** 2 + (by - ay) ** 2, t = L2 ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / L2)) : 0; return Math.hypot(ax + (bx - ax) * t, ay + (by - ay) * t) < 15; })); };
     const add = res.features.filter(f => {
+      if (f.geometry.type === 'LineString') {
+        const c = f.geometry.coordinates, pts = [0.2, 0.5, 0.8].map(t => c[Math.floor(t * (c.length - 1))]);
+        const hit = pts.filter(([x, y]) => nearLine(x, y)).length >= 2; if (hit) dropped++; return !hit;
+      }
       const g = _SIT_IMG_GROUP[f.properties._sit], o = f.geometry.coordinates[0];
       // проверочные точки — несколько вершин контура, сдвинутых к центру
       const cx = o.reduce((s, p) => s + p[0], 0) / o.length, cy = o.reduce((s, p) => s + p[1], 0) / o.length;

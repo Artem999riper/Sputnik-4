@@ -83,3 +83,27 @@ test('распознавание по снимку с рельефом: тень
   assert.notStrictEqual(cls(null, 150, 150), 2, 'без рельефа тень — не лес (вода или болото)');
   assert.strictEqual(cls(dem, 40, 160), 2, 'тёмная хвоя — лес (с рельефом)');
 });
+
+test('дороги по снимку: узкая длинная полоса — дорога, узкое озеро с рельефом — нет', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/sat-classify.js']);
+  const w = 400, h = 300, rgba = new Uint8ClampedArray(w * h * 4), z = new Float32Array((w / 2) * (h / 2));
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const road = (x, y) => Math.abs(y - (60 + x * 0.15)) < 4;          // дорога 8 м, чуть наискось, на всю ширину
+  const lake = (x, y) => Math.abs(y - 220) < 5 && x > 60 && x < 340;  // узкое длинное озеро
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4; let c = [60 + rnd() * 40, 110 + rnd() * 40, 50 + rnd() * 25];
+    if (road(x, y)) c = [190 + rnd() * 15, 175 + rnd() * 15, 140 + rnd() * 10];
+    if (lake(x, y)) c = [28, 36, 32];
+    rgba[i] = c[0]; rgba[i + 1] = c[1]; rgba[i + 2] = c[2]; rgba[i + 3] = 255;
+  }
+  for (let y = 0; y < h / 2; y++) for (let x = 0; x < w / 2; x++) z[y * (w / 2) + x] = lake(x * 2, y * 2) ? 10 : road(x * 2, y * 2) ? 11 : 15 + rnd() * 3;
+  const run = dem => JSON.parse(JSON.stringify(W.get('satImageToFeatures')(rgba, w, h, 1, (px, py) => [px, -py], { classes: [1, 7], dem })));
+  const r = run({ z, w: w / 2, h: h / 2 }), lines = r.features.filter(f => f.geometry.type === 'LineString');
+  const roadL = lines.filter(f => f.geometry.coordinates.every(([x, y]) => Math.abs(-y - (60 + x * 0.15)) < 6));
+  assert.ok(roadL.length >= 1, 'дорога найдена');
+  const L = roadL.reduce((s, f) => s + f.geometry.coordinates.reduce((a, p, i, c) => a + (i ? Math.hypot(p[0] - c[i - 1][0], p[1] - c[i - 1][1]) : 0), 0), 0);
+  assert.ok(L > 250, `длина найденной дороги ${Math.round(L)} м (полоса ~400 м)`);
+  assert.strictEqual(roadL[0].properties._sit, 'road_dirt', 'светлая полоса — дорога, не просека');
+  assert.ok(!lines.some(f => f.geometry.coordinates.some(([x, y]) => Math.abs(-y - 220) < 8 && x > 80 && x < 320)), 'узкое озеро — не дорога');
+});

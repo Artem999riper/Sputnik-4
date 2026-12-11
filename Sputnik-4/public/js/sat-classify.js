@@ -11,7 +11,7 @@
 // лес — выше или шероховат: тени крон не принимаются за воду, тёмная хвоя — за болото.
 // Точность — примерная (±1–3 пикселя снимка, тени, облака, сезон) — для ориентира.
 // ═══════════════════════════════════════════════════════════
-const SATC = { WATER: 1, FOREST: 2, MEADOW: 3, BARE: 4, BOG: 5, SAND: 6 };
+const SATC = { WATER: 1, FOREST: 2, MEADOW: 3, BARE: 4, BOG: 5, SAND: 6, ROAD: 7 };
 const SATC_SIT = { 1: 'lake', 2: 'forest', 3: 'meadow', 4: 'bare', 5: 'bog', 6: 'sand' };
 const SATC_NAME = { 1: 'вода', 2: 'лес', 3: 'луг', 4: 'открытый грунт', 5: 'болото', 6: 'песок' };
 
@@ -162,8 +162,150 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   const minPx = { 1: (opts.minWaterM2 || 300), 2: (opts.minForestM2 || 2500), 3: (opts.minMeadowM2 || 2500), 4: (opts.minBareM2 || 600), 5: (opts.minBogM2 || 5000), 0: 2500 };
   for (const c in minPx) minPx[c] = Math.max(2, minPx[c] / (wm * wm));
   _satAbsorbSmall(lab, W, H, minPx);
-  return { lab, W, H, k, mpp: wm, info: { tw, eT: +eT.toFixed(3), bareT, dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
+  return { lab, W, H, k, mpp: wm, F: { Ls, Es, TX, DF, valid, eT }, info: { tw, eT: +eT.toFixed(3), bareT, dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
 }
+// ── дороги и просеки: узкие (3–20 м) длинные полосы, отличающиеся от земли по ОБЕ стороны ──
+// Для каждой ячейки и 8 направлений: среднее по отрезку ~30 м вдоль направления и по двум параллельным
+// отрезкам в 10 м слева и справа. Отклик — насколько ось отличается от обеих сторон в одну сторону
+// (светлее или темнее обеих — цвет дороги не важен; берег озера даёт разные стороны — отклика нет).
+// С рельефом: гладкий коридор в шероховатом лесу (просека, дорога в лесу) и насыпь (ось выше сторон).
+// Дальше — тонкие гребни (подавление не-максимумов поперёк), гистерезис, сборка в линии, склейка
+// разрывов (≤ 25 м по направлению), отбор по длине. Зелёный коридор в лесу — просека, иначе дорога.
+function satRoads(C, opts = {}) {
+  const { W, H, mpp: wm, F, lab } = C, { Ls, Es, DF, valid } = F, N = W * H;
+  const half = Math.max(4, Math.round(15 / wm)), off = Math.max(3, Math.round((opts.roadOff || 10) / wm)), st = Math.max(1, Math.round(2 / wm));
+  // разброс яркости «ось − окрестность» для нормировки
+  const bg = _satBox(Ls, W, H, Math.max(2, Math.round(10 / wm))), hd = new Uint32Array(256); let nv = 0;
+  for (let j = 0; j < N; j++) if (valid[j]) { hd[Math.min(255, Math.abs(Ls[j] - bg[j]) | 0)]++; nv++; }
+  const sL = Math.max(2, _satPct(hd, nv, 0.5) * 1.4826);
+  let sR = 1; const rough = DF && DF.rough, z = DF && DF.hrel;
+  if (rough) { const hr = new Uint32Array(256); let n = 0; for (let j = 0; j < N; j++) if (DF.ok[j]) { hr[Math.min(255, rough[j] * 50 | 0)]++; n++; } sR = Math.max(0.05, _satPct(hr, n, 0.5) / 50); }
+  const D = 8, dirs = [];
+  for (let d = 0; d < D; d++) {
+    const a = d * Math.PI / D, dx = Math.cos(a), dy = Math.sin(a), px = -dy, py = dx, c = [], l = [], r = [];
+    for (let t = -half; t <= half; t += st) {
+      c.push([Math.round(t * dx), Math.round(t * dy)]);
+      l.push([Math.round(t * dx + off * px), Math.round(t * dy + off * py)]);
+      r.push([Math.round(t * dx - off * px), Math.round(t * dy - off * py)]);
+    }
+    dirs.push({ c, l, r, p: [Math.round(px), Math.round(py)] });
+  }
+  const score = new Float32Array(N), best = new Uint8Array(N), m = half + off + 1;
+  const mean = (A, x, y, S) => { let s = 0; for (let i = 0; i < S.length; i++) s += A[(y + S[i][1]) * W + x + S[i][0]]; return s / S.length; };
+  for (let y = m; y < H - m; y++) for (let x = m; x < W - m; x++) {
+    const j = y * W + x; if (!valid[j] || lab[j] === SATC.WATER) continue;
+    let bs = 0, bd = 0;
+    for (let d = 0; d < D; d++) {
+      const S = dirs[d], c = mean(Ls, x, y, S.c), l = mean(Ls, x, y, S.l), r = mean(Ls, x, y, S.r);
+      let v = (c - l) * (c - r) > 0 ? Math.min(Math.abs(c - l), Math.abs(c - r)) / sL : 0;
+      if (v > 0 && Math.abs(l - r) > Math.min(Math.abs(c - l), Math.abs(c - r)) * 1.5) v *= 0.3;   // стороны разные — край, а не полоса
+      if (rough) {
+        const rc = mean(rough, x, y, S.c), rl = mean(rough, x, y, S.l), rr = mean(rough, x, y, S.r);
+        v += Math.max(0, Math.min(rl, rr) - rc) / sR * 0.6;                       // гладкий коридор среди шероховатого
+        const hc = mean(z, x, y, S.c), hl = mean(z, x, y, S.l), hr = mean(z, x, y, S.r), e = Math.min(hc - hl, hc - hr);
+        if (e > 0.25 && e < 4 && rc < rl + 0.2) v += Math.min(1.5, e);            // насыпь
+      }
+      if (v > bs) { bs = v; bd = d; }
+    }
+    score[j] = bs; best[j] = bd;
+  }
+  // тонкие гребни: максимум поперёк своего направления
+  const hi = +(opts.roadHi || 3.2), lo = +(opts.roadLo || 2.0), ridge = new Uint8Array(N);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const j = y * W + x, v = score[j]; if (v < lo) continue;
+    const [px, py] = dirs[best[j]].p;
+    if (v >= score[j + py * W + px] && v >= score[j - py * W - px]) ridge[j] = v >= hi ? 2 : 1;
+  }
+  // гистерезис: от сильных к слабым соседям
+  const keep = new Uint8Array(N), q = [];
+  for (let j = 0; j < N; j++) if (ridge[j] === 2) { keep[j] = 1; q.push(j); }
+  while (q.length) { const j = q.pop(), x = j % W, y = (j / W) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const k = (y + dy) * W + x + dx; if ((dx || dy) && k >= 0 && k < N && ridge[k] && !keep[k]) { keep[k] = 1; q.push(k); } } }
+  // компоненты → самый длинный путь (два обхода в ширину), остаток — ветки
+  const seen = new Uint8Array(N), chains = [];
+  const nb = j => { const x = j % W, y = (j / W) | 0, o = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && keep[yy * W + xx]) o.push(yy * W + xx); } return o; };
+  const far = (start, inC) => { const prev = new Map([[start, -1]]), qq = [start]; let last = start; for (let i = 0; i < qq.length; i++) { const j = qq[i]; last = j; for (const k of nb(j)) if (inC.has(k) && !prev.has(k)) { prev.set(k, j); qq.push(k); } } return { last, prev }; };
+  for (let j0 = 0; j0 < N; j0++) {
+    if (!keep[j0] || seen[j0]) continue;
+    const comp = []; const qq = [j0]; seen[j0] = 1;
+    while (qq.length) { const j = qq.pop(); comp.push(j); for (const k of nb(j)) if (!seen[k]) { seen[k] = 1; qq.push(k); } }
+    if (comp.length * wm < 20) continue;
+    let rest = new Set(comp);
+    for (let it = 0; it < 6 && rest.size * wm >= 20; it++) {
+      const a = far(rest.values().next().value, rest).last, { last: b, prev } = far(a, rest);
+      const path = []; for (let j = b; j !== -1; j = prev.get(j)) path.push(j);
+      if (path.length * wm < 20) break;
+      chains.push(path.map(j => [j % W + 0.5, ((j / W) | 0) + 0.5]));
+      path.forEach(j => rest.delete(j));
+      // соседей пути тоже убираем — иначе «двойники» рядом с осью
+      path.forEach(j => nb(j).forEach(k => rest.delete(k)));
+    }
+  }
+  // склейка разрывов: концы ближе 25 м, направления сходятся (< 35°)
+  const gap = 25 / wm, dirAt = (c, end) => { const n = Math.min(c.length - 1, Math.max(2, Math.round(10 / wm))); const [a, b] = end ? [c[c.length - 1 - n], c[c.length - 1]] : [c[n], c[0]]; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < chains.length; i++) for (let k = 0; k < chains.length; k++) {
+      if (i === k) continue;
+      for (const ei of [true, false]) for (const ek of [true, false]) {
+        const A = chains[i], B = chains[k], pa = ei ? A[A.length - 1] : A[0], pb = ek ? B[B.length - 1] : B[0];
+        const dd = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]); if (dd > gap) continue;
+        const da = dirAt(A, ei), db = dirAt(B, ek);
+        if (-(da[0] * db[0] + da[1] * db[1]) < Math.cos(35 * Math.PI / 180)) continue;   // смотрят навстречу
+        if (dd > 2) { const cx = (pb[0] - pa[0]) / dd, cy = (pb[1] - pa[1]) / dd; if (da[0] * cx + da[1] * cy < 0.6) continue; }
+        const a2 = ei ? A : A.slice().reverse(), b2 = ek ? B.slice().reverse() : B;
+        chains[i] = a2.concat(b2); chains.splice(k, 1); merged = true; break outer;
+      }
+    }
+  }
+  const minLen = +(opts.minRoadM || 100), lines = [], cnt = { road: 0, cut: 0, len: 0, drop: 0 };
+  // отсев: узкие озёра и протоки (линия у воды), ряды вагончиков и края на площадке (обе стороны — грунт),
+  // обочины и канавы рядом с дорогой (параллельно более сильной линии ближе 15 м — остаётся одна)
+  const wr = Math.max(1, Math.round(4 / wm)), nearW = _satBox(Float32Array.from(lab, v => (v === SATC.WATER ? 1 : 0)), W, H, wr);
+  const at = (x, y) => Math.min(H - 1, Math.max(0, y | 0)) * W + Math.min(W - 1, Math.max(0, x | 0));
+  const len = c => { let L = 0; for (let i = 1; i < c.length; i++) L += Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]); return L * wm; };
+  const cand = chains.map(c => {
+    let sc = 0, w = 0, w2 = 0, w1 = 0, bare = 0, cbare = 0, dark = 0, lowz = 0, corr = 0, emb = 0;
+    c.forEach(([x, y]) => { const j = at(x, y); sc += score[j]; if (nearW[j] > 0.05) w++;
+      const d = dirs[best[j]], px = d.p[0] * off, py = d.p[1] * off, s1 = at(x + px, y + py), s2 = at(x - px, y - py);
+      if (lab[s1] === SATC.BARE && lab[s2] === SATC.BARE) bare++;
+      if (nearW[s1] > 0.3 && nearW[s2] > 0.3) w2++;                    // вода по обе стороны — протока между плёсами
+      if (nearW[s1] > 0.3 || nearW[s2] > 0.3) w1++;                    // вода с одной стороны — берег
+      if (lab[j] === SATC.BARE) cbare++;
+      if (rough && DF.ok[j]) { if (Math.min(rough[s1], rough[s2]) > rough[j] + 0.15) corr++; if (z[j] > Math.max(z[s1], z[s2]) + 0.25) emb++; }
+      const dk = Ls[j] < Ls[s1] && Ls[j] < Ls[s2]; if (dk) dark++;
+      if (dk && z && DF.ok[j] && z[j] < Math.min(z[s1], z[s2]) - 0.2) lowz++; });   // тёмное и ниже сторон — канава, ручей, узкое озеро
+    const n = c.length;
+    return { c, L: len(c), sc: sc / n, water: w / n, water2: w2 / n, water1: w1 / n, bare: bare / n, cbare: cbare / n, dark: dark / n, lowz: lowz / n, corr: corr / n, emb: emb / n };
+  }).filter(o => {
+    const bad = o.L < minLen || o.water2 > 0.3 || o.bare > 0.6 || o.lowz > 0.4 || (o.dark > 0.7 && o.water > 0.3)
+      // тёмная полоса — дорога, только если это насыпь или гладкий коридор в лесу (иначе канава, протока, тень)
+      || (o.dark > 0.6 && (rough ? o.corr + o.emb < 0.35 : o.water > 0.1))
+      // вдоль берега — только с открытым грунтом на оси (прибрежная трава и сплавина — не дорога)
+      || (o.water1 > 0.5 && o.cbare < 0.3);
+    if (bad && o.L >= minLen) cnt.drop++;
+    return !bad;
+  }).sort((a, b) => b.sc * (1 + b.cbare) - a.sc * (1 + a.cbare));   // главнее — сильнее отличие от сторон и грунт на оси (полотно, а не обочина)
+  const acc = [], pr = (opts.roadPar || 9) / wm, occ = new Uint8Array(N);
+  cand.forEach(o => {
+    let near = 0; o.c.forEach(([x, y]) => { if (occ[at(x, y)]) near++; });
+    if (!opts.roadNoPar && near > o.c.length * 0.5) { cnt.drop++; return; }
+    acc.push(o);
+    const R = Math.ceil(pr); o.c.forEach(([x, y], i) => { if (i % 2) return; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) if (dx * dx + dy * dy <= R * R) { const xx = (x | 0) + dx, yy = (y | 0) + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) occ[yy * W + xx] = 1; } });
+  });
+  acc.forEach(({ c, L }) => {
+    // зелёный коридор с гладким рельефом в лесу — просека; иначе дорога
+    let g = 0, n = 0, inF = 0; c.forEach(([x, y]) => { const j = (y | 0) * W + (x | 0); g += Es[j]; n++; const d = dirs[best[j]], px = d.p[0] * off, py = d.p[1] * off;
+      const s1 = (((y | 0) + py) * W + (x | 0) + px), s2 = (((y | 0) - py) * W + (x | 0) - px); if (lab[s1] === SATC.FOREST && lab[s2] === SATC.FOREST) inF++; });
+    const cls = g / n > F.eT * 0.85 && inF > n * 0.6 ? 'cutline' : 'road_dirt';
+    let pts = _satDP(c, Math.max(0.8, 1.5 / wm)); if (pts.length > 2) pts = _satChaikinLine(pts);
+    lines.push({ pts, cls, len: Math.round(L), w: null });
+    if (cls === 'cutline') cnt.cut++; else cnt.road++; cnt.len += L;
+  });
+  return { lines, info: { roads: cnt.road, cutlines: cnt.cut, km: +(cnt.len / 1000).toFixed(2), dropped: cnt.drop, sL: +sL.toFixed(1) } };
+}
+function _satChaikinLine(p) { const o = [p[0]]; for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } o.push(p[p.length - 1]); return o; }
 // связные области меньше порога своего класса перекрашиваются в самый частый соседний класс
 function _satAbsorbSmall(lab, W, H, minPx) {
   for (let pass = 0; pass < 2; pass++) {
@@ -389,7 +531,14 @@ function satImageToFeatures(rgba, w, h, mpp, toLL, opts = {}) {
   const C = opts.topo ? topoClassify(rgba, w, h, Object.assign({ mpp }, opts)) : satClassify(rgba, w, h, mpp, opts);
   // классы: для топокарты луга нет, «открытый грунт» → пески
   const asked = opts.classes || [1, 2, 3, 4, 5];
-  const want = opts.topo ? [1, 2, 5].filter(c => asked.includes(c)).concat(asked.includes(4) ? [6] : []) : asked, feats = [];
+  const want = (opts.topo ? [1, 2, 5].filter(c => asked.includes(c)).concat(asked.includes(4) ? [6] : []) : asked).filter(c => c !== SATC.ROAD), feats = [];
+  // дороги и просеки — линиями по оси (только по снимку, не по топокарте)
+  if (!opts.topo && asked.includes(SATC.ROAD) && C.F) {
+    const R = satRoads(C, opts);
+    R.lines.forEach(ln => feats.push({ type: 'Feature', properties: { _sit: ln.cls, _src: 'снимок', _base: opts.baseName || '', name: '', 'ширина_м': ln.w },
+      geometry: { type: 'LineString', coordinates: ln.pts.map(([x, y]) => toLL(x * C.k, y * C.k)) } }));
+    C.info.roads = R.info;
+  }
   want.forEach(cls => {
     satVectorize(C.lab, C.W, C.H, cls).forEach(p => {
       const ll = r => { const o = r.map(([x, y]) => toLL(x * C.k, y * C.k)); o.push(o[0]); return o; };
