@@ -73,8 +73,8 @@ async function osmMask(bbox) {
 }
 
 // ── очистка растра: src → dst (тот же формат/сетка), статистика ──
-async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, log, onProgress, extra }) {
-  onProgress && onProgress(null, 'Убираю лес и постройки с поверхности…');
+async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, log, onProgress, extra, signal }) {
+  onProgress && onProgress(0, 'OpenStreetMap: лес и здания…');
   const osm = await osmMask(bbox).catch(() => ({ features: [] }));
   const dir = path.dirname(dst), mf = path.join(dir, 'ground_osm.geojson'), pf = path.join(dir, 'ground_params.json');
   const feats = (CFG.areas.features || []).filter(f => f && f.geometry);
@@ -86,7 +86,17 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   fs.writeFileSync(mf, JSON.stringify({ type: 'FeatureCollection', features: (osm.features || []).concat(exAdd) }));
   fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf, canopy_step: extra && extra.canopy_step != null && isFinite(+extra.canopy_step) ? Math.max(0, Math.min(30, +extra.canopy_step)) : null,
     areas_add: feats.filter(f => (f.properties || {}).mode !== 'skip'), areas_skip: feats.filter(f => (f.properties || {}).mode === 'skip') }));
-  const r = await exec(python, [path.join(__dirname, 'ground_filter.py'), pf], { env, timeout: 900000, maxBuffer: 16 * 1024 * 1024 });
+  // запуск с чтением хода (stderr: PROGRESS <pct> <текст>) — проценты в окне расчёта
+  const r = await new Promise((resolve, reject) => {
+    const ch = require('child_process').spawn(python, [path.join(__dirname, 'ground_filter.py'), pf], { env, signal: signal || undefined });
+    let out = '', err = '', buf = '';
+    const tm = setTimeout(() => { try { ch.kill(); } catch (e) {} }, 900000);
+    ch.stdout.on('data', d => { out += d; });
+    ch.stderr.on('data', d => { buf += d; const ls = buf.split(/\r?\n/); buf = ls.pop();
+      ls.forEach(l => { const m = /^PROGRESS (\d+) (.*)$/.exec(l); if (m) { if (onProgress) onProgress(+m[1], m[2]); } else err += l + '\n'; }); });
+    ch.on('error', e => { clearTimeout(tm); reject(e); });
+    ch.on('close', code => { clearTimeout(tm); if (code === 0) resolve({ stdout: out, stderr: err }); else { const e = new Error(err.split('\n').filter(Boolean).pop() || 'ground_filter: код ' + code); e.stderr = err; reject(e); } });
+  });
   const line = String(r.stdout || '').trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop();
   const st = line ? JSON.parse(line) : {};
   st.osm_note = osm.skipped || (osm.miss ? 'OSM недоступен — маска только по рельефу' : '');

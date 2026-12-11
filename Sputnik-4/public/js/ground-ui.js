@@ -137,11 +137,16 @@ async function groundShowMask() {
   if (!bbox) { toast('Сначала выберите область выгрузки', 'err'); return; }
   const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
   if (km2 > 400) { toast(`Область ${Math.round(km2)} км² — для показа не больше 400 км²`, 'warn'); return; }
-  GR.busy = true; _grRe();
+  GR.busy = true; _grRe(); let sse = null;
   const say = t => { const e = document.getElementById('gr-st'); if (e) e.textContent = '⏳ ' + t; };
   try {
     const areas = await groundAreasFor(bbox, say);
     say('Загружаю рельеф и ищу лес и постройки…');
+    // ход расчёта с сервера (SSE flood_progress): полоса и проценты
+    sse = new EventSource(`${location.origin}/api/events?aux=1`);
+    sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type !== 'flood_progress' && !(d.type === 'dem_progress' && !d.job)) return;
+      const el = document.getElementById('gr-st'); if (!el) return; const p = Math.max(0, Math.min(100, +d.pct || 0));
+      el.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:6px;background:var(--bd);border-radius:3px;overflow:hidden"><div style="width:${p}%;height:100%;background:#16a34a;transition:width .3s"></div></div><b>${p}%</b></div><div>⏳ ${esc(d.text || '')}</div>`; } catch (x) {} };
     const r = await fetch(`${API}/dem/ground-mask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bbox, areas }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'ошибка');
@@ -157,7 +162,7 @@ async function groundShowMask() {
     toast(j.features && j.features.length ? `🌲 Убрано будет — зелёной заливкой (${j.features.length} контуров)${nf ? `; лес по подложке — пунктиром (${nf})` : ''}`
       : nf ? `🌲 Лес по подложке найден (пунктир, ${nf} контуров), но в рельефе крон нет — срезать нечего` : '🌲 В области лес и постройки не найдены', 'ok');
   } catch (e) { toast('Не получилось: ' + e.message, 'err'); }
-  finally { GR.busy = false; _grRe(); }
+  finally { if (sse) sse.close(); GR.busy = false; _grRe(); }
 }
 // сравнение со съёмкой: «как снято» против очищенного
 function groundCompareHtml(g) {

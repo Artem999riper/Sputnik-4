@@ -29,6 +29,8 @@ gdal.UseExceptions()
 
 WINDOWS_M = (6.0, 12.0, 24.0, 40.0)   # окна открытия: кусты → кроны → группы деревьев → здания
 DH0, SLOPE, DH_MAX = 0.3, 0.15, 3.0   # порог «не земля» = DH0 + SLOPE·окно, не больше DH_MAX
+BLD_WINDOWS_M = (80.0, 160.0)         # крупные строения (цеха, резервуары, склады) — больше окна 40 м
+BLD_DH, BLD_WALL, BLD_WALLFRAC = 2.0, 1.2, 0.5   # выше земли на 2 м, стена — уклон ≥ 1,2 (50°), стен ≥ половины края
 HIGH, DENS_R, DENS = 2.0, 15.0, 0.30  # «щётка»: доля ячеек выше открытия на HIGH м в радиусе DENS_R м
 BUF = {'forest': 10.0, 'scrub': 6.0, 'building': 5.0, 'urban': 0.0}
 CANOPY_STEP = 2.5                     # м: контур леса по снимку срезается, если кроны у края выше земли снаружи
@@ -93,14 +95,15 @@ def _dil_bool(b, rx, ry):
     return _box_mean(b, max(rx, 0), max(ry, 0)) > 0
 
 
-def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None):
+def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None, prog=None):
     """Z (float, NaN — пусто) → (removed bool, mask bool). mask_ext — заданная маска (OSM/вручную)."""
     valid = np.isfinite(Z)
     surf = np.where(valid, Z, np.nan)
     nonground = np.zeros(Z.shape, bool)
     prev = 0.0
     O = surf
-    for w in WINDOWS_M:
+    for iw, w in enumerate(WINDOWS_M):
+        if prog: prog(0.5 * iw / len(WINDOWS_M), f'кроны и крыши: окно {int(w)} м')
         rx, ry = max(1, int(round(w / 2 / dx))), max(1, int(round(w / 2 / dy)))
         O = _open(surf, rx, ry)
         dh = min(DH_MAX, DH0 + SLOPE * w)
@@ -110,6 +113,14 @@ def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None):
         prev = w
     mask = mask_ext.copy()
     if auto:
+        # крупные строения: объекты выше открытия большим окном, у которых край — отвесные стены
+        # (у холма, бровки, насыпи дороги склон пологий — не трогаем); убираются целиком
+        if prog: prog(0.55, 'крупные строения (стены)')
+        bld = _buildings(Z, valid, dx, dy)
+        if prog: prog(0.9, '«щётка» крон')
+        if bld is not None and bld.any():
+            nonground |= bld
+            mask |= _dil_bool(bld, max(1, int(round(3 / dx))), max(1, int(round(3 / dy))))
         with np.errstate(invalid='ignore'):
             high = valid & np.isfinite(O) & (Z - O > HIGH)
         rx, ry = max(1, int(round(DENS_R / dx))), max(1, int(round(DENS_R / dy)))
@@ -119,6 +130,60 @@ def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None):
     # измеренная у опушки (_conf_with_canopy), — без «срезать всё и достроить по краям»
     mask &= ~skip
     return nonground & mask & valid, mask
+
+
+def _label(m):
+    """связные области (8-соседство) маски → массив номеров (0 — фон), без scipy: объединение множеств."""
+    H, W = m.shape
+    idx = np.flatnonzero(m.ravel())
+    if not idx.size: return np.zeros(m.shape, np.int32), 0
+    parent = {int(i): int(i) for i in idx}
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    mr = m.ravel()
+    for i in idx:
+        i = int(i); y, x = divmod(i, W)
+        for dy_, dx_ in ((-1, -1), (-1, 0), (-1, 1), (0, -1)):
+            yy, xx = y + dy_, x + dx_
+            if 0 <= yy < H and 0 <= xx < W:
+                j = yy * W + xx
+                if mr[j]:
+                    a, b = find(i), find(j)
+                    if a != b: parent[a] = b
+    lab = np.zeros(H * W, np.int32); roots = {}
+    for i in idx:
+        r = find(int(i)); lab[i] = roots.setdefault(r, len(roots) + 1)
+    return lab.reshape(m.shape), len(roots)
+
+
+def _buildings(Z, valid, dx, dy):
+    """крупные строения: выше открытия окном 80/160 м на BLD_DH и с отвесными стенами по краю."""
+    zf = np.where(valid, Z, np.nan)
+    if not valid.any(): return None
+    fill = np.where(valid, Z, np.nanmedian(zf))
+    gy, gx = np.gradient(fill, dy, dx); steep = np.hypot(gx, gy) >= BLD_WALL
+    steep1 = _dil_bool(steep, 1, 1)
+    out = np.zeros(Z.shape, bool)
+    for w in BLD_WINDOWS_M:
+        rx, ry = max(1, int(round(w / 2 / dx))), max(1, int(round(w / 2 / dy)))
+        O = _open(zf, rx, ry)
+        with np.errstate(invalid='ignore'):
+            cand = valid & np.isfinite(O) & (zf - O > BLD_DH) & ~out
+        if cand.sum() < 10: continue
+        if cand.sum() > 3_000_000: continue   # слишком много — это не строения, а рельеф
+        lab, n = _label(cand)
+        if not n: continue
+        ero = _box_mean(cand, 1, 1) > 0.999
+        edge = cand & ~ero
+        cnt = np.bincount(lab.ravel(), minlength=n + 1)
+        ecnt = np.bincount(lab[edge], minlength=n + 1)
+        scnt = np.bincount(lab[edge & steep1], minlength=n + 1)
+        ok = (cnt * dx * dy >= 50) & (ecnt > 0) & (scnt >= BLD_WALLFRAC * np.maximum(ecnt, 1))
+        ok[0] = False
+        out |= ok[lab]
+    return out
 
 
 def _geom_list(fc_or_list):
@@ -208,6 +273,11 @@ def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy, step_min=None):
     return (Hc if np.isfinite(Hc).any() else None), drop, int((lab > 0).sum()), (round(float(np.median(steps)), 2) if steps else None), step_min
 
 
+def _prog(pct, text):
+    """ход расчёта для сервера (ground.js читает stderr): PROGRESS <0–100> <текст>"""
+    print(f'PROGRESS {int(pct)} {text}', file=sys.stderr, flush=True)
+
+
 def _cell_m(ds):
     gt = ds.GetGeoTransform()
     srs = osr.SpatialReference(wkt=ds.GetProjection()) if ds.GetProjection() else None
@@ -246,17 +316,21 @@ def run(p):
     removed_all = np.zeros((rows, cols), bool)
     mask_all = np.zeros((rows, cols), bool)
 
-    rmax = int(math.ceil(max(WINDOWS_M) / 2 / min(dx, dy))) * 2 + int(math.ceil(DENS_R / min(dx, dy))) + 8
+    rmax = int(math.ceil(max(WINDOWS_M + BLD_WINDOWS_M) / 2 / min(dx, dy))) * 2 + int(math.ceil(DENS_R / min(dx, dy))) + 8
     B = 2048
     nvalid = 0
+    nblk = ((rows + B - 1) // B) * ((cols + B - 1) // B); iblk = 0
+    _prog(3, 'поиск крон, крыш и строений')
     for r0 in range(0, rows, B):
         for c0 in range(0, cols, B):
+            iblk += 1; _prog(3 + 62 * (iblk - 1) / max(1, nblk), f'поиск крон, крыш и строений: участок {iblk} из {nblk}')
             r1, c1 = min(rows, r0 + B), min(cols, c0 + B)
             a0, b0, a1, b1 = max(0, r0 - rmax), max(0, c0 - rmax), min(rows, r1 + rmax), min(cols, c1 + rmax)
             Z = band.ReadAsArray(b0, a0, b1 - b0, a1 - a0).astype(np.float32)
             bad = (Z <= -9990) | (np.isclose(Z, nd) if nd is not None else False) | ~np.isfinite(Z)
             Z[bad] = np.nan
-            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False)
+            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False,
+                                prog=lambda f, t: _prog(3 + 62 * ((iblk - 1) + f) / max(1, nblk), t + (f' (участок {iblk} из {nblk})' if nblk > 1 else '')))
             sl = (slice(r0 - a0, r0 - a0 + (r1 - r0)), slice(c0 - b0, c0 - b0 + (c1 - c0)))
             Zc, rc = Z[sl], rem[sl]
             removed_all[r0:r1, c0:c1] = rc; mask_all[r0:r1, c0:c1] = msk[sl]
@@ -268,7 +342,9 @@ def run(p):
     filled_bad = 0
     dh = []
     if nrem:
+        _prog(68, 'достраиваю землю под убранным')
         gdal.FillNodata(db, None, max(10, int(FILL_M / min(dx, dy))), 0)
+        _prog(80, 'сглаживание')
         db.FlushCache()
         # сглаживание заполненного (IDW даёт «звёзды»), не выше поверхности, исходные пустоты — пусто
         for r0 in range(0, rows, 512):   # полосами по 512 строк — память не растёт с шириной
@@ -301,6 +377,7 @@ def run(p):
     #   2) где таких отметок мало (сплошной полог) — из поверхности вычитается высота леса у опушки (H).
     #   Отметки земли остаются как есть (высота леса в просветах больше не вычитается).
     gap_n = 0; gap_share = 0.0
+    if conf is not None: _prog(88, 'лес по подложке: отметки земли и высота у опушки')
     if conf is not None:
         thr = step_used if step_used is not None else CANOPY_STEP
         fin = np.isfinite(conf); yy, xx = np.nonzero(fin)
@@ -357,6 +434,7 @@ def run(p):
         mt = drv.Create(p['mask_tif'], cols, rows, 1, gdal.GDT_Byte, ['COMPRESS=LZW'])
         mt.SetGeoTransform(src.GetGeoTransform()); mt.SetProjection(src.GetProjection())
         mt.GetRasterBand(1).WriteArray(removed_all.astype(np.uint8)); mt = None
+    _prog(95, 'контуры убранного')
     if p.get('mask_out'):
         _polygonize(removed_all, src, dx, dy, p['mask_out'])
     dst = None

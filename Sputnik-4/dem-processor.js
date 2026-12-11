@@ -505,7 +505,7 @@ async function _sampleElevationsAtPoints(points, opts = {}) {
     let groundSt = null;
     if (GROUND.groundWanted(opts.ground)) try {
       const gT = path.join(tmpDir, 'ground.tif');
-      groundSt = await GROUND.groundify({ src: clipped, dst: gT, bbox: { minLat, maxLat, minLng, maxLng }, python: _pythonExe, env: gdalEnv(), exec: execFileP });
+      groundSt = await GROUND.groundify({ src: clipped, dst: gT, bbox: { minLat, maxLat, minLng, maxLng }, python: _pythonExe, env: gdalEnv(), exec: execFileP, signal: _sig() });
       srcPath = gT.replace(/\\/g, '/');
     } catch (e) { console.error('[ground]', String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); }
     const ptsJson = JSON.stringify(points.map(p => [p.lat, p.lng]));
@@ -1269,7 +1269,8 @@ ds.FlushCache(); ds=None; print('GEOID_OK')
       onProgress && onProgress(62, 'Убираю лес и постройки с поверхности рельефа…');
       const gT = path.join(tmpDir, 'dem_ground.tif');
       groundMask = path.join(tmpDir, 'ground_mask.geojson'); groundMaskTif = path.join(tmpDir, 'ground_mask.tif');
-      groundSt = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log, extra: groundAreas });
+      groundSt = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log, extra: groundAreas, signal: _sig(),
+        onProgress: (p, t) => onProgress && onProgress(62 + Math.round(p * 0.07), `Лес и постройки: ${t} (${p}%)`) });
       rawTif = demTif; demTif = gT;
     } catch (e) { if (e.message === CANCEL_MSG) throw e; log.push('Очистка от леса/построек не удалась: ' + String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); groundSt = null; groundMask = groundMaskTif = null; }
     return { demTif, usedRes, geoid: geoidOk, rawTif, ground: groundSt, groundMask, groundMaskTif };

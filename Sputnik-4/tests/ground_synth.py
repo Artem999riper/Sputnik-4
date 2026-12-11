@@ -27,6 +27,12 @@ dsm[forest] += canopy[forest]; cls[forest] = 1
 # дом
 house = (xx > 300) & (xx < 330) & (yy > 300) & (yy < 330)
 dsm[house] += 8; cls[house] = 2
+# цех 90 × 60 м высотой 12 м и насыпь дороги (2 м, верх 10 м, откосы 1:1,5) — цех убрать, насыпь оставить
+plant = (xx > 120) & (xx < 210) & (yy > 120) & (yy < 180)
+dsm[plant] += 12; cls[plant] = 6
+d_emb = np.abs(yy - 260.0)
+emb = np.clip(2 - np.maximum(0, d_emb - 5) / 1.5, 0, 2) * ((xx > 60) & (xx < 560))
+ground += emb; dsm += emb; cls[(emb > 0) & (cls == 0)] = 7
 # кусты 2 м пятнами в тундре
 for _ in range(60):
     cx, cy = rng.uniform(100, 500), rng.uniform(800, 1150)
@@ -70,6 +76,8 @@ out = {'stats': st,
        'tundra_changed_pct': round(100 * float((np.abs(g - dsm)[(cls == 0) & inner] > 0.05).mean()), 2),
        'forest_before': err(cls == 1, dsm), 'forest_after': err(cls == 1, g),
        'house_before': err(cls == 2, dsm), 'house_after': err(cls == 2, g),
+       'plant_before': err(cls == 6, dsm), 'plant_after': err(cls == 6, g),
+       'emb_changed_max': round(float(np.abs(g - dsm)[(cls == 7) & inner].max()), 3),
        'shrub_after': err(cls == 3, g), 'dense_before': err(cls == 4, dsm), 'dense_after': err(cls == 4, g),
        'mask_polys': len(json.load(open(os.path.join(d, 'm.geojson')))['features'])}
 print(json.dumps(out, ensure_ascii=False))

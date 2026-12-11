@@ -13,6 +13,8 @@ test('фильтр земли: лес и дом срезаны, тундра и 
   assert.ok(r.forest_before.mean > 2 && Math.abs(r.forest_after.mean) < 0.5, `лес: было ${r.forest_before.mean} м, стало ${r.forest_after.mean} м`);
   assert.ok(r.forest_after.p90 < 1, 'лес: 90 % точек ближе 1 м к земле');
   assert.ok(Math.abs(r.house_after.mean) < 0.5, `дом: ${r.house_after.mean} м`);
+  assert.ok(r.plant_before.mean > 10 && Math.abs(r.plant_after.mean) < 0.5, `цех 90×60 м (больше окна 40 м) убран целиком: было ${r.plant_before.mean}, стало ${r.plant_after.mean} м`);
+  assert.ok(r.emb_changed_max < 0.1, 'насыпь дороги (пологие откосы) не тронута: ' + r.emb_changed_max);
   assert.ok(r.stats.pct > 1 && r.stats.dh_mean > 5, 'статистика убранного');
   assert.ok(r.mask_polys > 0, 'контуры убранного для карты');
 });
