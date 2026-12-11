@@ -92,6 +92,18 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
     for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) { const i = ((y * k + dy) * w + x * k + dx) * 4; if (rgba[i + 3] < 128) continue; r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; n++; }
     const j = y * W + x; if (n) { R[j] = r / n; G[j] = g / n; B[j] = b / n; valid[j] = 1; }
   }
+  // мелкая фактура по ИСХОДНЫМ пикселям (окно ~5 м): кроны дают «зерно» даже в тени, вода гладкая —
+  // на рабочей сетке 2 м и в окне 8 м это зерно теряется (тёмный хвойный лес принимался за воду и болото)
+  const FT = new Float32Array(W * H);
+  {
+    const Ln = new Float32Array(w * h), Ln2 = new Float32Array(w * h);
+    for (let i = 0, q = 0; i < w * h; i++, q += 4) { const v = (rgba[q] + rgba[q + 1] + rgba[q + 2]) / 3; Ln[i] = v; Ln2[i] = v * v; }
+    const rf = Math.max(1, Math.round(2 / mpp)), a1 = _satBox(Ln, w, h, rf), a2 = _satBox(Ln2, w, h, rf);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let s = 0; for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) { const i = (y * k + dy) * w + x * k + dx; s += Math.sqrt(Math.max(0, a2[i] - a1[i] * a1[i])); }
+      FT[y * W + x] = s / (k * k);
+    }
+  }
   const N = W * H, L = new Float32Array(N), L2 = new Float32Array(N), EXG = new Float32Array(N), CH = new Float32Array(N);
   for (let j = 0; j < N; j++) { const s = R[j] + G[j] + B[j] + 1; L[j] = s / 3; L2[j] = L[j] * L[j]; EXG[j] = (2 * G[j] - R[j] - B[j]) / s; const mx = Math.max(R[j], G[j], B[j]), mn = Math.min(R[j], G[j], B[j]); CH[j] = (mx - mn) / (mx + 1); }
   const rs = Math.max(1, Math.round(4 / wm)), rt = Math.max(1, Math.round(8 / wm));
@@ -103,6 +115,8 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   for (let j = 0; j < N; j++) if (valid[j]) { hL[Math.min(255, Ls[j] | 0)]++; hT[Math.min(255, TX[j] | 0)]++; nv++; }
   if (!nv) return { lab: new Uint8Array(N), W, H, k, mpp: wm, info: {} };
   const p50 = _satPct(hL, nv, 0.5), p97 = _satPct(hL, nv, 0.97), t50 = _satPct(hT, nv, 0.5);
+  const hF = new Uint32Array(256); for (let j = 0; j < N; j++) if (valid[j]) hF[Math.min(255, FT[j] | 0)]++;
+  const f50 = Math.max(4, _satPct(hF, nv, 0.5)), ftW = Math.max(4, f50 * +(opts.ftW || 0.6)), ftF = Math.max(5, f50 * +(opts.ftF || 0.8));   // вода — гладкая, лес — зернистый
   // рельеф (если дан): высота над основанием и шероховатость — вода и болото низко и гладко, лес выше
   const DF = _satDemFeat(opts.dem, W, H, wm);
   // вода: тёмное и гладкое; порог — Оцу по тёмной части гистограммы, не выше 60 % медианы.
@@ -119,10 +133,10 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   const tall = j => DF && DF.ok[j] && (DF.hrel[j] >= HF || DF.rough[j] >= RF);
   let nShadow = 0;
   for (let j = 0; j < N; j++) { if (!valid[j]) continue; // тёмная вода; мутная бурая речная вода — «незелёная», насыщенная, гладкая и темнее середины снимка
-    const dark = (Ls[j] < tw && TX[j] < texW * (DF ? 1.5 : 1) && Es[j] < (DF ? 0.2 : 0.1)) || (Es[j] < -0.015 && Cs[j] > 0.14 && Ls[j] < p50 * 0.9 && TX[j] < texW * 2.5)
+    const dark = ((Ls[j] < tw && TX[j] < texW * (DF ? 1.5 : 1) && Es[j] < (DF ? 0.2 : 0.1)) || (Es[j] < -0.015 && Cs[j] > 0.14 && Ls[j] < p50 * 0.9 && TX[j] < texW * 2.5)) && FT[j] < ftW * 1.6
       // с рельефом: темноватое и совсем ровное у основания — тоже вода (края озёр, заросшие плёсы)
       || (DF && DF.ok[j] && Ls[j] < tw * 1.2 && DF.rough[j] < 0.12 && DF.hrel[j] < 0.5);
-    if (dark && low(j)) { lab[j] = SATC.WATER; continue; }
+    if (dark && low(j) && FT[j] < ftW) { lab[j] = SATC.WATER; continue; }
     if (dark) nShadow++;   // тёмное, но высоко/шероховато — тень в лесу, не вода
     hE[Math.max(0, Math.min(255, Math.round((Es[j] + 0.2) * 400)))]++; hS[Math.min(255, Ls[j] | 0)]++; ns++; }
   // лес: зелёное и не светлое; порог зелёности — Оцу по суше, но не ниже 0,035
@@ -134,8 +148,9 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
     if (!valid[j]) continue;
     if (lab[j] === SATC.WATER) { nW++; continue; }
     if (Ls[j] > bareT && Cs[j] < 0.22) { lab[j] = SATC.BARE; nB++; continue; }
-    // с рельефом: высоко или шероховато — лес (тёмная хвоя «незелёная» и раньше уходила в болото)
-    if (tall(j)) { lab[j] = SATC.FOREST; nF++; continue; }
+    // с рельефом: высоко или шероховато — лес (тёмная хвоя «незелёная» и раньше уходила в болото);
+    // по снимку: тёмное и зернистое (кроны) — тоже лес, даже если рельеф сглажен
+    if (tall(j) || (FT[j] > ftF && Ls[j] <= sMed * 1.05)) { lab[j] = SATC.FOREST; nF++; continue; }
     if (Es[j] > eT) {
       // тёмная зелень — лес; яркая — луг/пойма; с рельефом: зелёное, но низко и гладко — не лес
       if (Ls[j] <= sMed * 1.05 || TX[j] > t50 * 1.4) {
@@ -162,7 +177,7 @@ function satClassify(rgba, w, h, mpp, opts = {}) {
   const minPx = { 1: (opts.minWaterM2 || 300), 2: (opts.minForestM2 || 2500), 3: (opts.minMeadowM2 || 2500), 4: (opts.minBareM2 || 600), 5: (opts.minBogM2 || 5000), 0: 2500 };
   for (const c in minPx) minPx[c] = Math.max(2, minPx[c] / (wm * wm));
   _satAbsorbSmall(lab, W, H, minPx);
-  return { lab, W, H, k, mpp: wm, F: { Ls, Es, TX, DF, valid, eT }, info: { tw, eT: +eT.toFixed(3), bareT, dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
+  return { lab, W, H, k, mpp: wm, F: { Ls, Es, TX, FT, DF, valid, eT }, info: { tw, eT: +eT.toFixed(3), bareT, f50: +f50.toFixed(1), dem: !!DF, shadow: nShadow, share: { water: nW / nv, forest: nF / nv, meadow: nM / nv, bare: nB / nv, bog: nO / nv } } };
 }
 // ── дороги и просеки: узкие (3–20 м) длинные полосы, отличающиеся от земли по ОБЕ стороны ──
 // Для каждой ячейки и 8 направлений: среднее по отрезку ~30 м вдоль направления и по двум параллельным

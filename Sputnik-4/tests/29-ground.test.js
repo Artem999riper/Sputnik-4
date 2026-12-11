@@ -107,3 +107,21 @@ test('дороги по снимку: узкая длинная полоса —
   assert.strictEqual(roadL[0].properties._sit, 'road_dirt', 'светлая полоса — дорога, не просека');
   assert.ok(!lines.some(f => f.geometry.coordinates.some(([x, y]) => Math.abs(-y - 220) < 8 && x > 80 && x < 320)), 'узкое озеро — не дорога');
 });
+
+test('снимок без рельефа: тёмный зернистый лес (кроны) — не вода и не болото, гладкая вода — вода', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/sat-classify.js']);
+  const w = 240, h = 160, rgba = new Uint8ClampedArray(w * h * 4);
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4; let c;
+    if (x < 120) { const crown = ((x >> 2) + (y >> 2)) % 2 ? 85 : 30; c = [crown * 0.7 + rnd() * 10, crown + rnd() * 10, crown * 0.9 + rnd() * 10]; }   // кроны и тени между ними
+    else if (y < 80) c = [22 + rnd() * 3, 30 + rnd() * 3, 40 + rnd() * 3];        // вода — тёмная и гладкая
+    else c = [110 + rnd() * 8, 115 + rnd() * 8, 85 + rnd() * 6];                   // открытое
+    rgba[i] = c[0]; rgba[i + 1] = c[1]; rgba[i + 2] = c[2]; rgba[i + 3] = 255;
+  }
+  const r = W.get('satClassify')(rgba, w, h, 1, { minWaterM2: 50, minForestM2: 50, minBogM2: 50 });
+  const at = (px, py) => r.lab[Math.floor(py / r.k) * r.W + Math.floor(px / r.k)];
+  assert.strictEqual(at(180, 40), 1, 'гладкая тёмная — вода');
+  assert.strictEqual(at(60, 80), 2, 'тёмная зернистая — лес');
+});
