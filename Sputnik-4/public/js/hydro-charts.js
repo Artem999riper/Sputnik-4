@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════
 // hydro-charts.js — читаемые графики гидравлического расчёта створа (без DOM — SVG-строки):
-//   hydroProfileChart(r, m) — поперечный профиль: земля, уровни 1/5/10 % и на день съёмки, участки
+//   hydroProfileChart(r, m) — поперечный профиль: земля, УВВ всех обеспеченностей, урез (или ≈ урез по рельефу), линия размыва, участки
 //   hydroCurveChart(m, key) — кривая Q=f(H), W=f(H) или V=f(H) с точками уровней 1–10 %
 //   hydroChartPng(svg, w, h) — PNG (для Word), в браузере
 // Крупный шрифт и сетка: рассчитаны на ширину страницы Word (~17 см) и на панель программы.
@@ -18,7 +18,7 @@
     return { list: out, step: st };
   }
   const dec = st => (st >= 1 ? 0 : st >= 0.1 ? 1 : st >= 0.01 ? 2 : 3);
-  const LV = [['1%', '#dc2626'], ['5%', '#1d4ed8'], ['10%', '#16a34a']];
+  const LV = [['1%', '#dc2626'], ['2%', '#ea580c'], ['3%', '#a16207'], ['5%', '#1d4ed8'], ['10%', '#16a34a']];
   // легенда в правом верхнем углу поля графика (подписи у близких уровней иначе налезают друг на друга)
   function legend(W, P, items, left) {
     if (!items.length) return '';
@@ -44,7 +44,11 @@
     const cid = "hcw" + (++_cid);
     const W = o.w || 1000, H = o.h || 420, P = { l: 70, r: 20, t: 34, b: 58 };
     const sec = m.section, d = (r && r.data) || {}, lv = m.levels || {}, Uv = d.Uv != null && d.Uv !== '' ? +d.Uv : null;
-    const x0 = sec[0].x, x1 = sec[sec.length - 1].x, zs = sec.map(p => p.Z).concat(Object.values(lv).map(l => l.H)).concat(Uv != null ? [Uv] : []).concat(o.zlo != null ? [o.zlo] : []);   // zlo — запас вниз (щелчки ниже дна)
+    // линия предельного размыва и ориентировочный урез (если уровень не задан — по ровной полосе воды в рельефе)
+    let scr = null; if (!o.yr) try { scr = r && r.data && typeof hyScourOf === 'function' ? hyScourOf(r) : null; } catch (e) {}
+    const Hr = scr && scr.ok && Number.isFinite(+scr.Hr) ? +scr.Hr : null;
+    const gu = Uv == null && o.guess !== false && typeof hydroGuessUrez === 'function' ? hydroGuessUrez(sec) : null;
+    const x0 = sec[0].x, x1 = sec[sec.length - 1].x, zs = sec.map(p => p.Z).concat(Object.values(lv).map(l => l.H)).concat(Uv != null ? [Uv] : []).concat(Hr != null ? [Hr] : []).concat(o.zlo != null ? [o.zlo] : []);   // zlo — запас вниз (щелчки ниже дна)
     const zmin = Math.min(...zs), zmax = Math.max(...zs), pad = Math.max(0.2, (zmax - zmin) * 0.08);
     // o.yr = [низ, верх] — точный диапазон отметок (масштаб графика промеров), иначе — по данным
     const ys = o.yr ? ticks(o.yr[0], o.yr[1], 6) : ticks(zmin - pad, zmax + pad, 6), xs = ticks(x0, x1, 8);
@@ -59,8 +63,19 @@
     (m.segments || []).forEach((g, i) => { if (m.segments.length > 1 || g.x0 > x0 + 1e-6 || g.x1 < x1 - 1e-6) [g.x0, g.x1].forEach(x => { if (x > x0 && x < x1) s += `<line x1="${X(x)}" x2="${X(x)}" y1="${P.t}" y2="${H - P.b}" stroke="#6b7280" stroke-dasharray="6 4"/>`; }); if (m.segments.length > 1) s += `<text x="${(+X(Math.max(g.x0, x0)) + +X(Math.min(g.x1, x1))) / 2}" y="${P.t + 16}" font-size="13" text-anchor="middle" fill="#4b5563">участок ${esc(g.name || i + 1)}</text>`; });
     const line = (z, c, dash) => `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(z)}" y2="${Y(z)}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/>`;
     const leg = [];
-    LV.forEach(([p, c]) => { if (lv[p]) { s += line(lv[p].H, c, '10 5'); leg.push([c, '10 5', `Уровень ${p}: ${fx(lv[p].H)} мБС`]); } });
+    LV.forEach(([p, c]) => { if (lv[p]) { s += line(lv[p].H, c, '10 5'); leg.push([c, '10 5', `УВВ ${p}: ${fx(lv[p].H)} мБС`]); } });
     if (Uv != null) { s += line(Uv, '#0891b2', '3 3'); leg.push(['#0891b2', '3 3', `Уровень в день съёмки: ${fx(Uv)} мБС`]); }
+    if (gu) {   // ≈ урез: пунктир по ширине воды и отметки урезов
+      s += `<line x1="${X(gu.xl)}" x2="${X(gu.xr)}" y1="${Y(gu.Uv)}" y2="${Y(gu.Uv)}" stroke="#0891b2" stroke-width="2" stroke-dasharray="2 4"/>`;
+      [gu.xl, gu.xr].forEach(x => { s += `<circle cx="${X(x)}" cy="${Y(gu.Uv)}" r="5" fill="#fff" stroke="#0891b2" stroke-width="2"/>`; });
+      leg.push(['#0891b2', '2 4', `≈ урез по рельефу (уровень не задан): ${fx(gu.Uv)} мБС`]);
+    }
+    if (Hr != null) {   // линия размыва — по ширине воды при наибольшем уровне
+      const top = lv['1%'] ? lv['1%'].H : Uv != null ? Uv : null; let xa = x0, xb = x1;
+      if (top != null) { const xs = []; sec.forEach((p, i) => { if (i && (sec[i - 1].Z - top) * (p.Z - top) <= 0 && sec[i - 1].Z !== p.Z) xs.push(sec[i - 1].x + (p.x - sec[i - 1].x) * (top - sec[i - 1].Z) / (p.Z - sec[i - 1].Z)); }); if (xs.length >= 2) { xa = Math.min(...xs); xb = Math.max(...xs); } }
+      s += `<line x1="${X(xa)}" x2="${X(xb)}" y1="${Y(Hr)}" y2="${Y(Hr)}" stroke="#9f1239" stroke-width="2.2" stroke-dasharray="12 4 3 4"/>`;
+      leg.push(['#9f1239', '12 4 3 4', `Линия предельного размыва Нр: ${fx(Hr)} мБС`]);
+    }
     if (o.yr) s = s.slice(0, s0) + `<clipPath id="${cid}p"><rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}"/></clipPath><g clip-path="url(#${cid}p)">${s.slice(s0)}</g>`;   // при масштабе — не вылезать за рамку
     s += legend(W, P, leg, sec[0].Z < sec[sec.length - 1].Z);
     s += `<text x="${P.l}" y="20" font-size="16" font-weight="bold" fill="#111827">Поперечный профиль створа${r && r.name ? ' — ' + esc(r.name) : ''}</text>`;

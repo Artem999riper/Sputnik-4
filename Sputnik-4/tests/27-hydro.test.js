@@ -155,7 +155,7 @@ test('графики гидравлики (профиль, кривые) и го
   const h = W.get('hyHydOf')(full);
   assert.ok(h.ok && h.levels['5%'], 'расходы по площади → уровни');
   const prof = W.get('hydroProfileChart')(full, h), q = W.get('hydroCurveChart')(h, 'Q');
-  assert.ok(/Расстояние по створу, м/.test(prof) && /Уровень 1%: 3\.80 мБС/.test(prof) && /Уровень 5%: 3\.75/.test(prof), 'профиль: оси и легенда уровней');
+  assert.ok(/Расстояние по створу, м/.test(prof) && /УВВ 1%: 3\.80 мБС/.test(prof) && /УВВ 5%: 3\.75/.test(prof), 'профиль: оси и легенда уровней');
   assert.ok(/Кривая расходов/.test(q) && /5%: Q = 3\.98 м³\/с, H = 3\.75/.test(q), 'кривая Q: легенда уровней');
   const ready = W.get('hyReady');
   let x = ready('scour'); assert.strictEqual(x.total, 2); assert.strictEqual(x.n, 1); assert.strictEqual(x.missing[0].r.id, 'b');
@@ -254,6 +254,10 @@ test('лист: подписи под профилем не теснятся, ш
   assert.deepStrictEqual([build({ h: 5000, v: 200 }).denH, build({ h: 5000, v: 200 }).denV], [5000, 200], 'масштаб задаётся');
   assert.ok(build({ h: 2000 }).warn.length === 1, 'предупреждение: не помещается на лист');
   assert.ok(!/[—–…]/.test(W.get('hydroSheetDxf')(sh)), 'в DXF только символы шрифтов AutoCAD');
+  const txt = sh.prims.filter(q => q.t === 'text').map(q => q.s).join('|');
+  assert.ok(/УВВ 1% = /.test(txt) && /УВВ 5% = /.test(txt) && /УВ \(урез\) = 5,2|УВ \(урез\) = 5\.2/.test(txt), 'на профиле листа — УВВ и урез: ' + txt.match(/УВ[^|]*/g));
+  const lvl = sh.prims.filter(q => q.t === 'line' && q.c === 'b' && Math.abs(q.y1 - q.y2) < 1e-6);
+  assert.ok(lvl.length > 5, 'линии УВВ (пунктир) на профиле');
 });
 
 test('поиск водотоков на трассе: куски трассы, пересечения с линиями стока, площадь в месте пересечения', () => {
@@ -377,4 +381,14 @@ test('глава отчёта: текст с цифрами объекта и с
   assert.ok(/Глубина наибольшего размыва составляет/.test(h) && /<!--SR-LAND-->/.test(h), 'размыв — альбомный лист');
   assert.ok(!/Плановые деформации/.test(h), 'смещение берега не считалось — раздела нет');
   assert.ok(/Расходы по ложбинам/.test(h), 'ложбины — отдельной таблицей');
+});
+
+test('ориентировочный урез по профилю: ровная полоса воды в рельефе, при съёмке дна — нет', () => {
+  const sec = []; for (let x = 0; x <= 100; x += 2) { const z = x < 30 ? 2 + (30 - x) * 0.2 : x > 70 ? 2 + (x - 70) * 0.2 : 2 + Math.sin(x) * 0.05; sec.push({ x, Z: +z.toFixed(2) }); }
+  const g = H.hydroGuessUrez(sec);
+  assert.ok(g && Math.abs(g.Uv - 2) < 0.06, 'уровень по ровной полосе: ' + JSON.stringify(g));
+  assert.ok(Math.abs(g.xl - 30) < 1.5 && Math.abs(g.xr - 70) < 1.5, 'урезы у краёв ровной полосы');
+  const v = []; for (let x = 0; x <= 100; x += 5) v.push({ x, Z: 5 - Math.max(0, 4 - Math.abs(x - 50) * 0.1) });
+  assert.strictEqual(H.hydroGuessUrez(v), null, 'V-образное дно (промеры) — урез не угадывается');
+  assert.strictEqual(H.HYDRO_QDOC, 'СП 529.1325800.2023');
 });

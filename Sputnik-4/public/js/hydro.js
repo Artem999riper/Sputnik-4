@@ -6,7 +6,7 @@
 // ═══════════════════════════════════════════════════════════
 const HY = { siteId: null, rows: [], card: null, step: 'place', normsOver: null, norms: null, mapLayer: null };
 const HY_KINDS = ['водоток', 'река', 'протока', 'ручей', 'ложбина', 'озеро', 'овраг'];
-const HY_SRC = { manual: '✏️ вручную', import: '📥 загружено', sputnik: '📡 Спутник', calc: '🧮 расчёт', estimate: '📐 оценка по карте', profile: '📈 по урезам на профиле', flowest: '≈ по линиям стока', flowauto: '🌊 по линии стока', section: '📐 из поперечника', kml: '📂 из KML' };
+const HY_SRC = { manual: '✏️ вручную', import: '📥 загружено', sputnik: '📡 Спутник', calc: '🧮 расчёт', estimate: '📐 оценка по карте', profile: '📈 по урезам на профиле', flowest: '≈ по линиям стока', flowauto: '🌊 по линии стока', guess: '≈ по рельефу (ровная полоса воды)', section: '📐 из поперечника', kml: '📂 из KML' };
 // поля размыва: ключ → [подпись, единица, подсказка]
 const HY_SCOUR_F = [
   ['Uv', 'Отметка уровня воды в створе (Ув)', 'мБС', 'На день русловой съёмки'],
@@ -211,7 +211,7 @@ function hyNormsOpen() {
       ${row('hn-k', 'k по углу разворота излучины α₀ — «угол:k» через пробел', { value: N.bank.kTable.points.map(p => p.join(':')).join(' '), source: N.bank.kTable.source }, true)}</div>`, 'hn-k-ok', 'Таблица k сверена с ВСН 163-83 / СТО (табл. 9.6)')}
     ${block('🌧', 'Максимальные расходы', qok, `<div class="hy-grid3">${row('hn-h0', 'h₀, мм', N.qmax.h0)}${row('hn-K0', 'K₀', N.qmax.K0)}${row('hn-Cv', 'Cv', N.qmax.Cv)}${row('hn-CsCv', 'Cs/Cv', N.qmax.CsCv)}${row('hn-n', 'n — редукция', N.qmax.n)}${row('hn-A1', 'A₁, км²', N.qmax.A1)}</div>
       <div class="hy-grid">${row('hn-mu', 'μ по обеспеченности — «1:0.98 2:0.98 …»', { value: Object.entries(N.qmax.mu.value).map(([p, v]) => p.replace('%', '') + ':' + v).join(' '), source: N.qmax.mu.source }, true)}
-      ${row('hn-kcv', 'KCv по площади водосбора — «до площади:значение»', { value: N.qmax.kcv.value.map(([a, v]) => (a >= 1e11 ? '∞' : a) + ':' + v).join(' '), source: N.qmax.kcv.source }, true)}</div>`, 'hn-q-ok', 'n, A₁, μ и KCv сверены с методикой (СП 33-101-2003)')}
+      ${row('hn-kcv', 'KCv по площади водосбора — «до площади:значение»', { value: N.qmax.kcv.value.map(([a, v]) => (a >= 1e11 ? '∞' : a) + ':' + v).join(' '), source: N.qmax.kcv.source }, true)}</div>`, 'hn-q-ok', 'n, A₁, μ и KCv сверены с методикой (' + HYDRO_QDOC + ')')}
     ${block('💧', 'Минимальный сток', N.qmin.ab.verified !== false, `<div class="hy-grid">${row('hn-qmin', `Q = a·A^b для ${HYDRO_QMIN_P.join(', ')} — «a:b» через пробел`, { value: HYDRO_QMIN_P.map(p => (N.qmin.ab.value[p] || []).join(':')).join(' '), source: N.qmin.ab.source }, true)}</div>`, 'hn-qmin-ok', 'Коэффициенты сверены с методикой')}
   </div>`, [{ label: adm ? 'Отмена' : 'Закрыть', cls: 'bs', fn: closeModal }, ...(adm ? [{ label: '↺ По умолчанию', cls: 'bs', fn: () => hyNormsSave({}) }, { label: '💾 Сохранить', cls: 'bp', fn: () => hyNormsSave() }] : [])]);
   hyWide(700);

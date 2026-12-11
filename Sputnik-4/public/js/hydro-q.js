@@ -27,7 +27,7 @@ function hyQmaxHtml() {
       ${HYDRO_QMAX_P.map(p => `<td class="r">${res.ok ? res.Q[p] : ''}</td>`).join('')}
       <td class="c">${res.ok ? `<input type="checkbox" ${calc ? 'checked' : ''} onchange="hyQToHyd(${jsq(r.id)},this.checked)" title="Расходы → в гидравлику створа (уровни 1–10 %)">` : ''}</td><td class="c">${(q.src || {}).A === 'sputnik' ? '<span title="Площадь — по рельефу «Спутника»">📡</span>' : ''}</td></tr>`;
   }).join('')).join('');
-  return `<div class="hy-bar"><div class="vl-hint" style="margin:0;flex:1">Q = K₀·h₀·Kp·μ·δл·δб·δо·A/(A + ${N.A1.value})^${N.n.value}; h₀ = ${N.h0.value} мм, K₀ = ${N.K0.value}, Cv = ${N.Cv.value}·KCv, Cs/Cv = ${N.CsCv.value}; Kp — Пирсон III (СП 33-101-2003). Параметры — «⚙ Нормативы».</div>
+  return `<div class="hy-bar"><div class="vl-hint" style="margin:0;flex:1">Q = K₀·h₀·Kp·μ·δл·δб·δо·A/(A + ${N.A1.value})^${N.n.value}; h₀ = ${N.h0.value} мм, K₀ = ${N.K0.value}, Cv = ${N.Cv.value}·KCv, Cs/Cv = ${N.CsCv.value}; Kp — Пирсон III (${HYDRO_QDOC}). Параметры — «⚙ Нормативы».</div>
       <button class="btn bs bsm" onclick="hyOutOpen()">📦 Выгрузки</button></div>
     ${[N.n, N.mu, N.kcv].some(x => x.verified === false) ? '<div class="hy-warn">⚠ Показатель n, μ и KCv подобраны по таблицам прошлого отчёта — сверьте с методикой в «⚙ Нормативах».</div>' : ''}
     <div class="hy-scroll"><table class="hy-tbl hy-in"><thead><tr><th>№</th><th>Водоток</th><th>Створ</th><th>ПК</th>${HY_QF.map(([, l]) => `<th>${l}</th>`).join('')}${HYDRO_QMAX_P.map(p => `<th>Q${p}, м³/с</th>`).join('')}<th title="Отдать расходы в гидравлику">→ Ж</th><th></th></tr></thead><tbody>${body}</tbody></table></div>

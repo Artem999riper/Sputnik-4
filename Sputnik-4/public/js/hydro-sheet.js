@@ -6,7 +6,7 @@
 // Лист — набор примитивов в миллиметрах (A4, 210×297, y вниз) → SVG (просмотр, PDF, PNG для Word) и DXF.
 // ═══════════════════════════════════════════════════════════
 const HS_FONT = "'GOST type A','ISOCPEUR','Arial Narrow',Arial,sans-serif";
-const HS_COL = { k: '#000000', r: '#e3262b', g: '#16a34a', b: '#1d4ed8', gray: '#8a8a8a' };
+const HS_COL = { k: '#000000', r: '#e3262b', g: '#16a34a', b: '#1d4ed8', gray: '#8a8a8a', cy: '#0891b2' };
 const HS_KIND_ACC = { 'водоток': 'водоток', 'река': 'реку', 'протока': 'протоку', 'ручей': 'ручей', 'ложбина': 'ложбину', 'озеро': 'озеро', 'овраг': 'овраг' };
 const hsF = (v, d = 2) => (v == null || !Number.isFinite(+v) ? '' : (+v).toFixed(d));
 const HS_DEN_H = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000], HS_DEN_V = [10, 20, 50, 100, 200, 500, 1000, 2000];
@@ -37,7 +37,14 @@ function hydroSheetBuild(r, m) {
   const X0 = 50, X1 = 180, YB = 96, YT = 42;
   const xmin = sec[0].x, xmax = sec[sec.length - 1].x, D = Math.max(1, xmax - xmin);
   // масштабы: заданные пользователем (data.sheet.h / .v) или наибольшие, при которых профиль помещается
-  const so = d.sheet || {}, zmin = Math.min(...sec.map(p => p.Z)), zmax = Math.max(...sec.map(p => p.Z));
+  // расчётные уровни на профиль: УВВ по обеспеченностям, уровень на дату съёмки (урез), линия предельного размыва
+  const marks = [];
+  Object.entries(m.levels || {}).forEach(([p, l]) => { if (l && Number.isFinite(+l.H)) marks.push({ z: +l.H, lab: `УВВ ${p} = ${hsF(l.H)}`, c: 'b', dash: [2.2, 1] }); });
+  const UvS = d.Uv != null && d.Uv !== '' && Number.isFinite(+d.Uv) ? +d.Uv : null;
+  if (UvS != null) marks.push({ z: UvS, lab: `УВ (урез) = ${hsF(UvS)}`, c: 'cy', dash: [0.8, 0.8] });
+  let scr = null; try { scr = typeof hyScourOf === 'function' ? hyScourOf(r) : null; } catch (e) {}
+  if (scr && scr.ok && Number.isFinite(+scr.Hr)) marks.push({ z: +scr.Hr, lab: `Линия размыва Нр = ${hsF(scr.Hr)}`, c: 'r', dash: [3, 1, 0.6, 1], scour: true });
+  const so = d.sheet || {}, zmin = Math.min(...sec.map(p => p.Z), ...marks.map(k => k.z)), zmax = Math.max(...sec.map(p => p.Z), ...marks.map(k => k.z));
   const fitH = HS_DEN_H.find(dn => D * 1000 / dn <= X1 - X0) || 100000, fitV = HS_DEN_V.find(dn => (zmax - zmin) * 1000 / dn <= (YB - YT) - 10) || 2000;
   const denH = +so.h > 0 ? +so.h : fitH, denV = +so.v > 0 ? +so.v : fitV;
   const kx = 1000 / denH;
@@ -47,6 +54,18 @@ function hydroSheetBuild(r, m) {
   const ky = 1000 / denV, datum = zmin - 8 / ky;
   const px = x => X0 + (x - xmin) * kx, py = z => YB - (z - datum) * ky;
   PL(sec.map(p => [px(p.x), py(p.Z)]), 'k', 0.3);
+  // уровни: линия по ширине воды (между пересечениями с землёй), подпись справа — без наложений
+  const LD = (x1, y, x2, c, pat) => { let x = x1, k = 0; while (x < x2 - 1e-6) { const len = pat[k % pat.length]; if (k % 2 === 0) L(x, y, Math.min(x2, x + len), y, c, 0.2); x += len; k++; } };
+  const wet = z => { const xs = []; sec.forEach((p, i) => { if (i && (sec[i - 1].Z - z) * (p.Z - z) <= 0 && sec[i - 1].Z !== p.Z) xs.push(sec[i - 1].x + (p.x - sec[i - 1].x) * (z - sec[i - 1].Z) / (p.Z - sec[i - 1].Z)); }); return xs.length >= 2 ? [Math.min(...xs), Math.max(...xs)] : [xmin, xmax]; };
+  const labY = []; let wetMax = null;
+  marks.filter(k => !k.scour).forEach(k => { const w = wet(k.z); if (!wetMax || w[1] - w[0] > wetMax[1] - wetMax[0]) wetMax = w; });
+  marks.slice().sort((a, b) => b.z - a.z).forEach(k => {
+    const [xa, xb] = k.scour ? (wetMax || wet(UvS != null ? UvS : k.z)) : wet(k.z), y = py(k.z);
+    LD(px(xa), y, px(xb), k.c, k.dash);
+    let ty = y - 0.6; while (labY.some(v => Math.abs(v - ty) < 2.1)) ty += 2.1; labY.push(ty);
+    T(px(xmax) + 3, ty, k.lab, 1.7, { c: k.c, a: 'start' });
+    if (Math.abs(ty - (y - 0.6)) > 0.5) L(px(xb), y, px(xmax) + 2.6, ty - 0.5, k.c, 0.1);
+  });
   // ординаты — только там, где подпись помещается (не чаще 3 мм): края, дно, урезы, дальше по порядку
   const Uv = d.Uv != null && d.Uv !== '' && Number.isFinite(+d.Uv) ? +d.Uv : null;
   const iMin = sec.reduce((k, p, i) => (p.Z < sec[k].Z ? i : k), 0), must = [0, sec.length - 1, iMin];
@@ -156,7 +175,7 @@ function hydroSheetPng(sheet, px = 2480) {
 }
 // DXF R12 (cp1251): мм листа A4, y вверх; цвета ACI
 function hydroSheetDxf(sheet) {
-  const G = (c, v) => String(c).padStart(3, ' ') + '\n' + v + '\n', ACI = { k: 7, r: 1, g: 3, b: 5, gray: 8 }, Y = y => (297 - y).toFixed(3);
+  const G = (c, v) => String(c).padStart(3, ' ') + '\n' + v + '\n', ACI = { k: 7, r: 1, g: 3, b: 5, gray: 8, cy: 4 }, Y = y => (297 - y).toFixed(3);
   let s = G(0, 'SECTION') + G(2, 'HEADER') + G(9, '$ACADVER') + G(1, 'AC1009') + G(9, '$DWGCODEPAGE') + G(3, 'ANSI_1251') + G(9, '$INSUNITS') + G(70, 4) + G(0, 'ENDSEC');
   s += G(0, 'SECTION') + G(2, 'ENTITIES');
   sheet.prims.forEach(p => {

@@ -23,8 +23,24 @@ function hyStepState(r, k) {
 }
 const HY_ST_ICON = { done: '✓', warn: '!', todo: '', skip: '—' };
 
+// перерисовка не должна сбивать ввод: поле, в котором стоит курсор (или куда только что щёлкнули), находится
+// заново по его обработчику/подсказке и получает фокус, курсор и уже набранный, ещё не сохранённый текст
+function _hyFocusKey(el) {
+  const sig = e => [e.tagName, e.getAttribute('onchange') || '', e.getAttribute('oninput') || '', e.getAttribute('placeholder') || '', e.getAttribute('title') || ''].join('|');
+  const k = sig(el), all = [...document.querySelectorAll('#hydro-page input, #hydro-page select, #hydro-page textarea')].filter(e => sig(e) === k);
+  return { k, i: all.indexOf(el), sig };
+}
 function hyRender() {
   const pg = document.getElementById('hydro-page'); if (!pg) return;
+  const ae = document.activeElement, keep = ae && pg.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) ? Object.assign(_hyFocusKey(ae), {
+    val: ae.value, dirty: 'defaultValue' in ae && ae.value !== ae.defaultValue, ss: ae.selectionStart, se: ae.selectionEnd }) : null;
+  _hyRenderInner(pg);
+  if (keep) {
+    const cand = [...pg.querySelectorAll('input, select, textarea')].filter(e => keep.sig(e) === keep.k), el = cand[keep.i] || cand[0];
+    if (el) { if (keep.dirty) el.value = keep.val; el.focus({ preventScroll: true }); try { if (keep.ss != null && el.setSelectionRange) el.setSelectionRange(keep.ss, keep.se); } catch (e) {} }
+  }
+}
+function _hyRenderInner(pg) {
   const body = pg.querySelector('.hyp-body'), scroll = body ? body.scrollTop : 0, sameCard = HY._lastCard === HY.card && HY._lastStep === HY.step;
   const list = (sites || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
   const r = HY.card ? HY.rows.find(x => x.id === HY.card) : null;
@@ -141,7 +157,7 @@ function hySecSvg(r, sec) {
 function hyStepFlow(r) {
   const d = r.data || {}, q = d.qmax || {}, res = hyQmaxOf(r), manual = ['manual', 'import'].includes((d.src || {}).Q);
   const inp = (k, l, ph) => `<div class="fg"><label>${l}</label><input value="${escAttr(q[k] ?? '')}" placeholder="${ph}" onchange="hyQSetF(${jsq(r.id)},'${k}',this.value)"></div>`;
-  return hyHelp('Расходы воды 1–10 % обеспеченности считаются по площади водосбора (СП 33-101-2003). Площадь — <b>📡 по рельефу</b> от точки створа или введите. Если расходы уже посчитаны в другой программе — введите их вручную.') + `
+  return hyHelp('Расходы воды 1–10 % обеспеченности считаются по площади водосбора (' + HYDRO_QDOC + '). Площадь — <b>📡 по рельефу</b> от точки створа или введите. Если расходы уже посчитаны в другой программе — введите их вручную.') + `
     <div class="fg"><label>Площадь водосбора, км²${(q.src || {}).A === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : (q.src || {}).A === 'flowest' ? ' <span class="hy-src" title="Найдено поиском на трассе: площадь в полосе расчёта, обычно занижена — уточните «📡 По рельефу»">≈ оценка по линиям стока</span>' : ''}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.A ?? '')}" onchange="hyQSetF(${jsq(r.id)},'A',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hyBasin(${jsq(r.id)})">📡 По рельефу</button></div></div>
     ${hyBasinBlock(r)}
     <details class="hyp-det"><summary>Поправки (озёра, болота, леса, KCv)</summary><div class="hy-grid3">${inp('KCv', 'KCv', res.ok ? String(res.KCv) : 'авто')}${inp('fo', 'Озёрность fо, %', '0')}${inp('fb', 'Заболоченность fб, %', '0')}${inp('fl', 'Лесистость fл, %', '0')}${inp('do', 'δо', '1')}${inp('db', 'δб', '1')}${inp('dl', 'δл', '1')}</div></details>
@@ -230,7 +246,7 @@ function hyStepScour(r) {
   const tag = k => (src[k] === 'estimate' ? ' <span class="hy-src">📐 оценка по карте</span>' : src[k] === 'section' ? ' <span class="hy-src">📐 из поперечника</span>' : '');
   return hyHelp('Наибольший размыв дна = уровень воды − наибольшая глубина − сезонный размыв гряд − погрешность глубин (ВСН 163-83). Уровень и глубины лучше брать из русловой съёмки; если её нет — их можно оценить по карте и поперечнику.') + `
     <div class="hy-grid">
-      <div class="fg"><label>Уровень воды в створе, мБС${tag('Uv')}</label><div style="display:flex;gap:4px"><input value="${escAttr(d.Uv ?? '')}" inputmode="decimal" onchange="hyDataSet('Uv',this.value,'manual')" style="flex:1"><button class="btn bs bsm" onclick="hyUvFromProfile()" title="По профилю: щёлкните на поперечнике левый и правый урез воды">📈 По урезам</button></div></div>
+      <div class="fg"><label>Уровень воды в створе, мБС${tag('Uv')}</label><div style="display:flex;gap:4px"><input value="${escAttr(d.Uv ?? '')}" inputmode="decimal" onchange="hyDataSet('Uv',this.value,'manual')" style="flex:1"><button class="btn bs bsm" onclick="hyUvFromProfile()" title="По профилю: щёлкните на поперечнике левый и правый урез воды">📈 По урезам</button></div>${(() => { if (hyN(d.Uv) != null || typeof hydroGuessUrez !== 'function') return ''; const g = hydroGuessUrez(hySectionOf(d)); return g ? `<div class="vl-hint" style="margin-top:3px">≈ урез по рельефу: <b>${hyF(g.Uv)} мБС</b> (ровная полоса воды ${hyF(g.xl, 1)}–${hyF(g.xr, 1)} м по створу) <a href="#" onclick="hyDataSet('Uv','${g.Uv.toFixed(2)}','guess');return false">принять</a> · <a href="#" onclick="hyUvFromProfile();return false">поправить на профиле</a></div>` : ''; })()}</div>
       <div class="fg"><label>Дата съёмки</label><input type="date" value="${escAttr(d.Uv_date || '')}" onchange="hyDataSet('Uv_date',this.value,null,true)"></div>
       <div class="fg"><label>Отметка дна в створе (самая низкая), мБС${tag('Zbed')}</label><div style="display:flex;gap:4px"><input value="${escAttr(d.Zbed ?? '')}" inputmode="decimal" onchange="hyDataSet('Zbed',this.value,'manual')" style="flex:1">${sec.length >= 3 ? `<button class="btn bs bsm" onclick="hyDataSet('Zbed','${Math.min(...sec.map(p => p.Z)).toFixed(2)}','section')" title="Самая низкая точка поперечника (с промерами)">📐</button>` : ''}</div></div>
       <div class="fg"><label>Глубина в створе, м</label><div class="hyp-calc">${hizm != null ? `<b>${hyF(hizm)}</b> = уровень − дно` : 'считается сама: уровень − дно'}</div></div>
@@ -250,9 +266,11 @@ function hyUvFromProfile() {
   const r = HY.rows.find(x => x.id === HY.card); if (!r) return;
   const sec = hySectionOf(r.data || {});
   if (sec.length < 3) { toast('Сначала задайте поперечник (шаг «Поперечник»)', 'err'); hyGo('section'); return; }
-  HY._uvSt = {}; HY._uvPick = [];
+  // урезы сразу отмечены ориентировочно — по ровной полосе воды в рельефе (если она есть); щелчками — поправить
+  const gu = typeof hydroGuessUrez === 'function' ? hydroGuessUrez(sec) : null;
+  HY._uvSt = {}; HY._uvPick = gu && hyN((r.data || {}).Uv) == null ? [gu.xl, gu.xr] : [];
   showModal('💧 Уровень воды по урезам на профиле', `<div class="hyd">
-    <div class="hy-snd-tip">🖱 Щёлкните на профиле <b>левый урез</b> (кромку воды у левого берега), затем <b>правый</b>. Уровень = средняя отметка земли в этих местах. Третий щелчок — начать заново.</div>
+    <div class="hy-snd-tip">🖱 Щёлкните на профиле <b>левый урез</b> (кромку воды у левого берега), затем <b>правый</b>. Уровень = средняя отметка земли в этих местах. Третий щелчок — начать заново.${gu ? `<br>📍 Урезы отмечены <b>ориентировочно по рельефу</b> (ровная полоса воды ${hyF(gu.Uv)} мБС, ширина ${hyF(gu.width, 1)} м) — проверьте по снимку и при необходимости поставьте заново.` : ''}</div>
     <div id="hy-uv-chart" class="hy-snd-chart"></div>
     <div id="hy-uv-res" class="hyp-ok" style="min-height:18px"></div>
     <div class="vl-hint">Урезы не видны на профиле? <a href="#" onclick="closeModal();hyEstimateUv();return false">Указать урезы по снимку на карте</a></div></div>`,

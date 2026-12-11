@@ -34,7 +34,7 @@
     manning: {
       step: { value: 0.1, source: 'шаг уровней кривых Q(H), м', verified: true },
     },
-    // Приложения Г, Д: максимальные расходы весеннего половодья (СП 33-101-2003, редукционная формула)
+    // максимальные расходы весеннего половодья — редукционная формула (СП 529.1325800.2023, раздел 7; заменил СП 33-101-2003)
     // Q = K₀·h₀·Kp·μ·δл·δб·δо·A/(A + A₁)^n; Kp — Пирсон III по Cv·KCv и Cs/Cv
     qmax: {
       h0: { value: 300, source: 'h₀ — средний слой половодья, мм', verified: true },
@@ -356,7 +356,46 @@
     return Object.assign(res, finishW(warnings, used));
   }
 
-  const api = { HYDRO_NORMS_DEFAULT: NORMS, hydroNorms, hydroScour, hydroBankShift, hydroManning, hydroManningAt, hydroClassify, hydroEnvelope, hydroScourSTO, hydroKp, hydroQmax, hydroQmin, HYDRO_QMAX_P, HYDRO_QMIN_P, hydroInterp1: interp1, hydroInterp2: interp2, hydroNum: num, hydroRound: round, HYDRO_CLASS: CLASS, HYDRO_CLASS_RU: CLASS_RU };
+  // ── ориентировочный урез по профилю (по рельефу) ──
+  // Вода в модели рельефа ArcticDEM — ровная полоса у дна (снимок отражения от воды даёт почти постоянную отметку),
+  // берега над ней поднимаются. Перебираем уровень от дна вверх: ширина «затопленного» участка вокруг самой низкой
+  // точки растёт рывком, когда уровень доходит до ровной полосы воды, а дальше — плавно по берегам. Берём уровень,
+  // при котором прирост ширины на сантиметр наибольший, и проверяем, что там действительно ровно (разброс ≤ 0,2 м).
+  // Для съёмки с настоящим дном (промеры) ровной полосы нет — тогда null, урез указывается вручную.
+  function hydroGuessUrez(sec) {
+    if (!Array.isArray(sec) || sec.length < 4) return null;
+    const P = sec.filter(p => Number.isFinite(+p.x) && Number.isFinite(+p.Z)).map(p => ({ x: +p.x, Z: +p.Z }));
+    if (P.length < 4) return null;
+    let iMin = 0; P.forEach((p, i) => { if (p.Z < P[iMin].Z) iMin = i; });
+    const zmin = P[iMin].Z, zmax = Math.max(...P.map(p => p.Z));
+    if (zmax - zmin < 0.3) return null;
+    const cross = h => {   // границы участка ниже h вокруг iMin (с интерполяцией)
+      let l = iMin, r = iMin;
+      while (l > 0 && P[l - 1].Z <= h) l--;
+      while (r < P.length - 1 && P[r + 1].Z <= h) r++;
+      const xl = l > 0 ? P[l - 1].x + (P[l].x - P[l - 1].x) * (h - P[l - 1].Z) / ((P[l].Z - P[l - 1].Z) || 1) : P[0].x;
+      const xr = r < P.length - 1 ? P[r].x + (P[r + 1].x - P[r].x) * (h - P[r].Z) / ((P[r + 1].Z - P[r].Z) || 1) : P[P.length - 1].x;
+      return { xl, xr, l, r, edge: l === 0 || r === P.length - 1 };
+    };
+    const step = 0.02, top = Math.min(zmax, zmin + Math.max(1.5, (zmax - zmin) * 0.25));
+    let best = null, prevW = 0;
+    for (let h = zmin + step; h <= top; h += step) {
+      const c = cross(h), w = c.xr - c.xl, dw = w - prevW; prevW = w;
+      if (c.edge) break;
+      if (!best || dw > best.dw) best = { h, dw, c, w };
+    }
+    if (!best || best.w < 3) return null;
+    // ровная полоса: точки внутри — в пределах 0,2 м от уровня, и их не меньше трёх
+    const inside = P.filter(p => p.x >= best.c.xl - 1e-6 && p.x <= best.c.xr + 1e-6);
+    const spread = Math.max(...inside.map(p => p.Z)) - Math.min(...inside.map(p => p.Z));
+    if (inside.length < 3 || spread > 0.25) return null;
+    const Uv = inside.reduce((a, p) => a + p.Z, 0) / inside.length;
+    const c = cross(Math.max(...inside.map(p => p.Z)) + 0.005);
+    return { Uv: round(Uv), xl: round(c.xl), xr: round(c.xr), width: round(c.xr - c.xl), spread: round(spread) };
+  }
+
+  const HYDRO_QDOC = 'СП 529.1325800.2023';   // действующий свод правил по расчётным гидрологическим характеристикам
+  const api = { HYDRO_QDOC, hydroGuessUrez, HYDRO_NORMS_DEFAULT: NORMS, hydroNorms, hydroScour, hydroBankShift, hydroManning, hydroManningAt, hydroClassify, hydroEnvelope, hydroScourSTO, hydroKp, hydroQmax, hydroQmin, HYDRO_QMAX_P, HYDRO_QMIN_P, hydroInterp1: interp1, hydroInterp2: interp2, hydroNum: num, hydroRound: round, HYDRO_CLASS: CLASS, HYDRO_CLASS_RU: CLASS_RU };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);
