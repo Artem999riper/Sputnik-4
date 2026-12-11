@@ -59,6 +59,16 @@ function hydroSheetBuild(r, m) {
   const wet = z => { const xs = []; sec.forEach((p, i) => { if (i && (sec[i - 1].Z - z) * (p.Z - z) <= 0 && sec[i - 1].Z !== p.Z) xs.push(sec[i - 1].x + (p.x - sec[i - 1].x) * (z - sec[i - 1].Z) / (p.Z - sec[i - 1].Z)); }); return xs.length >= 2 ? [Math.min(...xs), Math.max(...xs)] : [xmin, xmax]; };
   const labY = []; let wetMax = null;
   marks.filter(k => !k.scour).forEach(k => { const w = wet(k.z); if (!wetMax || w[1] - w[0] > wetMax[1] - wetMax[0]) wetMax = w; });
+  // размыв: стрелка от дна (в пределах воды) до линии Нр и подпись глубины размыва
+  const mScr = marks.find(k => k.scour);
+  if (mScr && wetMax) {
+    const wp0 = sec.filter(p => p.x >= wetMax[0] - 1e-6 && p.x <= wetMax[1] + 1e-6), wp = wp0.length ? wp0 : sec, zm = Math.min(...wp.map(p => p.Z)), xc = (wetMax[0] + wetMax[1]) / 2, pb = wp.filter(p => p.Z <= zm + 0.05).reduce((a, p) => (Math.abs(p.x - xc) < Math.abs(a.x - xc) ? p : a));
+    if (pb.Z > mScr.z) {
+      const ax = px(pb.x), y1 = py(pb.Z), y2 = py(mScr.z);
+      L(ax, y1, ax, y2, 'r', 0.2); L(ax - 0.6, y2 - 1.4, ax, y2, 'r', 0.2); L(ax + 0.6, y2 - 1.4, ax, y2, 'r', 0.2);
+      T(ax + 1, (y1 + y2) / 2 + 0.6, `hразм = ${hsF(pb.Z - mScr.z)} м`, 1.6, { c: 'r' });
+    }
+  }
   marks.slice().sort((a, b) => b.z - a.z).forEach(k => {
     const [xa, xb] = k.scour ? (wetMax || wet(UvS != null ? UvS : k.z)) : wet(k.z), y = py(k.z);
     LD(px(xa), y, px(xb), k.c, k.dash);

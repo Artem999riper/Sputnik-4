@@ -392,3 +392,15 @@ test('ориентировочный урез по профилю: ровная 
   assert.strictEqual(H.hydroGuessUrez(v), null, 'V-образное дно (промеры) — урез не угадывается');
   assert.strictEqual(H.HYDRO_QDOC, 'СП 529.1325800.2023');
 });
+
+test('размыв на профиле: линия Нр и стрелка «размыв» на графике и на листе', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js'], { hyScourOf: () => ({ ok: true, Hr: 0.22, hr: 1.73 }) });
+  const sec = []; for (let x = 0; x <= 100; x += 2) { const z = x < 30 ? 2 + (30 - x) * 0.2 : x > 70 ? 2 + (x - 70) * 0.2 : 1.95 + Math.abs(Math.sin(x)) * 0.05; sec.push({ x, Z: +z.toFixed(2) }); }
+  const m = W.get('hydroManning')({ section: sec, segments: [{ x0: '', x1: '', I: 1, n: 0.04 }], Q: { '1%': 20, '5%': 12 } });
+  const r = { kind: 'ручей', num: '1', data: { Uv: 2, section: sec } };
+  const svg = W.get('hydroProfileChart')(r, m, {});
+  assert.ok(/Линия предельного размыва Нр: 0\.22/.test(svg) && /размыв 1\.\d+ м/.test(svg), 'график: линия и стрелка размыва');
+  const txt = W.get('hydroSheetBuild')(r, m).prims.filter(q => q.t === 'text').map(q => q.s).join('|');
+  assert.ok(/Линия размыва Нр = 0[.,]22/.test(txt) && /hразм = 1[.,]\d+ м/.test(txt), 'лист: линия и глубина размыва: ' + txt.match(/(размыв|hразм)[^|]*/g));
+});

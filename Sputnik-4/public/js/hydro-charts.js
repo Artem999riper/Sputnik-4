@@ -75,6 +75,13 @@
       if (top != null) { const xs = []; sec.forEach((p, i) => { if (i && (sec[i - 1].Z - top) * (p.Z - top) <= 0 && sec[i - 1].Z !== p.Z) xs.push(sec[i - 1].x + (p.x - sec[i - 1].x) * (top - sec[i - 1].Z) / (p.Z - sec[i - 1].Z)); }); if (xs.length >= 2) { xa = Math.min(...xs); xb = Math.max(...xs); } }
       s += `<line x1="${X(xa)}" x2="${X(xb)}" y1="${Y(Hr)}" y2="${Y(Hr)}" stroke="#9f1239" stroke-width="2.2" stroke-dasharray="12 4 3 4"/>`;
       leg.push(['#9f1239', '12 4 3 4', `Линия предельного размыва Нр: ${fx(Hr)} мБС`]);
+      // стрелка от дна (самая низкая точка в пределах воды) до линии размыва и подпись глубины
+      const wetPts = sec.filter(p => p.x >= xa - 1e-6 && p.x <= xb + 1e-6), WP = wetPts.length ? wetPts : sec, zm = Math.min(...WP.map(p => p.Z)), xc = (xa + xb) / 2, pb = WP.filter(p => p.Z <= zm + 0.05).reduce((a, p) => (Math.abs(p.x - xc) < Math.abs(a.x - xc) ? p : a));   // самое низкое; при ровном дне — ближе к середине
+      if (pb.Z > Hr) {
+        const ax = X(pb.x), y1 = +Y(pb.Z), y2 = +Y(Hr);
+        s += `<line x1="${ax}" x2="${ax}" y1="${y1}" y2="${y2 - 1}" stroke="#9f1239" stroke-width="2"/><path d="M ${ax - 5} ${y2 - 9} L ${ax} ${y2} L ${+ax + 5} ${y2 - 9} Z" fill="#9f1239"/>`;
+        s += `<text x="${+ax + 8}" y="${(y1 + y2) / 2 + 5}" font-size="14" font-weight="bold" fill="#9f1239" stroke="#fff" stroke-width="3" paint-order="stroke">размыв ${fx(pb.Z - Hr)} м</text>`;
+      }
     }
     if (o.yr) s = s.slice(0, s0) + `<clipPath id="${cid}p"><rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}"/></clipPath><g clip-path="url(#${cid}p)">${s.slice(s0)}</g>`;   // при масштабе — не вылезать за рамку
     s += legend(W, P, leg, sec[0].Z < sec[sec.length - 1].Z);
