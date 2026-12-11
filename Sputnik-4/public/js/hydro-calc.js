@@ -384,14 +384,35 @@
       if (c.edge) break;
       if (!best || dw > best.dw) best = { h, dw, c, w };
     }
-    if (!best || best.w < 3) return null;
-    // ровная полоса: точки внутри — в пределах 0,2 м от уровня, и их не меньше трёх
-    const inside = P.filter(p => p.x >= best.c.xl - 1e-6 && p.x <= best.c.xr + 1e-6);
-    const spread = Math.max(...inside.map(p => p.Z)) - Math.min(...inside.map(p => p.Z));
-    if (inside.length < 3 || spread > 0.25) return null;
-    const Uv = inside.reduce((a, p) => a + p.Z, 0) / inside.length;
-    const c = cross(Math.max(...inside.map(p => p.Z)) + 0.005);
-    return { Uv: round(Uv), xl: round(c.xl), xr: round(c.xr), width: round(c.xr - c.xl), spread: round(spread) };
+    // 1) ровная полоса воды (вода в рельефе ArcticDEM): разброс до 0,15 м — уверенно
+    let flat = null;
+    if (best && best.w >= 3) {
+      const inside = P.filter(p => p.x >= best.c.xl - 1e-6 && p.x <= best.c.xr + 1e-6);
+      const spread = Math.max(...inside.map(p => p.Z)) - Math.min(...inside.map(p => p.Z));
+      if (inside.length >= 3 && spread <= 0.35) {
+        const Uv = inside.reduce((a, p) => a + p.Z, 0) / inside.length, c = cross(Math.max(...inside.map(p => p.Z)) + 0.005);
+        flat = { Uv: round(Uv), xl: round(c.xl), xr: round(c.xr), width: round(c.xr - c.xl), spread: round(spread), how: 'flat' };
+        if (spread <= 0.15) return flat;
+      }
+    }
+    // 2) подошвы берегов: от самой низкой точки в обе стороны, пока дно пологое (уклон < 8 %); где начинается
+    //    крутой берег — там примерно урез (вода стоит у подошвы берегов)
+    //    уклон меряем на базе ~5 м, чтобы шум рельефа не принимался за берег
+    const toe = dir => { let i = iMin;
+      while (i + dir >= 0 && i + dir < P.length) {
+        let j = i + dir; while (j + dir >= 0 && j + dir < P.length && Math.abs(P[j].x - P[i].x) < 5) j += dir;
+        const sl = (P[j].Z - P[i].Z) / (Math.abs(P[j].x - P[i].x) || 1);
+        if (sl >= 0.08) break;
+        i += dir;
+      }
+      return i; };
+    const il = toe(-1), ir = toe(1);
+    if (il > 0 && ir < P.length - 1 && P[ir].x - P[il].x >= 2) {
+      const Uv = (P[il].Z + P[ir].Z) / 2;
+      if (Uv - zmin <= Math.max(1, (zmax - zmin) * 0.3)) return { Uv: round(Uv), xl: round(P[il].x), xr: round(P[ir].x), width: round(P[ir].x - P[il].x), spread: round(Math.abs(P[il].Z - P[ir].Z)), how: 'toe' };
+    }
+    // 3) полоса с разбросом до 0,35 м — если ничего лучше нет
+    return flat;
   }
 
   const HYDRO_QDOC = 'СП 529.1325800.2023';   // действующий свод правил по расчётным гидрологическим характеристикам

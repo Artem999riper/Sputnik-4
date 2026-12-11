@@ -390,6 +390,13 @@ test('ориентировочный урез по профилю: ровная 
   assert.ok(Math.abs(g.xl - 30) < 1.5 && Math.abs(g.xr - 70) < 1.5, 'урезы у краёв ровной полосы');
   const v = []; for (let x = 0; x <= 100; x += 5) v.push({ x, Z: 5 - Math.max(0, 4 - Math.abs(x - 50) * 0.1) });
   assert.strictEqual(H.hydroGuessUrez(v), null, 'V-образное дно (промеры) — урез не угадывается');
+  const t = []; for (let x = 0; x <= 100; x += 2) { const z = x < 30 ? 2 + (30 - x) * 0.2 : x > 70 ? 2 + (x - 70) * 0.2 : 1.2 + Math.abs(x - 50) * 0.03 + Math.sin(x) * 0.1; t.push({ x, Z: +z.toFixed(2) }); }
+  const gt = H.hydroGuessUrez(t);
+  assert.ok(gt && gt.how === 'toe' && gt.xl < 38 && gt.xr > 62, 'пологое неровное дно — урез у подошвы берегов: ' + JSON.stringify(gt));
+  const W = require('./helpers').loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js']);
+  const m = W.get('hydroManning')({ section: sec, segments: [{ x0: '', x1: '', I: 1, n: 0.04 }], Q: { '1%': 20 } });
+  assert.ok(/≈ урез/.test(W.get('hydroProfileChart')({ data: {} }, m, {})), 'на профиле без уровня — «≈ урез»');
+  assert.strictEqual((W.get('hydroProfileChart')({ data: { Uv: 2.5 } }, m, {}).match(/>урез</g) || []).length, 2, 'с уровнем — два уреза на пересечениях');
   assert.strictEqual(H.HYDRO_QDOC, 'СП 529.1325800.2023');
 });
 

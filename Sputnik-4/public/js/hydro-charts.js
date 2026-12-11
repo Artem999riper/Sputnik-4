@@ -64,11 +64,18 @@
     const line = (z, c, dash) => `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(z)}" y2="${Y(z)}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/>`;
     const leg = [];
     LV.forEach(([p, c]) => { if (lv[p]) { s += line(lv[p].H, c, '10 5'); leg.push([c, '10 5', `УВВ ${p}: ${fx(lv[p].H)} мБС`]); } });
-    if (Uv != null) { s += line(Uv, '#0891b2', '3 3'); leg.push(['#0891b2', '3 3', `Уровень в день съёмки: ${fx(Uv)} мБС`]); }
+    if (Uv != null) {
+      s += line(Uv, '#0891b2', '3 3'); leg.push(['#0891b2', '3 3', `Уровень в день съёмки (урез): ${fx(Uv)} мБС`]);
+      // урезы — где уровень пересекает землю (ближайшие к руслу с каждой стороны)
+      let im = 0; sec.forEach((p, i) => { if (p.Z < sec[im].Z) im = i; });
+      const cr = dir => { for (let i = im; i + dir >= 0 && i + dir < sec.length; i += dir) { const a = sec[i], b = sec[i + dir]; if ((a.Z - Uv) * (b.Z - Uv) <= 0 && a.Z !== b.Z) return a.x + (b.x - a.x) * (Uv - a.Z) / (b.Z - a.Z); } return null; };
+      [[cr(-1), 'урез'], [cr(1), 'урез']].forEach(([x]) => { if (x != null) s += `<circle cx="${X(x)}" cy="${Y(Uv)}" r="5" fill="#0891b2" stroke="#fff" stroke-width="2"/><text x="${X(x)}" y="${+Y(Uv) + 20}" font-size="12" font-weight="bold" text-anchor="middle" fill="#0e7490" stroke="#fff" stroke-width="3" paint-order="stroke">урез</text>`; });
+    }
     if (gu) {   // ≈ урез: пунктир по ширине воды и отметки урезов
       s += `<line x1="${X(gu.xl)}" x2="${X(gu.xr)}" y1="${Y(gu.Uv)}" y2="${Y(gu.Uv)}" stroke="#0891b2" stroke-width="2" stroke-dasharray="2 4"/>`;
       [gu.xl, gu.xr].forEach(x => { s += `<circle cx="${X(x)}" cy="${Y(gu.Uv)}" r="5" fill="#fff" stroke="#0891b2" stroke-width="2"/>`; });
-      leg.push(['#0891b2', '2 4', `≈ урез по рельефу (уровень не задан): ${fx(gu.Uv)} мБС`]);
+      [gu.xl, gu.xr].forEach(x => { s += `<text x="${X(x)}" y="${+Y(gu.Uv) + 20}" font-size="12" font-weight="bold" text-anchor="middle" fill="#0e7490" stroke="#fff" stroke-width="3" paint-order="stroke">≈ урез</text>`; });
+      leg.push(['#0891b2', '2 4', `≈ урез ${gu.how === 'toe' ? 'по подошве берегов' : 'по ровной полосе воды'} (уровень не задан): ${fx(gu.Uv)} мБС`]);
     }
     if (Hr != null) {   // линия размыва — по ширине воды при наибольшем уровне
       const top = lv['1%'] ? lv['1%'].H : Uv != null ? Uv : null; let xa = x0, xb = x1;
