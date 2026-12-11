@@ -114,23 +114,8 @@ def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None):
         rx, ry = max(1, int(round(DENS_R / dx))), max(1, int(round(DENS_R / dy)))
         brush = _box_mean(high, rx, ry) > DENS
         mask |= _dil_bool(brush, max(1, int(round(6 / dx))), max(1, int(round(6 / dy))))
-    if conf is not None and conf.any():
-        # уверенный лес (по снимку и рельефу): внутри срезается всё, кроме просветов до земли —
-        # ячеек намного ниже соседних крон (сплошной полог без просветов фильтр выше не берёт)
-        rx, ry = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
-        zf = np.where(valid, Z, np.nan)
-        hi = _dilate(np.where(valid, Z, -np.inf), rx, ry); lo = _erode(np.where(valid, Z, np.inf), rx, ry)
-        with np.errstate(invalid='ignore'):
-            gap = valid & (hi - zf > GAP_DH) & (zf - lo < 1.0)
-        nonground |= conf & ~gap
-        # кайма 10 м за контуром: контур по снимку неточен (±2–5 м), кроны за его краем — то, что выше
-        # самой низкой точки в радиусе 20 м больше чем на 2,5 м (рядом открытая земля)
-        kx, ky = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
-        rim = _dil_bool(conf, kx, ky) & ~conf
-        lo20 = _erode(np.where(valid, Z, np.inf), 2 * kx, 2 * ky)
-        with np.errstate(invalid='ignore'):
-            nonground |= rim & valid & (zf - lo20 > 2.5)
-        mask |= conf | rim
+    # уверенный лес (контуры по подложке) обрабатывается в run(): из поверхности вычитается высота леса,
+    # измеренная у опушки (_conf_with_canopy), — без «срезать всё и достроить по краям»
     mask &= ~skip
     return nonground & mask & valid, mask
 
@@ -173,11 +158,11 @@ def _rasterize(ds, geoms, srs_wgs, buf_m_by_kind=None, dx=1.0):
 
 
 def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy, step_min=None):
-    """уверенные контуры леса (по снимку) — только те, где в рельефе есть кроны: высота у края ВНУТРИ
-    контура (полоса 10 м) выше, чем СНАРУЖИ (полоса 5–15 м), на ≥ CANOPY_STEP м (медианы): кроны дают резкую
-    ступеньку на опушке, склон и гребень на 15 м меняются плавно. Если ступеньки
-    нет — рельеф без крон (снят без листвы, по снегу, сглаженная мозаика): контур не трогает рельеф,
-    иначе сплошной срез и достройка по краям сгладили бы настоящий микрорельеф."""
+    """Контуры леса по подложке → поле ВЫСОТЫ ЛЕСА H (м) внутри контуров. Высота меряется у опушки на каждом
+    участке отдельно: средняя высота поверхности в полосе 0–10 м внутри против полосы 5–15 м снаружи (окрестность
+    ~25 м), затем плавно разносится вглубь контура (FillNodata + сглаживание). Из поверхности вычитается H там,
+    где H ≥ порога: кроны 15 м → срез 15 м, рельеф под лесом сохраняет форму; гребень или бугры под ложным
+    «лесом» не страдают — у края ступеньки нет. Порог сравнивается с местной высотой — меняется плавно."""
     rows, cols = src.RasterYSize, src.RasterXSize
     mem = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_UInt16)
     mem.SetGeoTransform(src.GetGeoTransform()); mem.SetProjection(src.GetProjection())
@@ -187,28 +172,39 @@ def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy, step_min=None):
         f = ogr.Feature(lyr.GetLayerDefn()); f.SetField('id', i + 1); f.SetGeometry(ogr.CreateGeometryFromJson(json.dumps(g))); lyr.CreateFeature(f)
     gdal.RasterizeLayer(mem, [1], lyr, options=['ATTRIBUTE=id'])
     lab = mem.GetRasterBand(1).ReadAsArray()
-    out = np.zeros((rows, cols), bool); drop = 0; steps = []
+    Hc = np.full((rows, cols), np.nan, np.float32); drop = 0; steps = []
     step_min = CANOPY_STEP if step_min is None else float(step_min)
-    e30x, e30y = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
-    r10x, r10y, r40x, r40y = max(1, int(round(5 / dx))), max(1, int(round(5 / dy))), max(2, int(round(15 / dx))), max(2, int(round(15 / dy)))
+    e10x, e10y = max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
+    r5x, r5y, r15x, r15y = max(1, int(round(5 / dx))), max(1, int(round(5 / dy))), max(2, int(round(15 / dx))), max(2, int(round(15 / dy)))
+    nbx, nby = max(2, int(round(25 / dx))), max(2, int(round(25 / dy)))
     for i in range(1, len(cfs) + 1):
         yy, xx = np.nonzero(lab == i)
         if not yy.size: continue
-        a0, a1, b0, b1 = max(0, yy.min() - r40y - 1), min(rows, yy.max() + r40y + 2), max(0, xx.min() - r40x - 1), min(cols, xx.max() + r40x + 2)
-        m = lab[a0:a1, b0:b1] == i
+        a0, a1, b0, b1 = max(0, yy.min() - r15y - nby - 1), min(rows, yy.max() + r15y + nby + 2), max(0, xx.min() - r15x - nbx - 1), min(cols, xx.max() + r15x + nbx + 2)
+        L = lab[a0:a1, b0:b1]; m = L == i
         Z = band.ReadAsArray(int(b0), int(a0), int(b1 - b0), int(a1 - a0)).astype(np.float64)
         ok = (Z > -9990) & np.isfinite(Z) & ((~np.isclose(Z, nd)) if nd is not None else True)
-        inner = m & ~(_box_mean(m, e30x, e30y) > 0.999)      # полоса 10 м внутри у края
-        ring = _dil_bool(m, r40x, r40y) & ~_dil_bool(m, r10x, r10y)
-        zi, zo = Z[inner & ok], Z[ring & ok & (lab[a0:a1, b0:b1] == 0)]
-        st = float(np.median(zi) - np.median(zo)) if zi.size > 20 and zo.size > 20 else None
-        if st is not None: steps.append(st)
-        # порог задаёт пользователь (мастер выгрузки); 0 — срезать по контуру всегда
-        if (st is not None and st >= step_min) or step_min <= 0:
-            out[a0:a1, b0:b1] |= m
-        else:
-            drop += 1
-    return (out if out.any() else None), drop, int((lab > 0).sum()), (round(float(np.median(steps)), 2) if steps else None), step_min
+        inner = m & ~(_box_mean(m, e10x, e10y) > 0.999) & ok
+        ring = _dil_bool(m, r15x, r15y) & ~_dil_bool(m, r5x, r5y) & (L == 0) & ok
+        zz = np.where(ok, Z, 0)
+        si, ni = _box_mean(np.where(inner, zz, 0), nbx, nby), _box_mean(inner, nbx, nby)
+        so, no = _box_mean(np.where(ring, zz, 0), nbx, nby), _box_mean(ring, nbx, nby)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            stp = si / ni - so / no
+        seed = inner & (ni > 0) & (no > 0) & np.isfinite(stp)
+        if seed.sum() < 10: drop += 1; continue
+        steps.append(float(np.median(stp[seed])))
+        if float(np.median(stp[seed])) < step_min: drop += 1
+        # разнести высоту от опушки вглубь контура
+        hm = gdal.GetDriverByName('MEM').Create('', int(b1 - b0), int(a1 - a0), 1, gdal.GDT_Float32)
+        hb = hm.GetRasterBand(1); hb.SetNoDataValue(-9999)
+        hb.WriteArray(np.where(seed, np.maximum(stp, 0), -9999).astype(np.float32))
+        gdal.FillNodata(hb, None, max(int(a1 - a0), int(b1 - b0)), 3)
+        H = hb.ReadAsArray().astype(np.float64)
+        H = np.where(H > -9990, H, np.nan)
+        cur = Hc[a0:a1, b0:b1]
+        Hc[a0:a1, b0:b1] = np.where(m & np.isfinite(H), H, cur)
+    return (Hc if np.isfinite(Hc).any() else None), drop, int((lab > 0).sum()), (round(float(np.median(steps)), 2) if steps else None), step_min
 
 
 def _cell_m(ds):
@@ -240,7 +236,7 @@ def run(p):
     cfs = [(g, {'kind': 'conf'}) for g, _ in _geom_list(p.get('areas_conf'))]
     conf, conf_drop, conf_px, conf_step, step_used = _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy, p.get('canopy_step')) if cfs else (None, 0, 0, None, None)
     if conf is not None:   # и кайма 10 м вокруг — обычным фильтром (кроны за край контура)
-        mask_ext |= _dil_bool(conf, int(round(10 / dx)), int(round(10 / dy)))
+        mask_ext |= _dil_bool(np.isfinite(conf), int(round(10 / dx)), int(round(10 / dy)))
 
     drv = gdal.GetDriverByName('GTiff')
     dst = drv.Create(p['dst'], cols, rows, 1, gdal.GDT_Float32, ['COMPRESS=LZW', 'BIGTIFF=IF_SAFER', 'TILED=YES'])
@@ -259,7 +255,7 @@ def run(p):
             Z = band.ReadAsArray(b0, a0, b1 - b0, a1 - a0).astype(np.float32)
             bad = (Z <= -9990) | (np.isclose(Z, nd) if nd is not None else False) | ~np.isfinite(Z)
             Z[bad] = np.nan
-            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False, conf[a0:a1, b0:b1] if conf is not None else None)
+            rem, msk = classify(Z, dx, dy, mask_ext[a0:a1, b0:b1], skip[a0:a1, b0:b1], p.get('auto', True) is not False)
             sl = (slice(r0 - a0, r0 - a0 + (r1 - r0)), slice(c0 - b0, c0 - b0 + (c1 - c0)))
             Zc, rc = Z[sl], rem[sl]
             removed_all[r0:r1, c0:c1] = rc; mask_all[r0:r1, c0:c1] = msk[sl]
@@ -298,7 +294,25 @@ def run(p):
             if d.size: dh.append(d[::max(1, d.size // 20000)])
             db.WriteArray(np.where(np.isfinite(blk), blk, -9999).astype(np.float32), 0, r0)
         db.FlushCache()
+    # уверенный лес: вычесть высоту леса (измеренную у опушки) там, где она не меньше порога
+    if conf is not None:
+        thr = step_used if step_used is not None else CANOPY_STEP
+        for r0 in range(0, rows, 512):
+            r1 = min(rows, r0 + 512)
+            G = db.ReadAsArray(0, r0, cols, r1 - r0).astype(np.float64)
+            Z = band.ReadAsArray(0, r0, cols, r1 - r0).astype(np.float64)
+            Hs = conf[r0:r1].astype(np.float64)
+            okz = (G > -9990) & (Z > -9990) & np.isfinite(Z)
+            with np.errstate(invalid='ignore'):
+                cut = okz & np.isfinite(Hs) & (Hs > 0.05) & (Hs >= thr)
+            if not cut.any(): continue
+            G2 = np.where(cut, np.fmin(G, Z - Hs), G)
+            removed_all[r0:r1] |= cut
+            d = (Z - G2)[cut]; dh.append(d[::max(1, d.size // 20000)])
+            db.WriteArray(np.where(okz | (G > -9990), G2, -9999).astype(np.float32), 0, r0)
+        db.FlushCache()
     dd = np.concatenate(dh) if dh else np.array([])
+    nrem = int(removed_all.sum())
     st = {
         'pct': round(100.0 * nrem / max(1, nvalid), 2),
         'mask_pct': round(100.0 * int(mask_all.sum()) / max(1, rows * cols), 2),

@@ -23,11 +23,11 @@ test('фильтр земли: сплошной лес без просветов
   assert.ok(a.dense_after.mean > 10, 'без контура сплошной полог не срезается (нет просветов)');
   assert.ok(b.dense_after.mean < 4, `с контуром по снимку: ${b.dense_after.mean} м (было ${b.dense_before.mean} м)`);
   assert.strictEqual(b.tundra_changed_max, 0, 'тундра без изменений');
-  assert.strictEqual(b.bumps_changed_max, 0, 'ложный «лес» на голых буграх (кроны в рельефе нет) — рельеф не тронут');
-  assert.strictEqual(b.stats.conf_nocanopy, 1, 'контур без крон отброшен');
+  assert.ok(b.bumps_changed_max < 1, 'ложный «лес» на голых буграх (кроны в рельефе нет) — рельеф почти не тронут: ' + b.bumps_changed_max);
+  assert.strictEqual(b.stats.conf_nocanopy, 1, 'у контура без крон высота у опушки ниже порога');
   const c = run('conf force');
-  assert.strictEqual(c.stats.canopy_min, 0); assert.strictEqual(c.stats.conf_nocanopy, 0, 'порог 0 — срезается по контуру всегда');
-  assert.ok(c.bumps_changed_max > 1, 'с порогом 0 контур без крон тоже срезается (по просьбе пользователя)');
+  assert.strictEqual(c.stats.canopy_min, 0); assert.ok(c.stats.pct > b.stats.pct, 'порог 0 — срезается больше');
+  assert.ok(c.bumps_changed_max > b.bumps_changed_max, 'с порогом 0 вычитается и малая высота у опушки');
 });
 
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {
