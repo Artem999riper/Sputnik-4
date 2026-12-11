@@ -51,11 +51,14 @@ ds.SetGeoTransform((lng0, dx_deg, 0, lat0, 0, -dy_deg))
 s = osr.SpatialReference(); s.ImportFromEPSG(4326); ds.SetProjection(s.ExportToWkt())
 ds.GetRasterBand(1).WriteArray(dsm.astype(np.float32)); ds.GetRasterBand(1).SetNoDataValue(-9999); ds = None
 conf = None
-if 'conf' in sys.argv:   # контур леса «по снимку» — чуть внутри массива (как у распознавания)
+if 'confgap' in sys.argv:   # контур по подложке на лесу с просветами (700–1100 × 200–700 м), без OSM и «щётки»
+    def ll(x, y): return [lng0 + x / 2 * dx_deg, lat0 - y / 2 * dy_deg]
+    conf = [{'type': 'Polygon', 'coordinates': [[ll(705, 205), ll(1095, 205), ll(1095, 695), ll(705, 695), ll(705, 205)]]}]
+elif 'conf' in sys.argv:   # контур леса «по снимку» — чуть внутри массива (как у распознавания)
     def ll(x, y): return [lng0 + x / 2 * dx_deg, lat0 - y / 2 * dy_deg]
     conf = [{'type': 'Polygon', 'coordinates': [[ll(86, 406), ll(474, 406), ll(474, 754), ll(86, 754), ll(86, 406)]]},
             {'type': 'Polygon', 'coordinates': [[ll(520, 820), ll(680, 820), ll(680, 1080), ll(520, 1080), ll(520, 820)]]}]   # ложный «лес» на голых буграх
-st = G.run({'src': src, 'dst': dst, 'auto': True, 'mask_out': os.path.join(d, 'm.geojson'), 'areas_conf': conf, 'canopy_step': 0 if 'force' in sys.argv else None})
+st = G.run({'src': src, 'dst': dst, 'auto': 'noauto' not in sys.argv, 'mask_out': os.path.join(d, 'm.geojson'), 'areas_conf': conf, 'canopy_step': 0 if 'force' in sys.argv else None})
 gds = gdal.Open(dst); g = gds.GetRasterBand(1).ReadAsArray().astype(np.float64); gds = None
 inner = np.zeros((H, W), bool); inner[30:-30, 30:-30] = True
 def err(m, a):

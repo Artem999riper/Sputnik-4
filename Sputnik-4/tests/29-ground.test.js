@@ -30,6 +30,13 @@ test('фильтр земли: сплошной лес без просветов
   assert.ok(c.bumps_changed_max > b.bumps_changed_max, 'с порогом 0 вычитается и малая высота у опушки');
 });
 
+test('лес по подложке с просветами: земля по отметкам, пробившим до земли (кроны вычищены)', { skip: !pyOk && 'нет Python с GDAL' }, () => {
+  const r = JSON.parse(execFileSync(pyOk, [path.join(__dirname, 'ground_synth.py'), 'confgap', 'noauto'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
+  assert.ok(r.stats.gap_pts > 1000, 'найдены отметки земли в лесу: ' + r.stats.gap_pts);
+  assert.ok(Math.abs(r.forest_after.mean) < 0.5 && r.forest_after.p90 < 1, `лес: было ${r.forest_before.mean} м, стало ${r.forest_after.mean} м (90 % — ${r.forest_after.p90} м)`);
+  assert.strictEqual(r.tundra_changed_max, 0, 'тундра без изменений');
+});
+
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {
   const out = execFileSync(pyOk, ['-c', `
 import sys, numpy as np; sys.path.insert(0, ${JSON.stringify(path.join(__dirname, '..'))})

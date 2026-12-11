@@ -32,6 +32,7 @@ DH0, SLOPE, DH_MAX = 0.3, 0.15, 3.0   # порог «не земля» = DH0 + S
 HIGH, DENS_R, DENS = 2.0, 15.0, 0.30  # «щётка»: доля ячеек выше открытия на HIGH м в радиусе DENS_R м
 BUF = {'forest': 10.0, 'scrub': 6.0, 'building': 5.0, 'urban': 0.0}
 CANOPY_STEP = 2.5                     # м: контур леса по снимку срезается, если кроны у края выше земли снаружи
+GAP_MIN, GAP_K, GAP_DENS = 1.0, 0.5, 0.01   # отметка земли в лесу: ниже крон рядом (±10 м) на max(1 м, ½ высоты леса); доверие — от 1 % таких ячеек
 GAP_DH = 7.0                          # просвет в уверенном лесу: ниже крон вокруг (±10 м) больше чем на 7 м
 FILL_M = 1000.0                       # дальше от земли пустоту не заполняем (оставляем как есть)
 
@@ -294,23 +295,51 @@ def run(p):
             if d.size: dh.append(d[::max(1, d.size // 20000)])
             db.WriteArray(np.where(np.isfinite(blk), blk, -9999).astype(np.float32), 0, r0)
         db.FlushCache()
-    # уверенный лес: вычесть высоту леса (измеренную у опушки) там, где она не меньше порога
+    # уверенный лес (контуры по подложке): совмещаем два способа —
+    #   1) отметки, пробившие до земли (просветы, тропы, поляны): самые низкие вокруг и заметно ниже крон рядом
+    #      → земля достраивается по ним (и по открытому месту вокруг контура);
+    #   2) где таких отметок мало (сплошной полог) — из поверхности вычитается высота леса у опушки (H).
+    #   Отметки земли остаются как есть (высота леса в просветах больше не вычитается).
+    gap_n = 0; gap_share = 0.0
     if conf is not None:
         thr = step_used if step_used is not None else CANOPY_STEP
-        for r0 in range(0, rows, 512):
-            r1 = min(rows, r0 + 512)
-            G = db.ReadAsArray(0, r0, cols, r1 - r0).astype(np.float64)
-            Z = band.ReadAsArray(0, r0, cols, r1 - r0).astype(np.float64)
-            Hs = conf[r0:r1].astype(np.float64)
-            okz = (G > -9990) & (Z > -9990) & np.isfinite(Z)
+        fin = np.isfinite(conf); yy, xx = np.nonzero(fin)
+        mg = int(math.ceil(150 / min(dx, dy)))
+        a0, a1, b0, b1 = max(0, yy.min() - mg), min(rows, yy.max() + mg + 1), max(0, xx.min() - mg), min(cols, xx.max() + mg + 1)
+        G = db.ReadAsArray(int(b0), int(a0), int(b1 - b0), int(a1 - a0)).astype(np.float64)
+        Z = band.ReadAsArray(int(b0), int(a0), int(b1 - b0), int(a1 - a0)).astype(np.float64)
+        Hs = conf[a0:a1, b0:b1].astype(np.float64)
+        okz = (G > -9990) & (Z > -9990) & np.isfinite(Z)
+        with np.errstate(invalid='ignore'):
+            cut = okz & np.isfinite(Hs) & (Hs > 0.05) & (Hs >= thr)
+        if cut.any():
+            r5x, r5y, r10x, r10y = max(1, int(round(5 / dx))), max(1, int(round(5 / dy))), max(1, int(round(10 / dx))), max(1, int(round(10 / dy)))
+            Zi = np.where(okz, Z, np.nan)
+            lo5 = _erode(np.where(okz, Z, np.inf), r5x, r5y); hi10 = _dilate(np.where(okz, Z, -np.inf), r10x, r10y)
             with np.errstate(invalid='ignore'):
-                cut = okz & np.isfinite(Hs) & (Hs > 0.05) & (Hs >= thr)
-            if not cut.any(): continue
-            G2 = np.where(cut, np.fmin(G, Z - Hs), G)
-            removed_all[r0:r1] |= cut
-            d = (Z - G2)[cut]; dh.append(d[::max(1, d.size // 20000)])
-            db.WriteArray(np.where(okz | (G > -9990), G2, -9999).astype(np.float32), 0, r0)
-        db.FlushCache()
+                hits = cut & (Zi - lo5 < 0.3) & (hi10 - Zi >= np.maximum(GAP_MIN, GAP_K * Hs))
+            gap_n = int(hits.sum()); gap_share = round(100.0 * gap_n / max(1, int(cut.sum())), 2)
+            # земля по отметкам: вне контура — уже очищенная поверхность, в контуре — только отметки земли
+            mem = gdal.GetDriverByName('MEM').Create('', int(b1 - b0), int(a1 - a0), 1, gdal.GDT_Float32)
+            gb = mem.GetRasterBand(1); gb.SetNoDataValue(-9999)
+            seed = np.where(~np.isfinite(Hs) & okz, G, np.where(hits, Z, -9999))
+            gb.WriteArray(seed.astype(np.float32))
+            gdal.FillNodata(gb, None, int(math.ceil(150 / min(dx, dy))), 2)
+            Gg = gb.ReadAsArray().astype(np.float64); Gg = np.where(Gg > -9990, Gg, np.nan)
+            # доверие к земле по отметкам: густота отметок земли в окне ~60 м (1 % ячеек — уже хорошо)
+            wx, wy = max(2, int(round(30 / dx))), max(2, int(round(30 / dy)))
+            w = np.clip(_box_mean(hits, wx, wy) / GAP_DENS, 0, 1)
+            w = np.where(np.isfinite(Gg), w, 0)
+            Gsub = Z - np.where(np.isfinite(Hs), Hs, 0)
+            Gc = np.where(w > 0, w * np.nan_to_num(Gg) + (1 - w) * Gsub, Gsub)
+            Gc = np.fmin(Gc, Z)
+            Gc = np.where(hits, Z, Gc)                     # отметки земли — как есть
+            G2 = np.where(cut, Gc, G)
+            removed_all[a0:a1, b0:b1] |= cut & ~hits
+            d = (Z - G2)[cut & ~hits]
+            if d.size: dh.append(d[::max(1, d.size // 20000)])
+            db.WriteArray(np.where(okz | (G > -9990), G2, -9999).astype(np.float32), int(b0), int(a0))
+            db.FlushCache()
     dd = np.concatenate(dh) if dh else np.array([])
     nrem = int(removed_all.sum())
     st = {
@@ -320,7 +349,7 @@ def run(p):
         'dh_mean': round(float(dd.mean()), 2) if dd.size else 0,
         'dh_p90': round(float(np.percentile(dd, 90)), 2) if dd.size else 0,
         'dh_max': round(float(dd.max()), 2) if dd.size else 0,
-        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop, 'conf_ha': round(conf_px * dx * dy / 1e4, 2), 'conf_step': conf_step, 'canopy_min': step_used,
+        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop, 'conf_ha': round(conf_px * dx * dy / 1e4, 2), 'gap_pts': gap_n, 'gap_pct': gap_share, 'conf_step': conf_step, 'canopy_min': step_used,
         'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
         'res': round((dx + dy) / 2, 2),
     }
