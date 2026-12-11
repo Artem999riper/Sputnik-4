@@ -127,3 +127,12 @@ test('снимок без рельефа: тёмный зернистый лес
   assert.strictEqual(at(180, 40), 1, 'гладкая тёмная — вода');
   assert.strictEqual(at(60, 80), 2, 'тёмная зернистая — лес');
 });
+
+test('сообщение: лес по подложке найден, но крон в рельефе нет — не «не найдено»', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/ground-ui.js'], { DW: {} });
+  const h = W.get('groundStatHtml');
+  assert.ok(/Лес по подложке найден: <b>3<\/b> контуров \(4,2 га\).*крон нет/.test(h({ pct: 0, conf: 3, conf_ha: 4.2, conf_nocanopy: 3 })), 'найден, но не срезан');
+  assert.ok(/не найдены/.test(h({ pct: 0, conf: 0 })), 'контуров нет — не найдены');
+  assert.ok(/убраны/.test(h({ pct: 12, conf: 2, area_ha: 3, dh_mean: 9 })), 'убраны');
+});

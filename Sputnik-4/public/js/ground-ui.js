@@ -19,18 +19,21 @@ async function groundLoad() {
 function groundStatHtml(st, short) {
   if (!st) return '';
   const n = (v, d = 1) => (v == null ? '—' : (+v).toLocaleString('ru-RU', { maximumFractionDigits: d }));
+  // лес по снимку найден, но в рельефе крон нет — не «не найдено», а «не срезано»
+  if (!(st.pct > 0) && st.conf) return `🌲 Лес по подложке найден: <b>${st.conf}</b> контуров${st.conf_ha ? ` (${n(st.conf_ha, 1)} га)` : ''}, но в рельефе ArcticDEM крон нет (лес выше земли рядом меньше чем на 2,5 м) — высоты оставлены как есть${st.sat_src ? ` <span style="color:var(--tx3)">(${esc(st.sat_src)})</span>` : ''}`;
   const src = [st.osm ? `OSM ${st.osm}` : '', st.conf ? `по снимку ${st.conf}` : '', st.sit ? `из ситуации ${st.sit}` : ''].filter(Boolean).join(', ');
   if (!(st.pct > 0)) return `🌲 Лес и постройки: ${short ? 'не найдены' : 'в области не найдены — поверхность не менялась'}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
   return `🌲 Лес и постройки убраны: <b>${n(st.pct)}%</b> площади (${n(st.area_ha, 1)} га), высота убранного в среднем <b>${n(st.dh_mean)} м</b>, до ${n(st.dh_max)} м${src ? ` · контуры: ${src}` : ''}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
 }
 // по какой подложке искать лес: та же, что выбрана для выгрузки (шаг «Подложка»), иначе — подложка ситуации
 function groundSatSource() {
+  if (DW.groundSrc) return DW.groundSrc;   // выбрано в блоке «Убрать лес и постройки»
   const hasSat = typeof _dwHasSat === 'function' && _dwHasSat();
   if (hasSat && /^google/.test(DW.satSource || '')) return 'gsat';
   if (hasSat) return 'sat';
   return /^g?sat$/.test(DW.sitSrc || '') ? DW.sitSrc : 'sat';
 }
-const _GR_SRC_NAME = { sat: 'Спутник Esri (World Imagery)', gsat: 'Спутник Google' };
+const _grSrcName = v => { const o = (typeof SAT_SRC_OPTIONS !== 'undefined' ? SAT_SRC_OPTIONS : []).find(x => x[0] === v); return o ? o[1].replace(/^\S+\s/, '') : v; };
 // ── блок в мастере выгрузки ──
 const _grOn = () => (DW.ground != null ? !!DW.ground : GR.on);
 function groundWizardHtml() {
@@ -41,7 +44,10 @@ function groundWizardHtml() {
     <label class="sit-h"><input type="checkbox" id="dw-ground" ${on ? 'checked' : ''} onchange="DW.ground=this.checked;_dwSave();_grRe()"> 🌲 Убрать лес и постройки
       <small>ArcticDEM — высоты поверхности: в лесу это кроны, в посёлках — крыши. Горизонтали и отметки будут по земле; тундра и склоны не меняются</small></label>
     ${on ? `<label class="sit-chk"><input type="checkbox" ${DW.groundSat !== false ? 'checked' : ''} onchange="DW.groundSat=this.checked;_dwSave();_grRe()"> 🛰 искать лес и по снимку с рельефом — где в OpenStreetMap пусто (перед выгрузкой, ~10–30 с)</label>
-      ${DW.groundSat !== false ? `<div class="sit-hint">Снимок для леса: <b>${esc(_GR_SRC_NAME[groundSatSource()])}</b> — ${typeof _dwHasSat === 'function' && _dwHasSat() ? 'та же подложка, что выбрана для выгрузки (шаг «Подложка»)' : 'подложка не выгружается — берётся подложка ситуации или Esri'}; плюс рельеф ArcticDEM. Лес — тёмное и зернистое на снимке (кроны), выше и шероховатее по рельефу. Срезается только там, где кроны в рельефе действительно есть (ступенька у опушки ≥ 2,5 м).${GR.lastSrc ? `<br>Последний раз: ${esc(GR.lastSrc)}` : ''}</div>` : ''}
+      ${DW.groundSat !== false ? `<div class="sit-row"><label>Искать лес по <select onchange="DW.groundSrc=this.value;_dwSave();_grRe()">
+          <option value="" ${!DW.groundSrc ? 'selected' : ''}>как у выгрузки (сейчас: ${esc(_grSrcName((() => { const s = DW.groundSrc; DW.groundSrc = ''; const v = groundSatSource(); DW.groundSrc = s; return v; })()))})</option>
+          ${(typeof SAT_SRC_OPTIONS !== 'undefined' ? SAT_SRC_OPTIONS : []).map(([v, t]) => `<option value="${v}" ${DW.groundSrc === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+        <div class="sit-hint">Подложка для леса: <b>${esc(_grSrcName(groundSatSource()))}</b>${/^g?sat$/.test(groundSatSource()) ? ' — по снимку: лес тёмный и зернистый (кроны)' : ' — по топокарте: лес — зелёная заливка (надёжно, где снимок тёмный; состояние на год съёмки карты)'}; плюс рельеф ArcticDEM. Лес — тёмное и зернистое на снимке (кроны), выше и шероховатее по рельефу. Срезается только там, где кроны в рельефе действительно есть (ступенька у опушки ≥ 2,5 м).${GR.lastSrc ? `<br>Последний раз: ${esc(GR.lastSrc)}` : ''}</div>` : ''}
       <div class="sit-hint">Ещё берутся: лес и здания из OSM, «щётка» крон на самом рельефе${DW.sit ? ', лес / кустарник / здания из слоя ситуации (с вашими правками)' : ''}.</div>
       <div class="sit-row">
         <button class="btn bs bsm" type="button" onclick="groundShowMask()" ${GR.busy ? 'disabled' : ''}>${GR.busy ? '⏳ Считаю…' : '🗺 Показать, где будет убрано'}</button>
@@ -138,9 +144,15 @@ async function groundShowMask() {
     if (!r.ok) throw new Error(j.error || 'ошибка');
     if (GR.lay) try { map.removeLayer(GR.lay); } catch (e) {}
     GR.mask = j;
-    GR.lay = L.geoJSON(j, { style: { color: '#15803d', weight: 1, fillColor: '#22c55e', fillOpacity: 0.35 }, interactive: false }).addTo(map);
+    GR.lay = L.featureGroup([
+      // найденный по подложке лес — пунктиром (срезается, только где в рельефе есть кроны)
+      L.geoJSON({ type: 'FeatureCollection', features: ((areas && areas.features) || []).filter(f => (f.properties || {}).kind === 'forest_sat') },
+        { style: { color: '#16a34a', weight: 2, dashArray: '5 4', fill: false }, interactive: false }),
+      L.geoJSON(j, { style: { color: '#15803d', weight: 1, fillColor: '#22c55e', fillOpacity: 0.35 }, interactive: false })]).addTo(map);
     groundDrawAreas();
-    toast(j.features && j.features.length ? `🌲 Где будут убраны лес и постройки — зелёным (${j.features.length} контуров)` : '🌲 В области лес и постройки не найдены', 'ok');
+    const nf = ((areas && areas.features) || []).filter(f => (f.properties || {}).kind === 'forest_sat').length;
+    toast(j.features && j.features.length ? `🌲 Убрано будет — зелёной заливкой (${j.features.length} контуров)${nf ? `; лес по подложке — пунктиром (${nf})` : ''}`
+      : nf ? `🌲 Лес по подложке найден (пунктир, ${nf} контуров), но в рельефе крон нет — срезать нечего` : '🌲 В области лес и постройки не найдены', 'ok');
   } catch (e) { toast('Не получилось: ' + e.message, 'err'); }
   finally { GR.busy = false; _grRe(); }
 }

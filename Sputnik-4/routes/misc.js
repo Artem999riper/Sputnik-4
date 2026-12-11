@@ -578,7 +578,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
     const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
     if (km2 > 400) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — для показа маски не больше 400 км²` });
-    const areas = (req.body || {}).areas && Array.isArray(req.body.areas.features) ? { type: 'FeatureCollection', features: req.body.areas.features.slice(0, 5000) } : null;
+    const areas = (req.body || {}).areas && Array.isArray(req.body.areas.features) ? { type: 'FeatureCollection', features: req.body.areas.features.slice(0, 5000), source: String(req.body.areas.source || '').slice(0, 200) } : null;
     try { res.json(await demProcessor.groundMask(bbox, (pct, text) => broadcast({ type: 'flood_progress', pct, text }), areas)); }
     catch (e) { res.status(500).json({ error: e.message || 'Ошибка' }); }
   });

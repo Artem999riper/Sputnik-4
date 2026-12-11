@@ -204,7 +204,7 @@ def _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy):
             out[a0:a1, b0:b1] |= m
         else:
             drop += 1
-    return (out if out.any() else None), drop
+    return (out if out.any() else None), drop, int((lab > 0).sum())
 
 
 def _cell_m(ds):
@@ -234,7 +234,7 @@ def run(p):
     mask_ext = _rasterize(src, osm + add, srs_wgs, BUF, (dx, dy))
     skip = _rasterize(src, skp, srs_wgs, None, (dx, dy))
     cfs = [(g, {'kind': 'conf'}) for g, _ in _geom_list(p.get('areas_conf'))]
-    conf, conf_drop = _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy) if cfs else (None, 0)
+    conf, conf_drop, conf_px = _conf_with_canopy(src, band, nd, cfs, srs_wgs, dx, dy) if cfs else (None, 0, 0)
     if conf is not None:   # и кайма 10 м вокруг — обычным фильтром (кроны за край контура)
         mask_ext |= _dil_bool(conf, int(round(10 / dx)), int(round(10 / dy)))
 
@@ -302,7 +302,7 @@ def run(p):
         'dh_mean': round(float(dd.mean()), 2) if dd.size else 0,
         'dh_p90': round(float(np.percentile(dd, 90)), 2) if dd.size else 0,
         'dh_max': round(float(dd.max()), 2) if dd.size else 0,
-        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop,
+        'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop, 'conf_ha': round(conf_px * dx * dy / 1e4, 2),
         'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
         'res': round((dx + dy) / 2, 2),
     }
