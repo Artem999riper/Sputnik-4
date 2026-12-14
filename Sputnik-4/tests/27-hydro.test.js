@@ -491,3 +491,13 @@ test('линия реки: длины по линии (до створа, общ
   assert.ok(/исток — створ, 12 км/.test(f[2].properties.name) && /общая длина/.test(f[3].properties.name), 'длины в подписях');
   assert.strictEqual(f[1].properties['Длина до створа, км'], 12);
 });
+
+test('DXF: линия (река, трасса) — одной полилинией, а не отрезками', () => {
+  const { buildLayersDXF } = require('../dxf-writer');
+  const out = buildLayersDXF({ layers: [{ name: 'РЕКА', color: 5, geojson: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'Река' }, geometry: { type: 'LineString', coordinates: [[70, 66], [70.01, 66.01], [70.02, 66.015], [70.03, 66.03]] } }] } }] });
+  const s = typeof out === 'string' ? out : String(out.dxf || out.content || out);
+  const ents = s.slice(s.indexOf('ENTITIES'));
+  assert.ok(/\n\s*POLYLINE\s*\n/.test(ents), 'есть POLYLINE');
+  assert.strictEqual((ents.match(/\n\s*VERTEX\s*\n/g) || []).length, 4, '4 вершины');
+  assert.ok(!/\n\s*LINE\s*\n/.test(ents), 'без отдельных отрезков LINE');
+});

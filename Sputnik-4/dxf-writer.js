@@ -302,16 +302,21 @@ function buildLayersDXF({ layers = [], transform = (lng, lat) => [lng, lat] }) {
     ent += g(0, 'SEQEND'); ent += g(8, layer.dxfName);
   }
 
+  // линия — одной полилинией (POLYLINE R12; с отметками Z — 3D-полилиния), а не набором отрезков
   function emitLine(layer, coords) {
-    for (let i = 0; i < coords.length - 1; i++) {
-      const [x1, y1] = tf(coords[i]);
-      const [x2, y2] = tf(coords[i + 1]);
-      const z1 = isFinite(coords[i][2]) ? coords[i][2] : 0;
-      const z2 = isFinite(coords[i + 1][2]) ? coords[i + 1][2] : 0;
-      ent += g(0, 'LINE'); ent += g(8, layer.dxfName); ent += g(62, layer.color);
-      ent += g(10, x1.toFixed(3)); ent += g(20, y1.toFixed(3)); ent += g(30, z1.toFixed(3));
-      ent += g(11, x2.toFixed(3)); ent += g(21, y2.toFixed(3)); ent += g(31, z2.toFixed(3));
+    coords = (coords || []).filter(c => Array.isArray(c) && c.length >= 2);
+    if (coords.length < 2) return;
+    const has3d = coords.some(c => isFinite(c[2]) && +c[2] !== 0);
+    ent += g(0, 'POLYLINE'); ent += g(8, layer.dxfName); ent += g(62, layer.color);
+    ent += g(66, 1); ent += g(70, has3d ? 8 : 0); ent += g(10, '0.0'); ent += g(20, '0.0'); ent += g(30, '0.0');
+    for (const c of coords) {
+      const [x, y] = tf(c);
+      const z = isFinite(c[2]) ? +c[2] : 0;
+      ent += g(0, 'VERTEX'); ent += g(8, layer.dxfName);
+      ent += g(10, x.toFixed(3)); ent += g(20, y.toFixed(3)); ent += g(30, z.toFixed(3));
+      if (has3d) ent += g(70, 32);
     }
+    ent += g(0, 'SEQEND'); ent += g(8, layer.dxfName);
   }
 
   function emitPolygon(layer, rings) {

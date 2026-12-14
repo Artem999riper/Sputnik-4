@@ -42,7 +42,7 @@ Chromium). Also available as Admin → Обновление → «🧪 Само�
 - `routes/dbinfo.js` — Администрирование → «🗄 Состав базы»: таблицы с описаниями, записи, размер (dbstat), папки, крупные слои (`/api/admin/dbinfo`)
 - `routes/dem-jobs.js` — background DEM export queue (`/api/dem/jobs`), archives in `exports/` next to the DB
 - `satellite-fetcher.js` — downloads Esri World Imagery tiles and assembles JPEG+JGW worldfile
-- `dxf-writer.js` — minimal DXF R12 format builder for CAD export
+- `dxf-writer.js` — minimal DXF R12 format builder for CAD export (линии — одной POLYLINE, с Z — 3D-полилиния; полигоны — замкнутые POLYLINE)
 - Поверхность треугольниками (по желанию, мастер выгрузки «▲ Поверхность треугольниками», `tin: {on, step}`): `dem_export.py` — регулярная сетка из заполненного растра, ячейка = 2 × `3DFACE` (слой `POVERHNOST_TIN`), цвет — ACI по средней высоте (палитра `TIN_STOPS` синий → коричневый по 1–99 % высот), авто-шаг ≤ ~300 тыс. граней, легенда в readme (`export_info.json`); `dxf2000.js` переносит `3DFACE` (AcDbFace); тест `tests/30-tin.test.js`
 
 **Frontend — Vanilla JS SPA**
