@@ -418,7 +418,9 @@
   const HYDRO_QDOC = 'СП 529.1325800.2023';
   // наносить ли размыв (линию Нр и глубину) на профиль — галочка в шаге «Размыв»; по умолчанию да
   const hydroScourOnProfile = d => !(d && (d.scourOnProfile === 0 || d.scourOnProfile === false || d.scourOnProfile === '0'));   // действующий свод правил по расчётным гидрологическим характеристикам
-  const api = { hydroScourOnProfile, HYDRO_QDOC, hydroGuessUrez, HYDRO_NORMS_DEFAULT: NORMS, hydroNorms, hydroScour, hydroBankShift, hydroManning, hydroManningAt, hydroClassify, hydroEnvelope, hydroScourSTO, hydroKp, hydroQmax, hydroQmin, HYDRO_QMAX_P, HYDRO_QMIN_P, hydroInterp1: interp1, hydroInterp2: interp2, hydroNum: num, hydroRound: round, HYDRO_CLASS: CLASS, HYDRO_CLASS_RU: CLASS_RU };
+  // наносить ли урез (уровень на дату съёмки и «≈ урез по рельефу») на профиль: data.urezOnProfile 0 — нет
+  const hydroUrezOnProfile = d => !(d && (d.urezOnProfile === 0 || d.urezOnProfile === false || d.urezOnProfile === '0'));
+  const api = { hydroUrezOnProfile, hydroScourOnProfile, HYDRO_QDOC, hydroGuessUrez, HYDRO_NORMS_DEFAULT: NORMS, hydroNorms, hydroScour, hydroBankShift, hydroManning, hydroManningAt, hydroClassify, hydroEnvelope, hydroScourSTO, hydroKp, hydroQmax, hydroQmin, HYDRO_QMAX_P, HYDRO_QMIN_P, hydroInterp1: interp1, hydroInterp2: interp2, hydroNum: num, hydroRound: round, HYDRO_CLASS: CLASS, HYDRO_CLASS_RU: CLASS_RU };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

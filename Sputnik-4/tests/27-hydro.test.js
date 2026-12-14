@@ -413,4 +413,11 @@ test('размыв на профиле: линия Нр и стрелка «ра
   const r0 = { kind: 'ручей', num: '1', data: { Uv: 2, section: sec, scourOnProfile: 0 } };
   assert.ok(!/предельного размыва|размыв \d/.test(W.get('hydroProfileChart')(r0, m, {})), 'галочка снята — на графике размыва нет');
   assert.ok(!/размыв|hразм/i.test(W.get('hydroSheetBuild')(r0, m).prims.filter(q => q.t === 'text').map(q => q.s).join('|')), 'галочка снята — на листе размыва нет');
+  // урез: есть по умолчанию; галочка снята — нет ни уреза, ни «≈ урез по рельефу»
+  assert.ok(/>урез</.test(svg) && /УВ \(урез\)/.test(txt), 'урез на графике и листе');
+  const ru = { kind: 'ручей', num: '1', data: { Uv: 2, section: sec, urezOnProfile: '0' } };
+  assert.ok(!/урез/.test(W.get('hydroProfileChart')(ru, m, {})), 'галочка снята — на графике уреза нет');
+  assert.ok(!/урез/.test(W.get('hydroSheetBuild')(ru, m).prims.filter(q => q.t === 'text').map(q => q.s).join('|')), 'галочка снята — на листе уреза нет');
+  assert.ok(!/урез/.test(W.get('hydroProfileChart')({ kind: 'ручей', num: '1', data: { section: sec, urezOnProfile: 0 } }, m, {})), 'и ≈ урез по рельефу — тоже нет');
+  assert.ok(/≈ урез/.test(W.get('hydroProfileChart')({ kind: 'ручей', num: '1', data: { section: sec } }, m, {})), 'без уровня — ≈ урез по рельефу');
 });
