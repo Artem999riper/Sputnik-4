@@ -23,7 +23,7 @@ const dataStr = d => { const s = typeof d === 'string' ? d : JSON.stringify(d ||
 // что поменялось — по-русски, для истории правок
 const HIST_TOP = { name: 'название', num: 'номер створа', kind: 'тип', pk: 'ПК', route_name: 'трасса', lat: 'точка на карте', lng: 'точка на карте', site_id: 'объект' };
 const HIST_DATA = { section: 'поперечник', section_line: 'поперечник', section_note: 'поперечник', soundings: 'промеры', snd_ref: 'промеры', Uv: 'уровень воды', Uv_date: 'дата съёмки',
-  Zbed: 'отметка дна', h_max_uch: 'наибольшая глубина', H5: 'Н5%', segments: 'участки (ПК, уклон, n)', Q: 'расходы', qmax: 'водосбор и расходы', bank: 'смещение берега', note: 'примечание', sheet: 'масштаб листа', hyd_step: 'шаг расчёта' };
+  Zbed: 'отметка дна', h_max_uch: 'наибольшая глубина', H5: 'Н5%', segments: 'участки (ПК, уклон, n)', Q: 'расходы', qmax: 'водосбор и расходы', bank: 'смещение берега', note: 'примечание', sheet: 'масштаб листа', hyd_step: 'шаг расчёта', scourOnProfile: 'размыв на профиле' };
 const HIST_SNAP_MIN = 10, HIST_KEEP = 300, HIST_SNAP_KEEP = 40;
 const uname = req => { let n = (req.get && req.get('X-User-Name')) || ''; try { n = decodeURIComponent(n); } catch (e) {} return String(n || (req.body || {}).user_name || '').trim().slice(0, 120); };
 const jsonEq = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);

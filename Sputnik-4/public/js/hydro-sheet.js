@@ -42,7 +42,7 @@ function hydroSheetBuild(r, m) {
   Object.entries(m.levels || {}).forEach(([p, l]) => { if (l && Number.isFinite(+l.H)) marks.push({ z: +l.H, lab: `УВВ ${p} = ${hsF(l.H)}`, c: 'b', dash: [2.2, 1] }); });
   const UvS = d.Uv != null && d.Uv !== '' && Number.isFinite(+d.Uv) ? +d.Uv : null;
   if (UvS != null) marks.push({ z: UvS, lab: `УВ (урез) = ${hsF(UvS)}`, c: 'cy', dash: [0.8, 0.8] });
-  let scr = null; try { scr = typeof hyScourOf === 'function' ? hyScourOf(r) : null; } catch (e) {}
+  let scr = null; if (typeof hydroScourOnProfile !== 'function' || hydroScourOnProfile(d)) try { scr = typeof hyScourOf === 'function' ? hyScourOf(r) : null; } catch (e) {}
   if (scr && scr.ok && Number.isFinite(+scr.Hr)) marks.push({ z: +scr.Hr, lab: `Линия размыва Нр = ${hsF(scr.Hr)}`, c: 'r', dash: [3, 1, 0.6, 1], scour: true });
   const so = d.sheet || {}, zmin = Math.min(...sec.map(p => p.Z), ...marks.map(k => k.z)), zmax = Math.max(...sec.map(p => p.Z), ...marks.map(k => k.z));
   const fitH = HS_DEN_H.find(dn => D * 1000 / dn <= X1 - X0) || 100000, fitV = HS_DEN_V.find(dn => (zmax - zmin) * 1000 / dn <= (YB - YT) - 10) || 2000;

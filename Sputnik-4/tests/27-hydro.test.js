@@ -410,4 +410,7 @@ test('размыв на профиле: линия Нр и стрелка «ра
   assert.ok(/Линия предельного размыва Нр: 0\.22/.test(svg) && /размыв 1\.\d+ м/.test(svg), 'график: линия и стрелка размыва');
   const txt = W.get('hydroSheetBuild')(r, m).prims.filter(q => q.t === 'text').map(q => q.s).join('|');
   assert.ok(/Линия размыва Нр = 0[.,]22/.test(txt) && /hразм = 1[.,]\d+ м/.test(txt), 'лист: линия и глубина размыва: ' + txt.match(/(размыв|hразм)[^|]*/g));
+  const r0 = { kind: 'ручей', num: '1', data: { Uv: 2, section: sec, scourOnProfile: 0 } };
+  assert.ok(!/предельного размыва|размыв \d/.test(W.get('hydroProfileChart')(r0, m, {})), 'галочка снята — на графике размыва нет');
+  assert.ok(!/размыв|hразм/i.test(W.get('hydroSheetBuild')(r0, m).prims.filter(q => q.t === 'text').map(q => q.s).join('|')), 'галочка снята — на листе размыва нет');
 });
