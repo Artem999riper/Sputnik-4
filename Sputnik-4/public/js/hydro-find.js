@@ -2,7 +2,7 @@
 // В OSM нарисована малая часть ручьёв и ложбин, поэтому пересечения ищутся по рельефу ArcticDEM:
 // линии стока (как «Анализ рельефа → Линии стока») в полосе вдоль трассы → места пересечения с трассой →
 // кандидаты с ПК и примерной площадью водосбора → список с галочками → водотоки (и поперечник вдоль трассы).
-// Площадь — оценка: водосбор обрезан полосой расчёта; точная — «📡 По рельефу» на шаге «Расходы».
+// Площадь — оценка: водосбор обрезан полосой расчёта; точная — «📍 По точке» на шаге «Расходы».
 
 // линии слоя трассы с ПК начала (как hyPkAt: pkStart слоя + _pk0 объекта)
 function hyRouteLines(l) {
@@ -98,7 +98,7 @@ function hyFindOpen() {
           <label style="display:flex;gap:5px;align-items:center;font-weight:400"><input type="radio" name="hy-fd-only" ${S.only ? '' : 'checked'} onchange="HY._fdSel.only=false;hyFindHi()"> все линии слоя</label></div>` : ''}
         <div class="vl-hint" id="hy-fd-len"></div></div>
       <div class="fg"><label>Полоса расчёта, в каждую сторону</label><select id="hy-fd-w">${[[1, '1 км — быстрее'], [2, '2 км'], [3, '3 км — точнее площади']].map(([v, t]) => `<option value="${v}" ${(o.w || 2) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <div class="vl-hint">Площадь водосбора считается только внутри полосы — для больших водотоков она занижена (точно — потом «📡 По рельефу»).</div></div>
+        <div class="vl-hint">Площадь водосбора считается только внутри полосы — для больших водотоков она занижена (точно — потом «📍 По точке»).</div></div>
       <div class="fg"><label>Искать водотоки с водосбором от</label><select id="hy-fd-t">${[[0.02, '0,02 км² — и мелкие ложбины'], [0.05, '0,05 км²'], [0.1, '0,1 км²'], [0.5, '0,5 км² — только ручьи и реки']].map(([v, t]) => `<option value="${v}" ${(o.t || 0.05) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <div class="vl-hint">Меньше порог — больше находок, но и ложных (плоская тундра, болота).</div></div></div>
     <div id="hy-fd-st" style="min-height:18px"></div></div>`,
@@ -235,7 +235,7 @@ function hyFindList() {
   const F = HY._fd; if (!F) return;
   const n = F.cand.filter(c => c.on).length, nEx = F.cand.filter(c => c.exist).length;
   showModal(`🔎 Найдено пересечений: ${F.cand.length}`, `<div class="hyd">
-    <div class="hyd-help">Трасса «${esc(F.layer)}». Отметьте нужные — щелчок по строке показывает место на карте. Отмечены похожие на русло: <b>врез от 0,5 м</b>, водосбор от 1 км² или водоток есть в OSM; остальные часто ложные (плоская тундра, болото) — проверьте на снимке. Площадь — <b>оценка</b> в полосе расчёта; точную посчитайте в карточке («Расходы → 📡 По рельефу»).${nEx ? ` Уже есть в списке: ${nEx} (сняты).` : ''}${F.errs.length ? `<br><span style="color:#b45309">Не все участки посчитаны: ${esc(F.errs.join('; '))}</span>` : ''}</div>
+    <div class="hyd-help">Трасса «${esc(F.layer)}». Отметьте нужные — щелчок по строке показывает место на карте. Отмечены похожие на русло: <b>врез от 0,5 м</b>, водосбор от 1 км² или водоток есть в OSM; остальные часто ложные (плоская тундра, болото) — проверьте на снимке. Площадь — <b>оценка</b> в полосе расчёта; точную посчитайте в карточке («Расходы → 📍 По точке»).${nEx ? ` Уже есть в списке: ${nEx} (сняты).` : ''}${F.errs.length ? `<br><span style="color:#b45309">Не все участки посчитаны: ${esc(F.errs.join('; '))}</span>` : ''}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0"><a href="#" onclick="HY._fd.cand.forEach(c=>c.on=!c.exist);hyFindList();return false">отметить все новые</a><a href="#" onclick="HY._fd.cand.forEach(c=>c.on=false);hyFindList();return false">снять все</a>
       <a href="#" onclick="HY._fd.cand.forEach(c=>c.on=!c.exist&&((c.cut!=null&&c.cut>=HY_CUT_MIN)||(c.A||0)>=1||!!c.osm));hyFindList();return false" title="Врез от 0,5 м, или водосбор от 1 км², или есть в OSM">отметить похожие на русло</a>
       <label style="display:flex;gap:5px;align-items:center">отметить с водосбором от <select onchange="const v=+this.value;HY._fd.cand.forEach(c=>c.on=!c.exist&&(c.A||0)>=v);hyFindList()"><option value="">—</option>${[0.05, 0.1, 0.2, 0.5, 1, 5].map(v => `<option value="${v}">${String(v).replace('.', ',')} км²</option>`).join('')}</select></label></div>

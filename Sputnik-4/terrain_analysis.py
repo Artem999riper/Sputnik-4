@@ -494,7 +494,7 @@ def mode_downstream(p):
                 best = i
     off = max(0, int(float(p.get('area_km2') or 0) / cell) - acc[best])
     L, path, mouth = _downstream(G, down, acc, best, off)
-    out = {'stats': {'res': G.res, 'down_km': round(L / 1000, 3), 'mouth': mouth}, 'down_line': _line_wgs(G, path)}
+    out = {'stats': {'res': G.res, 'down_km': round(L / 1000, 3), 'mouth': mouth, 'area_end_km2': round((acc[path[-1]] + off) * cell, 3)}, 'down_line': _line_wgs(G, path)}
     out['down_end'] = G.to_wgs(*G.xy(*divmod(path[-1], G.cols)))
     if len(path) >= 2:
         out['down_dir'] = G.to_wgs(*G.xy(*divmod(path[max(0, len(path) - 6)], G.cols)))

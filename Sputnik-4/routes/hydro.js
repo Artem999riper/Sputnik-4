@@ -156,37 +156,47 @@ module.exports = (app, getDb, L, { isAdmin } = {}) => {
     }
     throw Object.assign(new Error('OpenStreetMap недоступен с сервера' + (last && last.message ? ` (${last.message})` : '')), { status: 503 });
   }
-  app.post('/api/hydro/river-length', wrap(async (req, res) => {
-    const b = req.body || {}, name = String(b.name || '').trim().slice(0, 120), lat = +b.lat, lng = +b.lng;
-    if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return res.status(400).json({ error: 'Нужны название реки и точка' });
-    const key = name.toLowerCase() + '|' + lat.toFixed(2) + '|' + lng.toFixed(2), c = _rl.get(key);
-    if (c && Date.now() - c.t < 86400000) return res.json(c.v);
+  // длина по названию рядом с точкой: отношение waterway → его пути; нет — цепочка путей с тем же названием (150 км)
+  async function _rlByName(name, lat, lng) {
     const nm = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    try {
-    // 1) отношение реки через путь с этим названием рядом с точкой
     const j1 = await overpass(`[out:json][timeout:90];way(around:3000,${lat},${lng})["waterway"]["name"="${nm}"]->.w;rel(bw.w)["type"="waterway"]->.r;.r out geom;.w out ids;`);
     const near = (j1.elements || []).filter(e => e.type === 'way');
-    if (!near.length) return res.status(404).json({ error: `В OpenStreetMap рядом с точкой нет водотока «${name}»` });
+    if (!near.length) return null;
     const rel = (j1.elements || []).find(e => e.type === 'relation' && (e.tags || {}).waterway && (e.tags || {}).waterway !== 'riverbank');
-    let v;
     if (rel) {
       const ways = (rel.members || []).filter(m => m.type === 'way' && !['side_stream', 'tributary', 'spring', 'mouth', 'source'].includes(m.role || '') && Array.isArray(m.geometry));
-      v = { km: +(ways.reduce((s, m) => s + wlen(m.geometry), 0) / 1000).toFixed(2), source: 'osm', how: 'relation', ways: ways.length, osm: rel.tags.name || name };
-    } else {
-      // 2) цепочка путей с тем же названием (концы совпадают), от ближайшего к точке
-      const j2 = await overpass(`[out:json][timeout:90];way(around:60000,${lat},${lng})["waterway"]["name"="${nm}"];out geom;`);
-      const ws = (j2.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry) && e.geometry.length > 1);
-      const k = p => p.lat.toFixed(6) + ',' + p.lon.toFixed(6), byEnd = new Map();
-      ws.forEach((w, i) => [w.geometry[0], w.geometry[w.geometry.length - 1]].forEach(p => { const kk = k(p); (byEnd.get(kk) || byEnd.set(kk, []).get(kk)).push(i); }));
-      const start = ws.findIndex(w => near.some(n => n.id === w.id));
-      if (start < 0) return res.status(404).json({ error: `Линии «${name}» в OpenStreetMap не найдены` });
-      const seen = new Set([start]), st = [start];
-      while (st.length) { const w = ws[st.pop()]; [w.geometry[0], w.geometry[w.geometry.length - 1]].forEach(p => (byEnd.get(k(p)) || []).forEach(i => { if (!seen.has(i)) { seen.add(i); st.push(i); } })); }
-      const km = [...seen].reduce((s, i) => s + wlen(ws[i].geometry), 0) / 1000;
-      v = { km: +km.toFixed(2), source: 'osm', how: 'ways', ways: seen.size, osm: name, partial: km > 100 };
+      if (ways.length) return { km: +(ways.reduce((s, m) => s + wlen(m.geometry), 0) / 1000).toFixed(2), source: 'osm', how: 'relation', ways: ways.length, osm: rel.tags.name || name };
     }
-    _rl.set(key, { t: Date.now(), v }); if (_rl.size > 500) _rl.delete(_rl.keys().next().value);
-    res.json(v);
+    const R = 150000;
+    const j2 = await overpass(`[out:json][timeout:120];way(around:${R},${lat},${lng})["waterway"]["name"="${nm}"];out geom;`);
+    const ws = (j2.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry) && e.geometry.length > 1);
+    const k = p => p.lat.toFixed(6) + ',' + p.lon.toFixed(6), byEnd = new Map();
+    ws.forEach((w, i) => [w.geometry[0], w.geometry[w.geometry.length - 1]].forEach(p => { const kk = k(p); (byEnd.get(kk) || byEnd.set(kk, []).get(kk)).push(i); }));
+    const start = ws.findIndex(w => near.some(n => n.id === w.id));
+    if (start < 0) return null;
+    const seen = new Set([start]), st = [start];
+    while (st.length) { const w = ws[st.pop()]; [w.geometry[0], w.geometry[w.geometry.length - 1]].forEach(p => (byEnd.get(k(p)) || []).forEach(i => { if (!seen.has(i)) { seen.add(i); st.push(i); } })); }
+    const km = [...seen].reduce((s, i) => s + wlen(ws[i].geometry), 0) / 1000;
+    // цепочка доходит до края поиска — река длиннее
+    const o = { lat, lon: lng }, far = [...seen].some(i => ws[i].geometry.some(p => hav(o, p) > R * 0.97));
+    return { km: +km.toFixed(2), source: 'osm', how: 'ways', ways: seen.size, osm: name, partial: far };
+  }
+  app.post('/api/hydro/river-length', wrap(async (req, res) => {
+    const b = req.body || {}, name = String(b.name || '').trim().slice(0, 120), lat = +b.lat, lng = +b.lng;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (!name && !b.nearest)) return res.status(400).json({ error: 'Нужны название реки (или nearest) и точка' });
+    const key = (name.toLowerCase() || '*near') + '|' + lat.toFixed(3) + '|' + lng.toFixed(3), c = _rl.get(key);
+    if (c && Date.now() - c.t < 86400000) return res.json(c.v);
+    try {
+      let v = name ? await _rlByName(name, lat, lng) : null;
+      // по названию не нашлось (или его нет) — ближайший к точке водоток OSM с названием (до 1,5 км)
+      if (!v && b.nearest) {
+        const j = await overpass(`[out:json][timeout:60];way(around:1500,${lat},${lng})["waterway"~"^(river|stream|canal)$"]["name"];out tags center;`);
+        const ws = (j.elements || []).filter(e => e.center && e.tags && e.tags.name).sort((a, b2) => hav({ lat, lon: lng }, a.center) - hav({ lat, lon: lng }, b2.center) - (a.tags.waterway === 'river' ? 300 : 0) + (b2.tags.waterway === 'river' ? 300 : 0));
+        for (const w of ws.slice(0, 3)) { v = await _rlByName(w.tags.name, lat, lng); if (v) { v.nearest = true; break; } }
+      }
+      if (!v) return res.status(404).json({ error: name ? `В OpenStreetMap рядом с точкой нет водотока «${name}»` : 'В OpenStreetMap рядом с точкой нет водотоков с названием' });
+      _rl.set(key, { t: Date.now(), v }); if (_rl.size > 500) _rl.delete(_rl.keys().next().value);
+      res.json(v);
     } catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
   }));
 
