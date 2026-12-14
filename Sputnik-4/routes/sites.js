@@ -4,6 +4,8 @@ const { required, wrap } = require('./validate');
 const VS = require('./volume-sync');
 const { trashAndDelete } = require('./realtime');
 
+// мощность сезонно-талого слоя (СТС), м: число 0…30 или пусто
+const _stsM = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(x) && x >= 0 && x <= 30 ? x : null; };
 module.exports = (app, getDb, L) => {
   const db = () => getDb();
 
@@ -55,8 +57,8 @@ module.exports = (app, getDb, L) => {
     if (err) return res.status(400).json({ error: err });
     const id = uuid();
     const { name, client, contract_number, start_date, end_date, estimated_end, status, completion_percent, notes, address, user_name } = req.body;
-    run(db(), 'INSERT INTO sites(id,name,client,contract_number,start_date,end_date,estimated_end,status,completion_percent,notes,address)VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      [id, name, client || '', contract_number || '', start_date || '', end_date || '', estimated_end || '', status || 'active', completion_percent || 0, notes || '', address || '']);
+    run(db(), 'INSERT INTO sites(id,name,client,contract_number,start_date,end_date,estimated_end,status,completion_percent,notes,address,sts_m)VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id, name, client || '', contract_number || '', start_date || '', end_date || '', estimated_end || '', status || 'active', completion_percent || 0, notes || '', address || '', _stsM(req.body.sts_m)]);
     L(id, null, 'Создан объект', name, user_name);
     res.json({ id });
   }));
@@ -67,6 +69,7 @@ module.exports = (app, getDb, L) => {
     const { name, client, contract_number, start_date, end_date, estimated_end, status, completion_percent, notes, address, user_name } = req.body;
     run(db(), 'UPDATE sites SET name=?,client=?,contract_number=?,start_date=?,end_date=?,estimated_end=?,status=?,completion_percent=?,notes=?,address=? WHERE id=?',
       [name, client || '', contract_number || '', start_date || '', end_date || '', estimated_end || '', status, completion_percent || 0, notes || '', address || '', req.params.id]);
+    if ('sts_m' in req.body) run(db(), 'UPDATE sites SET sts_m=? WHERE id=?', [_stsM(req.body.sts_m), req.params.id]);
     L(req.params.id, null, 'Обновлён объект', name, user_name);
     res.json({ success: true });
   }));

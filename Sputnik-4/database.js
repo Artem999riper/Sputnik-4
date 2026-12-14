@@ -156,7 +156,8 @@ async function getDb() {
   // «уже есть такой столбец/индекс» — норма при каждом запуске; прочие ошибки — в журнал
   const ta = (sql) => { try { _db.exec(sql); } catch (e) { if (!/duplicate column|already exists/i.test(e.message)) console.warn('[DB] миграция:', sql.slice(0, 80), '—', e.message); } };
 
-  ta('ALTER TABLE sites ADD COLUMN crs_json TEXT');   // система координат объекта (состояние выбора crs-picker), общая для всех
+  ta('ALTER TABLE sites ADD COLUMN crs_json TEXT');
+  ta('ALTER TABLE sites ADD COLUMN sts_m REAL');   // мощность сезонно-талого слоя, м: талые грунты не глубже — не «талая скважина»   // система координат объекта (состояние выбора crs-picker), общая для всех
   ta('ALTER TABLE pgk_workers ADD COLUMN machine_id TEXT');
   ta('ALTER TABLE pgk_workers ADD COLUMN base_id TEXT');
   ta('ALTER TABLE pgk_machinery ADD COLUMN base_id TEXT');

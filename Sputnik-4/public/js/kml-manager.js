@@ -1961,7 +1961,7 @@ function renderLayerGroupsWithSymbols() {
             const dn = !showLabels && fp._done ? `✅ выполнено ${fp._done_date ? fmt(fp._done_date) : ''}${fp._fact2 != null ? ' · факт ' + fp._fact2 : ''}` : !showLabels && fp._skip ? '🚫 исключён из объёма' : '';
             const who = !showLabels && fp._done && typeof volDoneWho === 'function' ? volDoneWho(fp) : '';
             const by = !showLabels && fp._done && fp._done_by ? `<span style="color:#64748b;font-weight:400">отметил: ${esc(fp._done_by)}</span>` : '';
-            const sm = !showLabels && typeof featSemLine === 'function' ? featSemLine(fp) : '';
+            const sm = !showLabels && typeof featSemLine === 'function' ? featSemLine(fp, l) : '';
             const tip0 = esc(nm) + (cmt ? (nm ? '<br>' : '') + '<span style="color:#65a30d;font-weight:700">✅ ' + esc(cmt) + '</span>' : '')
               + (dn ? (nm || cmt ? '<br>' : '') + `<span style="color:${fp._skip ? '#6b7280' : '#65a30d'};font-weight:700">${dn}</span>` : '')
               + (who ? '<br>' + `<span style="color:#15803d;font-weight:700">${who}</span>` : '') + (by ? '<br>' + by : '')

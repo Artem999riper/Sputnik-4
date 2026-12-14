@@ -3884,6 +3884,7 @@ function openAddSiteModal(){
     <div class="fg"><label>Срок</label><input id="f-ed" type="date"></div>
     <div class="fg s2"><label>Статус</label><select id="f-st"><option value="active">Активный</option><option value="paused">Пауза</option><option value="done">Завершён</option></select></div>
     <div class="fg s2"><label>Готовность: <span class="rdv" id="f-pv">0%</span></label><input id="f-pct" type="range" min="0" max="100" value="0" oninput="document.getElementById('f-pv').textContent=this.value+'%'"></div>
+    <div class="fg s2"><label>Сезонно-талый слой (СТС), м</label><input id="f-sts" type="text" inputmode="decimal" placeholder="например 1.5 — талые грунты не глубже не считаются «талой скважиной»"></div>
     <div class="fg s2"><label>Примечания</label><textarea id="f-nt"></textarea></div>
   </div>`,[{label:'Отмена',cls:'bs',fn:closeModal},{label:'Создать',cls:'bp',fn:saveSite}]);
 }
@@ -3898,12 +3899,13 @@ async function openEditSiteModal(id){
     <div class="fg"><label>Срок</label><input id="f-ed" type="date" value="${s.end_date||''}"></div>
     <div class="fg s2"><label>Статус</label><select id="f-st"><option value="active" ${s.status==='active'?'selected':''}>Активный</option><option value="paused" ${s.status==='paused'?'selected':''}>Пауза</option><option value="done" ${s.status==='done'?'selected':''}>Завершён</option></select></div>
     <div class="fg s2"><label>Готовность: <span class="rdv" id="f-pv">${s.completion_percent}%</span></label><input id="f-pct" type="range" min="0" max="100" value="${s.completion_percent}" oninput="document.getElementById('f-pv').textContent=this.value+'%'"></div>
+    <div class="fg s2"><label>Сезонно-талый слой (СТС), м</label><input id="f-sts" type="text" inputmode="decimal" value="${s.sts_m!=null?esc(String(s.sts_m)):''}" placeholder="например 1.5 — талые грунты не глубже не считаются «талой скважиной»"></div>
     <div class="fg s2"><label>Примечания</label><textarea id="f-nt">${esc(s.notes||'')}</textarea></div>
   </div>`,[{label:'Отмена',cls:'bs',fn:closeModal},{label:'Сохранить',cls:'bp',fn:()=>saveSite(id)}]);
 }
 async function saveSite(id){
   const name=v('f-n').trim();if(!name){toast('Введите название','err');return;}
-  const data={name,client:v('f-cl'),contract_number:v('f-ct'),address:v('f-ad'),start_date:v('f-sd'),end_date:v('f-ed'),status:v('f-st')||'active',completion_percent:parseInt(v('f-pct'))||0,notes:v('f-nt'),user_name:un()};
+  const data={name,client:v('f-cl'),contract_number:v('f-ct'),address:v('f-ad'),start_date:v('f-sd'),end_date:v('f-ed'),status:v('f-st')||'active',completion_percent:parseInt(v('f-pct'))||0,notes:v('f-nt'),sts_m:String(v('f-sts')||'').trim().replace(',','.'),user_name:un()};
   const resp=await fetch(id?`${API}/sites/${id}`:`${API}/sites`,{method:id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   if(!resp.ok){toast('Ошибка сохранения: '+resp.status,'err');return;}
   closeModal();

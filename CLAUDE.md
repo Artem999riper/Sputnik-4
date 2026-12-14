@@ -56,6 +56,7 @@ Chromium). Also available as Admin → Обновление → «🧪 Само�
 
 No framework, no bundler — raw DOM manipulation via `getElementById`/`innerHTML`.
 
+- `public/js/feat-sem.js` — характеристики скважин и пунктов (атрибуты с русскими именами): галочка «термометрия» (`t:'b'`, значение «да»; значок 🌡, счётчик в строке объёма, столбец ведомости); «талая» — `featSemThawed(p, l)`: разрез по интервалам (`featSemThawDepth` — подошва талых интервалов, без глубины — Infinity) глубже СТС объекта (`sites.sts_m`, поле «Сезонно-талый слой (СТС), м» в окне объекта; объект слоя — объём → слой → группа, `featSemSts`); тест `tests/31-wells.test.js`
 - `public/js/lazy-libs.js` — XLSX, Chart, html2canvas are NOT in index.html: loaded in the background after start, or synchronously on first access to `window.XLSX`/`Chart`/`html2canvas` (code using them needs no changes)
 - `server.js` serves index.html with `?v=<size+mtime>` on every local js/css/vendor URL; such URLs get `Cache-Control: immutable` (1 year), unversioned ones stay `no-cache`
 - `public/js/outbox.js` — очередь правок при обрыве связи: PUT/PATCH/DELETE к `/api/…`, упавшие по сети, копятся в `localStorage pgk_outbox` (подряд идущие PUT одного адреса склеиваются), вызывающему коду — 202 с телом запроса; досылаются по порядку через обычный `fetch` (заголовок `X-Outbox`), когда связь вернётся; значок «📥 N» у точки связи. POST не копится (нужен номер записи). Подключается последним — внешняя обёртка fetch
