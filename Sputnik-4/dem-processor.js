@@ -1263,17 +1263,21 @@ ds.FlushCache(); ds=None; print('GEOID_OK')
     }
     const geoidOk = demTif !== clippedTif;
     // лес и постройки: ArcticDEM — поверхность (кроны, крыши); чистим до земли там, где они есть
-    let groundSt = null, rawTif = null, groundMask = null, groundMaskTif = null;
-    if (GROUND.groundWanted(ground)) try {
-      checkCancel();
-      onProgress && onProgress(62, 'Убираю лес и постройки с поверхности рельефа…');
-      const gT = path.join(tmpDir, 'dem_ground.tif');
-      groundMask = path.join(tmpDir, 'ground_mask.geojson'); groundMaskTif = path.join(tmpDir, 'ground_mask.tif');
-      groundSt = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log, extra: groundAreas, signal: _sig(),
-        onProgress: (p, t) => onProgress && onProgress(62 + Math.round(p * 0.07), `Лес и постройки: ${t} (${p}%)`) });
-      rawTif = demTif; demTif = gT;
-    } catch (e) { if (e.message === CANCEL_MSG) throw e; log.push('Очистка от леса/построек не удалась: ' + String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); groundSt = null; groundMask = groundMaskTif = null; }
-    return { demTif, usedRes, geoid: geoidOk, rawTif, ground: groundSt, groundMask, groundMaskTif };
+    const g = GROUND.groundWanted(ground) ? await _applyGround({ demTif, tmpDir, bbox, log, onProgress, extra: groundAreas }) : {};
+    return { demTif: g.demTif || demTif, usedRes, geoid: geoidOk, rawTif: g.rawTif || null, ground: g.ground || null, groundMask: g.groundMask || null, groundMaskTif: g.groundMaskTif || null };
+}
+// лес и постройки: ArcticDEM — поверхность (кроны, крыши); чистим до земли там, где они есть.
+// Не получилось — рельеф как снят (в журнале — причина); отмену пробрасываем.
+async function _applyGround({ demTif, tmpDir, bbox, log, onProgress, extra, pct0 = 62, span = 0.07 }) {
+  try {
+    checkCancel();
+    onProgress && onProgress(pct0, 'Убираю лес и постройки с поверхности рельефа…');
+    const gT = path.join(tmpDir, 'dem_ground.tif');
+    const groundMask = path.join(tmpDir, 'ground_mask.geojson'), groundMaskTif = path.join(tmpDir, 'ground_mask.tif');
+    const st = await GROUND.groundify({ src: demTif, dst: gT, bbox, python: _pythonExe, env: gdalEnv(), exec: execFileP, maskOut: groundMask, maskTif: groundMaskTif, log, extra, signal: _sig(),
+      onProgress: (p, t) => onProgress && onProgress(pct0 + Math.round(p * span), `Лес и постройки: ${t} (${p}%)`) });
+    return { demTif: gT, rawTif: demTif, ground: st, groundMask, groundMaskTif };
+  } catch (e) { if (e.message === CANCEL_MSG) throw e; log.push('Очистка от леса/построек не удалась: ' + String(e.stderr || e.message).split(/\r?\n/).filter(Boolean).pop()); return {}; }
 }
 
 // ── Главная функция ────────────────────────────────────────
@@ -1650,7 +1654,26 @@ async function demCached(bbox, onProgress, res, ground, extra) {
   const log = [];
   if (!c || !fs.existsSync(c.demTif)) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flood_'));
-    try {
+    // та же область уже загружена (с другой очисткой или без неё) — только очистка, без загрузки и геоида:
+    // так ползунок «сила очистки» пересчитывает горизонтали за секунды
+    const base = key.replace(/_g[0-9a-f]+$/, '');
+    let raw = null;
+    if (g) for (const [k, v] of _floodDemCache) {
+      if (k !== base && !k.startsWith(base + '_g')) continue;
+      const r0 = k === base ? v.demTif : v.rawTif;
+      if (r0 && fs.existsSync(r0)) { raw = { v, tif: r0 }; break; }
+    }
+    if (raw) try {
+      const rawTif = path.join(tmpDir, 'dem_raw.tif');
+      try { fs.linkSync(raw.tif, rawTif); } catch (e) { fs.copyFileSync(raw.tif, rawTif); }
+      const gr = await _applyGround({ demTif: rawTif, tmpDir, bbox, log, onProgress, extra, pct0: 10, span: 0.55 });
+      c = { tmpDir, demTif: gr.demTif || rawTif, usedRes: raw.v.usedRes, geoid: raw.v.geoid, rawTif: gr.rawTif || null, ground: gr.ground || null, groundMask: gr.groundMask || null, groundMaskTif: gr.groundMaskTif || null };
+      _floodDemCache.set(key, c);
+      // вариантов очистки одной области держим не больше 4 (ползунок — каждый раз новый)
+      const vars = [..._floodDemCache].filter(([k]) => k.startsWith(base + '_g') && k !== key).sort((a, b) => a[1].t - b[1].t);
+      while (vars.length > 3) { const [k, v] = vars.shift(); cleanupTmp(v.tmpDir); _floodDemCache.delete(k); }
+    } catch (e) { cleanupTmp(tmpDir); e.gdal_log = log; throw e; }
+    else try {
       const r = await _fetchDemWgs({ bbox, tmpDir, log, onProgress, cacheOnly: false, useGeoid: true, res, ground: g, groundAreas: extra });
       c = { tmpDir, demTif: r.demTif, usedRes: r.usedRes, geoid: !!r.geoid, rawTif: r.rawTif, ground: r.ground, groundMask: r.groundMask, groundMaskTif: r.groundMaskTif };
       _floodDemCache.set(key, c);
@@ -1764,12 +1787,14 @@ async function demGrid(bbox, w, h, onProgress) {
   } finally { for (const f of [out, out.replace(/\.bin$/, '.hdr'), out + '.aux.xml']) try { fs.unlinkSync(f); } catch (e) {} }
 }
 async function terrainAnalysis(params, onProgress) {
-  const c = await demCached(params.bbox, onProgress, analysisRes(params.mode, params.bbox), params.ground);
+  const c = await demCached(params.bbox, onProgress, analysisRes(params.mode, params.bbox), params.ground, params.groundAreas);
   onProgress && onProgress(70, params.mode === 'watershed' ? 'Рельеф загружен — расчёт водосбора...' : 'Анализ рельефа...');
   // сравнение со съёмкой: и по очищенному рельефу, и «как снято» — видно, насколько стало лучше
   const extra = params.mode === 'compare' && c.rawTif ? { dem_tif_raw: c.rawTif, mask_tif: c.groundMaskTif } : {};
   const r = await runPyJson('terrain_analysis.py', { ...params, ...extra, dem_tif: c.demTif, cache_dir: c.tmpDir }, 600000);
   r.stats = Object.assign(r.stats || {}, { geoid: !!c.geoid, source: c.usedRes, ground: c.ground || null });
+  // и где убрано (просмотр горизонталей с ползунком силы очистки в мастере выгрузки)
+  if (params.with_mask) { r.ground_mask = { type: 'FeatureCollection', features: [] }; try { if (c.groundMask && fs.existsSync(c.groundMask)) r.ground_mask = JSON.parse(fs.readFileSync(c.groundMask, 'utf8')); } catch (e) {} }
   onProgress && onProgress(100, 'Готово');
   return r;
 }

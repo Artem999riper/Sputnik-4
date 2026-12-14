@@ -26,6 +26,8 @@ function groundStatHtml(st, short) {
   return `🌲 Лес и постройки убраны: <b>${n(st.pct)}%</b> площади (${n(st.area_ha, 1)} га), высота убранного в среднем <b>${n(st.dh_mean)} м</b>, до ${n(st.dh_max)} м${src ? ` · контуры: ${src}` : ''}${st.gap_pts ? ` · в лесу по подложке найдено отметок земли (просветы): ${st.gap_pct}% — земля там по ним, остальное — вычтена высота леса` : ''}${st.osm_note ? ` <span style="color:var(--tx3)">(${esc(st.osm_note)})</span>` : ''}`;
 }
 // по какой подложке искать лес: та же, что выбрана для выгрузки (шаг «Подложка»), иначе — подложка ситуации
+const _grStrength = () => (DW.groundStrength != null && isFinite(+DW.groundStrength) ? Math.max(0, Math.min(100, Math.round(+DW.groundStrength))) : 50);
+const _grStrName = v => (v <= 15 ? 'только явные цеха и склады' : v <= 40 ? 'мягче обычного' : v <= 60 ? 'обычно' : v <= 80 ? 'сильнее — ниже и с более пологими стенами' : 'очень сильно — и одиночные дома (могут срезаться и бугры)');
 const _grStep = () => (DW.groundStep != null && isFinite(+DW.groundStep) ? Math.max(0, +DW.groundStep) : 2.5);
 function groundSatSource() {
   if (DW.groundSrc) return DW.groundSrc;   // выбрано в блоке «Убрать лес и постройки»
@@ -53,12 +55,14 @@ function groundWizardHtml() {
         <div class="sit-hint">Высота леса меряется по рельефу ArcticDEM у опушки, <b>на каждом участке отдельно</b> (внутри контура против открытого места рядом), плавно разносится вглубь и <b>вычитается</b> из поверхности там, где она не меньше порога. Деревья 10–20 м дают ступеньку в метры — срежется столько же, рельеф под лесом сохранит форму. Если рельеф снят без крон, ступенька мала — там ничего не меняется. Где в лесу есть отметки, пробившие до земли (просветы, тропы, поляны — самые низкие вокруг и заметно ниже крон рядом), земля достраивается по ним, кроны вычищаются; где их нет — вычитается высота леса. Порог меняет результат плавно; <b>0</b> — вычитать любую высоту у опушки.${GR.mask && GR.mask.stats && GR.mask.stats.conf_step != null ? ` По последней проверке лес выше земли рядом на <b>${String(GR.mask.stats.conf_step).replace('.', ',')} м</b>.` : ''}</div>` : ''}
       <div class="sit-hint">Ещё берутся: лес и здания из OSM, «щётка» крон на самом рельефе${DW.sit ? ', лес / кустарник / здания из слоя ситуации (с вашими правками)' : ''}.</div>
       <div class="sit-row">
+        <button class="btn bp bsm" type="button" onclick="groundContours()" title="Горизонтали по очищенному рельефу — сразу на карте, с ползунком силы очистки">〰 Показать горизонтали</button>
         <button class="btn bs bsm" type="button" onclick="groundShowMask()" ${GR.busy ? 'disabled' : ''}>${GR.busy ? '⏳ Считаю…' : '🗺 Показать, где будет убрано'}</button>
         ${GR.lay ? '<button class="btn bs bsm" type="button" onclick="groundHide();_grRe()">✕ Скрыть</button>' : ''}
         <button class="btn bs bsm" type="button" onclick="groundDraw('add')" title="Лес, который не нашёлся — обвести на карте">＋ Чистить здесь</button>
         <button class="btn bs bsm" type="button" onclick="groundDraw('skip')" title="Срезано лишнее (насыпь, отвал, бровка) — обвести на карте">－ Не чистить здесь</button>
         ${F.length ? `<span class="sit-hint">областей: ＋${nA} / －${nS} <a href="#" onclick="groundList();return false">список</a></span>` : ''}
       </div>
+      <div class="sit-row"><label title="Насколько смело искать строения (ArcticDEM размывает стены — дом выглядит холмом). Обычно — 50. Дома остались холмами — сильнее; срезаются бугры — мягче. Лес ползунок не меняет">🏭 Строения: <input type="range" min="0" max="100" step="5" value="${_grStrength()}" style="width:140px" oninput="this.nextElementSibling.textContent=this.value+' — '+_grStrName(+this.value)" onchange="DW.groundStrength=+this.value;_dwSave();GR.mask=null"> <b>${_grStrength()} — ${_grStrName(_grStrength())}</b></label></div>
       <div class="sit-hint" id="gr-st">${GR.mask && GR.mask.stats ? groundStatHtml(GR.mask.stats) : 'Зелёным на карте — где поверхность будет срезана до земли. Области «чистить / не чистить» общие для всех.'}</div>` : ''}
     ${adm ? `<label class="sit-chk" style="opacity:.8"><input type="checkbox" ${GR.on ? 'checked' : ''} onchange="groundSetOn(this.checked)"> по умолчанию для всех и во всех расчётах (профили, поперечники, водосборы, затопление) — администратор</label>` : ''}
   </div></div>`;
@@ -85,7 +89,8 @@ async function groundAreasFor(bbox, say) {
     } catch (e) { GR.sat[key] = { f: [], note: '' }; if (say) say('🛰 Лес по снимку не получился: ' + e.message); }
     feats.push(...GR.sat[key].f); srcNote = GR.sat[key].note; GR.lastSrc = srcNote;
   } else if (haveSat) srcNote = 'контуры леса «по снимку» из слоя ситуации';
-  return feats.length ? { type: 'FeatureCollection', features: feats, source: srcNote, canopy_step: _grStep() } : null;
+  const st = _grStrength();
+  return feats.length || st !== 50 ? { type: 'FeatureCollection', features: feats, source: srcNote, canopy_step: _grStep(), strength: st } : null;
 }
 async function groundSave(patch) {
   const r = await fetch(`${API}/dem/ground`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
@@ -164,6 +169,98 @@ async function groundShowMask() {
   } catch (e) { toast('Не получилось: ' + e.message, 'err'); }
   finally { if (sse) sse.close(); GR.busy = false; _grRe(); }
 }
+// ── горизонтали по очищенному рельефу прямо на карте + ползунок силы очистки ──
+// Окно мастера закрывается (карта видна), внизу карты — маленькая панель: ползунок, шаг, «как снято» серым,
+// «← К выгрузке». Рельеф области держится на сервере 30 мин — при движении ползунка пересчитывается только очистка.
+const GC = { lay: null, raw: null, mlay: null, box: null, busy: false, again: false, showRaw: false, showMask: true, st: null, err: '' };
+function _gcKm2(b) { return (b.maxLat - b.minLat) * 111.32 * (b.maxLng - b.minLng) * 111.32 * Math.cos((b.minLat + b.maxLat) / 2 * Math.PI / 180); }
+function _gcStep() { const v = parseFloat(String(DW.groundCStep != null ? DW.groundCStep : (DW.interval || 1)).replace(',', '.')); return v > 0 ? v : 1; }
+async function groundContours() {
+  const bbox = typeof _dwBbox === 'function' ? _dwBbox() : null;
+  if (!bbox) { toast('Сначала выберите область выгрузки', 'err'); return; }
+  let box = bbox;
+  // большая область — смотрим кусок, который сейчас на карте (горизонтали по 2 м считаются на ≤ 25 км²)
+  if (_gcKm2(bbox) > 25 && typeof map !== 'undefined') {
+    const v = map.getBounds();
+    box = { minLat: Math.max(bbox.minLat, v.getSouth()), maxLat: Math.min(bbox.maxLat, v.getNorth()), minLng: Math.max(bbox.minLng, v.getWest()), maxLng: Math.min(bbox.maxLng, v.getEast()) };
+    if (!(box.minLat < box.maxLat && box.minLng < box.maxLng) || _gcKm2(box) > 25) {
+      toast(`Область ${Math.round(_gcKm2(bbox))} км² — для просмотра горизонталей приблизьте карту к нужному месту (в окне карты не больше 25 км²) и нажмите ещё раз`, 'warn', 8000);
+      return;
+    }
+  }
+  GC.box = box;
+  GR._keepMask = true; closeModal(); GR._keepMask = false;
+  if (typeof map !== 'undefined') try { map.fitBounds([[box.minLat, box.minLng], [box.maxLat, box.maxLng]], { paddingTopLeft: [30, 230], paddingBottomRight: [30, 90] }); } catch (e) {}
+  _gcPanel();
+  await _gcRun();
+}
+function _gcPanel() {
+  let el = document.getElementById('gc-panel');
+  if (!el) { el = document.createElement('div'); el.id = 'gc-panel'; document.body.appendChild(el); }
+  el.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:1200;background:var(--s);border:1px solid var(--bd);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:10px 12px;width:min(560px,calc(100vw - 32px));font-size:12px;color:var(--tx)';
+  const v = _grStrength(), st = GC.st;
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1">〰 Горизонтали без леса и построек</b>
+      <button class="btn bs bsm" onclick="groundContoursBack()" title="Вернуться в мастер выгрузки (положение ползунка сохранится и пойдёт в выгрузку)">← К выгрузке</button>
+      <button class="btn bs bsm" onclick="groundContoursOff()" title="Убрать горизонтали с карты">✕</button></div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span>🏭 Строения</span><span style="color:var(--tx3)">мягче</span>
+      <input type="range" id="gc-str" min="0" max="100" step="5" value="${v}" style="flex:1;min-width:140px" oninput="document.getElementById('gc-sv').textContent=this.value+' — '+_grStrName(+this.value)" onchange="DW.groundStrength=+this.value;_dwSave();GR.mask=null;_gcRun()">
+      <span style="color:var(--tx3)">сильнее</span></div>
+    <div style="margin:2px 0 6px"><b id="gc-sv">${v} — ${_grStrName(v)}</b></div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <label style="display:flex;gap:4px;align-items:center;margin:0">шаг <input type="text" inputmode="decimal" value="${_gcStep()}" style="width:52px" onchange="DW.groundCStep=Math.max(0.1,parseFloat(String(this.value).replace(',','.'))||1);_dwSave();_gcRun()"> м</label>
+      <label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" ${GC.showRaw ? 'checked' : ''} onchange="GC.showRaw=this.checked;_gcRun()"> как снято (серым)</label>
+      <label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" ${GC.showMask ? 'checked' : ''} onchange="GC.showMask=this.checked;_gcDraw()"> где убрано (зелёным)</label>
+      ${_grStrength() !== 50 ? `<a href="#" onclick="DW.groundStrength=50;_dwSave();GR.mask=null;_gcPanel();_gcRun();return false">обычная (50)</a>` : ''}</div>
+    <div id="gc-st" style="margin-top:6px;color:var(--tx2)">${GC.busy ? '⏳ Считаю…' : GC.err ? `<span style="color:var(--red)">${esc(GC.err)}</span>` : st ? _gcStatHtml(st) : ''}</div>`;
+}
+function _gcStatHtml(st) {
+  const g = st.ground;
+  return `${st.count != null ? `Горизонталей ${st.count} через ${String(st.interval).replace('.', ',')} м. ` : ''}${g ? groundStatHtml(g, true) : '🌲 Очистка не сработала — горизонтали как снято.'}<br><span style="color:var(--tx3)">Дом остался холмом — двиньте ползунок вправо; срезало бугор — влево или «－ Не чистить здесь» в мастере. Зелёным — где срезано.</span>`;
+}
+async function _gcRun() {
+  if (!GC.box) return;
+  if (GC.busy) { GC.again = true; return; }   // ползунок двигают, пока считается — пересчитаем последнее положение
+  GC.busy = true; GC.err = ''; _gcPanel(); let sse = null;
+  try {
+    const say = (p, t) => { const e = document.getElementById('gc-st'); if (e) e.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:6px;background:var(--bd);border-radius:3px;overflow:hidden"><div style="width:${p}%;height:100%;background:#16a34a;transition:width .3s"></div></div><b>${p}%</b></div><div>⏳ ${esc(t || '')}</div>`; };
+    const areas = await groundAreasFor(GC.box, t => say(0, t)) || { type: 'FeatureCollection', features: [], strength: _grStrength() };
+    sse = new EventSource(`${location.origin}/api/events?aux=1`);
+    sse.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'flood_progress') say(Math.max(0, Math.min(100, +d.pct || 0)), d.text); } catch (x) {} };
+    const q = (ground, withMask) => fetch(`${API}/dem/analysis`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'contours', bbox: GC.box, interval: _gcStep(), ground, groundAreas: ground ? areas : undefined, withMask }) })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'ошибка'); return j; });
+    const r = await q(true, true);
+    GC.res = r; GC.st = r.stats || {};
+    GC.rawRes = GC.showRaw ? await q(false, false) : null;
+    _gcDraw();
+  } catch (e) { GC.err = 'Не получилось: ' + e.message; }
+  finally {
+    if (sse) sse.close(); GC.busy = false;
+    if (GC.again) { GC.again = false; return _gcRun(); }
+    _gcPanel();
+  }
+}
+function _gcDraw() {
+  if (typeof map === 'undefined' || typeof L === 'undefined') return;
+  [GC.lay, GC.raw, GC.mlay].forEach(l => { if (l) try { map.removeLayer(l); } catch (e) {} });
+  GC.lay = GC.raw = GC.mlay = null;
+  const r = GC.res; if (!r) return;
+  if (GC.showMask && r.ground_mask && (r.ground_mask.features || []).length)
+    GC.mlay = L.geoJSON(r.ground_mask, { style: { color: '#15803d', weight: 1, fillColor: '#22c55e', fillOpacity: 0.22 }, interactive: false }).addTo(map);
+  if (GC.showRaw && GC.rawRes && GC.rawRes.contours)
+    GC.raw = L.geoJSON(GC.rawRes.contours, { style: f => ({ color: '#6b7280', weight: f.properties.major ? 1.6 : 0.8, opacity: 0.8, dashArray: '3 3' }), interactive: false }).addTo(map);
+  if (r.contours)
+    GC.lay = L.geoJSON(r.contours, { style: f => f.properties.major ? { color: '#b45309', weight: 2.2, opacity: 0.95 } : { color: '#f59e0b', weight: 1.1, opacity: 0.9 },
+      onEachFeature: (f, ly) => ly.bindTooltip(`Горизонталь <b>${String(f.properties.h).replace('.', ',')} м</b> (без леса и построек)`, { sticky: true }) }).addTo(map);
+}
+function groundContoursOff() {
+  [GC.lay, GC.raw, GC.mlay].forEach(l => { if (l) try { map.removeLayer(l); } catch (e) {} });
+  GC.lay = GC.raw = GC.mlay = null; GC.res = GC.rawRes = null; GC.box = null; GC.st = null;
+  const el = document.getElementById('gc-panel'); if (el) el.remove();
+}
+function groundContoursBack() { groundContoursOff(); _grBack(); }
+
 // сравнение со съёмкой: «как снято» против очищенного
 function groundCompareHtml(g) {
   if (!g) return '';
@@ -179,7 +276,7 @@ document.addEventListener('DOMContentLoaded', () => setTimeout(groundLoad, 1500)
 (function () {
   const oc = window.closeModal; if (typeof oc !== 'function') return;
   window.closeModal = function () {
-    const wiz = !!document.querySelector('#mbd #gr-box');
+    const mv = document.getElementById('mov'), wiz = !!(mv && mv.classList.contains('open') && document.querySelector('#mbd #gr-box'));
     const r = oc.apply(this, arguments);
     if (wiz && !GR._keepMask && (GR.lay || GR.areasLay)) groundHide();
     return r;

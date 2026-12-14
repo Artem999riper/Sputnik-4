@@ -18,7 +18,17 @@ function getGroundConfig() { return { on: CFG.on, areas: CFG.areas }; }
 function setGroundCacheDir(d) { _cacheDir = d; }
 // включено ли для запроса: явный параметр запроса важнее общей настройки
 function groundWanted(v) { return v === true || v === 'true' || v === 1 || v === '1' ? true : v === false || v === 'false' || v === 0 || v === '0' ? false : CFG.on; }
-function areasHash(extra) { return crypto.createHash('md5').update(JSON.stringify(CFG.areas.features || []) + (extra ? JSON.stringify([extra.features || extra, extra.canopy_step]) : '')).digest('hex').slice(0, 8); }
+// сила очистки 0…100 (ползунок в мастере; 50 — обычная)
+function strengthOf(extra) { const v = extra && extra.strength != null && extra.strength !== '' ? +extra.strength : NaN; return isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 50; }
+// доп. данные очистки из запроса (лес по снимку, ситуация, порог леса, сила) — одинаково во всех маршрутах
+function normExtra(a) {
+  if (!a || typeof a !== 'object') return null;
+  const feats = Array.isArray(a.features) ? a.features.slice(0, 5000) : [];
+  const st = strengthOf(a);
+  if (!feats.length && st === 50 && a.canopy_step == null) return null;
+  return { type: 'FeatureCollection', features: feats, source: String(a.source || '').slice(0, 200), canopy_step: a.canopy_step, strength: st };
+}
+function areasHash(extra) { const st = strengthOf(extra); return crypto.createHash('md5').update(JSON.stringify(CFG.areas.features || []) + (extra ? JSON.stringify([extra.features || extra, extra.canopy_step]) : '') + (st !== 50 ? '|s' + st : '')).digest('hex').slice(0, 8); }
 
 // ── OSM: полигоны леса/построек ячейками 0,05° (кэш на диске; ошибка — 10 мин не спрашиваем) ──
 const CELL = 0.05;
@@ -84,7 +94,7 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   const conf = ex.filter(f => (f.properties || {}).kind === 'forest_sat'), satSrc = String((extra && extra.source) || '').slice(0, 200);
   const exAdd = ex.filter(f => (f.properties || {}).kind !== 'forest_sat').map(f => ({ type: 'Feature', properties: { kind: ['building', 'scrub'].includes((f.properties || {}).kind) ? f.properties.kind : 'forest' }, geometry: f.geometry }));
   fs.writeFileSync(mf, JSON.stringify({ type: 'FeatureCollection', features: (osm.features || []).concat(exAdd) }));
-  fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf, canopy_step: extra && extra.canopy_step != null && isFinite(+extra.canopy_step) ? Math.max(0, Math.min(30, +extra.canopy_step)) : null,
+  fs.writeFileSync(pf, JSON.stringify({ src, dst, mask_geojson: mf, auto: true, mask_out: maskOut || null, mask_tif: maskTif || null, areas_conf: conf, strength: strengthOf(extra), canopy_step: extra && extra.canopy_step != null && isFinite(+extra.canopy_step) ? Math.max(0, Math.min(30, +extra.canopy_step)) : null,
     areas_add: feats.filter(f => (f.properties || {}).mode !== 'skip'), areas_skip: feats.filter(f => (f.properties || {}).mode === 'skip') }));
   // запуск с чтением хода (stderr: PROGRESS <pct> <текст>) — проценты в окне расчёта
   const r = await new Promise((resolve, reject) => {
@@ -105,4 +115,4 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   return st;
 }
 
-module.exports = { setGroundConfig, getGroundConfig, setGroundCacheDir, groundWanted, areasHash, groundify, osmMask };
+module.exports = { strengthOf, normExtra, setGroundConfig, getGroundConfig, setGroundCacheDir, groundWanted, areasHash, groundify, osmMask };

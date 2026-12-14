@@ -38,6 +38,16 @@ CANOPY_STEP = 2.5                     # м: контур леса по сним�
 GAP_MIN, GAP_K, GAP_DENS = 1.0, 0.5, 0.01   # отметка земли в лесу: ниже крон рядом (±10 м) на max(1 м, ½ высоты леса); доверие — от 1 % таких ячеек
 GAP_DH = 7.0                          # просвет в уверенном лесу: ниже крон вокруг (±10 м) больше чем на 7 м
 FILL_M = 1000.0                       # дальше от земли пустоту не заполняем (оставляем как есть)
+# сила поиска строений (ползунок в мастере выгрузки, 0…100, по умолчанию 50 — как задано выше): K — множитель
+# порогов _buildings: 0 → ×2 (только явные цеха), 100 → ×0,5 (ниже, мельче, положе стены); лес (окна 6–40 м,
+# «щётка») ползунок не меняет; насыпи и пологие холмы не трогаются при любой силе (тест ground_bld.py);
+# с силы > 80 ищутся и строения мельче 300 м² (окно 40 м) — одиночные дома без OSM (и бугры с крутыми краями)
+S = {'s': 50.0, 'k': 1.0}
+def _set_strength(v):
+    try: v = float(v)
+    except (TypeError, ValueError): v = 50.0
+    if not math.isfinite(v): v = 50.0
+    v = min(100.0, max(0.0, v)); S['s'] = v; S['k'] = 2.0 ** ((50.0 - v) / 50.0)
 
 
 def _shift_ext(a, k, axis, fill):
@@ -165,18 +175,22 @@ def _buildings(Z, valid, dx, dy):
     zf = np.where(valid, Z, np.nan)
     if not valid.any(): return None
     fill = np.where(valid, Z, np.nanmedian(zf))
-    gy, gx = np.gradient(fill, dy, dx); steep = np.hypot(gx, gy) >= BLD_WALL
+    # Kf — для высоты и крутизны: до силы 80 не ниже 2 м и ~12° (природные бугры целы); выше 80 — без защиты:
+    # размытый ArcticDEM одиночный дом — гладкий бугор 2 м с уклоном 0,2, от природного не отличить
+    K = S['k']; Kf = K if S['s'] > 80 else max(0.7, K)
+    gy, gx = np.gradient(fill, dy, dx); steep = np.hypot(gx, gy) >= BLD_WALL * Kf
     # крутизну ищем в пределах ~6 м от края кандидата: у размытой стены самый крутой участок — выше по склону
     r6x, r6y = max(1, int(round(6 / dx))), max(1, int(round(6 / dy)))
     steep1 = _dil_bool(steep, r6x, r6y)
     # перепад поперёк края в окне ±6 м: у здания (даже размытого) — метры, у гребня/холма — плавно
     rel6 = _dilate(np.where(valid, fill, -np.inf), r6x, r6y) - _erode(np.where(valid, fill, np.inf), r6x, r6y)
     out = np.zeros(Z.shape, bool)
-    for w in BLD_WINDOWS_M:
+    amin = 300.0 * K * K   # м²: 300 при обычной силе, 75 — при самой сильной
+    for w in ((40.0,) if S['s'] > 80 else ()) + BLD_WINDOWS_M:   # мелкие строения — только «очень сильно»
         rx, ry = max(1, int(round(w / 2 / dx))), max(1, int(round(w / 2 / dy)))
         O = _open(zf, rx, ry)
         with np.errstate(invalid='ignore'):
-            cand = valid & np.isfinite(O) & (zf - O > BLD_DH) & ~out
+            cand = valid & np.isfinite(O) & (zf - O > BLD_DH * K) & ~out
         if cand.sum() < 10: continue
         if cand.sum() > 3_000_000: continue   # слишком много — это не строения, а рельеф
         lab, n = _label(cand)
@@ -186,7 +200,7 @@ def _buildings(Z, valid, dx, dy):
         cnt = np.bincount(lab.ravel(), minlength=n + 1)
         ecnt = np.bincount(lab[edge], minlength=n + 1)
         scnt = np.bincount(lab[edge & steep1], minlength=n + 1)
-        ok = (cnt * dx * dy >= 300) & (ecnt > 0) & (scnt >= BLD_WALLFRAC * np.maximum(ecnt, 1))   # от 300 м²: мельче — дело окон до 40 м
+        ok = (cnt * dx * dy >= amin) & (ecnt > 0) & (scnt >= min(0.9, BLD_WALLFRAC * K) * np.maximum(ecnt, 1))   # от 300 м²: мельче — дело окон до 40 м
         ok[0] = False
         # по каждому кандидату: высота над окружением, плоский верх (крыша, а не купол), не вытянутость (не насыпь)
         hrel = np.where(cand, zf - O, 0)
@@ -194,7 +208,7 @@ def _buildings(Z, valid, dx, dy):
         for k in np.flatnonzero(ok):
             ii = np.flatnonzero(flat == k)
             hk = hrel.ravel()[ii]
-            if hk.max() < BLD_HMIN: ok[k] = False; continue
+            if hk.max() < BLD_HMIN * Kf: ok[k] = False; continue
             # высота над землёй прямо вокруг (кольцо 4–10 м от края), а не над сглаженной большим окном:
             # бугор на гребне «выше открытия» за счёт выпуклости гребня, а над соседней землёй — всего метр-два
             yy0, xx0 = np.divmod(ii, lab.shape[1]); m4, m10 = max(1, int(round(4 / dx))), max(2, int(round(10 / dx)))
@@ -202,14 +216,14 @@ def _buildings(Z, valid, dx, dy):
             mk = lab[a0:a1, b0:b1] == k
             ring = _dil_bool(mk, m10, m10) & ~_dil_bool(mk, m4, m4) & valid[a0:a1, b0:b1]
             zk0 = zf.ravel()[ii]
-            if not ring.any() or np.percentile(zk0, 95) - np.median(zf[a0:a1, b0:b1][ring]) < BLD_HMIN: ok[k] = False; continue
+            if not ring.any() or np.percentile(zk0, 95) - np.median(zf[a0:a1, b0:b1][ring]) < BLD_HMIN * Kf: ok[k] = False; continue
             ek = edge.ravel()[ii]
-            if not ek.any() or np.median(rel6.ravel()[ii][ek]) < max(2.5, 0.4 * hk.max()): ok[k] = False; continue
+            if not ek.any() or np.median(rel6.ravel()[ii][ek]) < max(2.5, 0.4 * hk.max()) * Kf: ok[k] = False; continue
             zk = zf.ravel()[ii]; top = np.percentile(zk, 95)
-            if (zk >= top - 1.0).mean() < BLD_FLAT: ok[k] = False; continue
+            if (zk >= top - 1.0).mean() < min(0.9, BLD_FLAT * K): ok[k] = False; continue
             yy, xx = np.divmod(ii, lab.shape[1]); cov = np.cov(np.vstack([xx * dx, yy * dy])) if ii.size > 2 else np.eye(2)
             ev = np.linalg.eigvalsh(cov)
-            if ev[0] <= 0 or math.sqrt(ev[1] / ev[0]) > BLD_ELONG: ok[k] = False
+            if ev[0] <= 0 or math.sqrt(ev[1] / ev[0]) > BLD_ELONG / K: ok[k] = False
         out |= ok[lab]
     return out
 
@@ -316,6 +330,7 @@ def _cell_m(ds):
 
 
 def run(p):
+    _set_strength(p.get('strength'))
     src = gdal.Open(p['src'])
     band = src.GetRasterBand(1)
     nd = band.GetNoDataValue()
@@ -456,7 +471,7 @@ def run(p):
         'dh_max': round(float(dd.max()), 2) if dd.size else 0,
         'osm': len(osm), 'add': len(add), 'skip': len(skp), 'conf': len(cfs), 'conf_nocanopy': conf_drop, 'conf_ha': round(conf_px * dx * dy / 1e4, 2), 'gap_pts': gap_n, 'gap_pct': gap_share, 'conf_step': conf_step, 'canopy_min': step_used,
         'unfilled_pct': round(100.0 * filled_bad / max(1, nrem), 2) if nrem else 0,
-        'res': round((dx + dy) / 2, 2),
+        'res': round((dx + dy) / 2, 2), 'strength': S['s'],
     }
     if p.get('mask_tif'):   # маска убранного — для сравнения со съёмкой по классам
         mt = drv.Create(p['mask_tif'], cols, rows, 1, gdal.GDT_Byte, ['COMPRESS=LZW'])

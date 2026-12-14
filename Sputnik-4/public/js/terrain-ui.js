@@ -132,6 +132,8 @@ function _taPickPoint() {
 async function terrainRun() {
   if (!_demBbox) { toast('Сначала выберите область', 'err'); return; }
   const body = { mode: TA.mode, bbox: _demBbox, clip: _demClip || null, ground: TA.ground != null ? !!TA.ground : undefined };
+  // сила поиска строений — та же, что выбрана в мастере выгрузки (ползунок «🏭 Строения»)
+  if (typeof _grStrength === 'function' && _grStrength() !== 50) body.groundAreas = { type: 'FeatureCollection', features: [], strength: _grStrength() };
   const steep = document.getElementById('ta-steep'); if (steep) { TA.steep = +steep.value || 10; body.steep = TA.steep; }
   const ti = document.getElementById('ta-int');
   const tis = document.getElementById('ta-int-s');

@@ -29,7 +29,7 @@ function demParams(b) {
     satSourceUrl: b.satSourceUrl || null, satSourceSubdomains: b.satSourceSubdomains || [],
     tin: b.tin && b.tin.on ? { on: true, step: Math.max(0, Math.min(500, parseFloat(b.tin.step) || 0)) } : null,   // поверхность треугольниками
     ground: b.ground,   // убрать лес и постройки (не задано — общая настройка)
-    groundAreas: b.groundAreas && Array.isArray(b.groundAreas.features) ? b.groundAreas : null,   // лес по снимку / из ситуации
+    groundAreas: require('../ground').normExtra(b.groundAreas),   // лес по снимку / из ситуации, сила очистки
   };
 }
 

@@ -44,6 +44,29 @@ test('здания, размытые как в ArcticDEM, убираются; н
   assert.ok(r.bld_max.every(v => v < 1.2), 'на месте зданий (6–10 м) остаток меньше 1,2 м: ' + r.bld_max);
   assert.strictEqual(r.emb_changed, 0, 'насыпь не тронута'); assert.strictEqual(r.hill_changed, 0, 'холм не тронут');
 });
+test('ползунок «Строения»: сильнее — убираются и одиночные дома, насыпь и холм — нет; слабее — только явные цеха', { skip: !pyOk && 'нет Python с GDAL' }, () => {
+  const run = st => JSON.parse(execFileSync(pyOk, [path.join(__dirname, 'ground_bld.py'), '3', String(st)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 180000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
+  const r100 = run(100), r0 = run(0);
+  assert.ok(r100.small_max.every(v => v < 0.5), 'дома ~12×15 м при силе 100 убраны: ' + r100.small_max);
+  assert.ok(r100.bld_max.every(v => v < 1.2), 'крупные тоже: ' + r100.bld_max);
+  assert.strictEqual(r100.emb_changed, 0, 'насыпь не тронута'); assert.strictEqual(r100.hill_changed, 0, 'холм не тронут');
+  assert.ok(r0.bld_max.some(v => v > 4), 'при силе 0 размытые здания 6–10 м не трогаются: ' + r0.bld_max);
+});
+test('сила строений: в хэше кэша и в данных для сервера (обычная 50 — как раньше)', () => {
+  const G = require('../ground');
+  assert.strictEqual(G.normExtra(null), null); assert.strictEqual(G.normExtra({ features: [] }), null, 'обычная сила без контуров — ничего');
+  assert.strictEqual(G.normExtra({ features: [], strength: 80 }).strength, 80);
+  assert.strictEqual(G.normExtra({ features: [], strength: 500 }).strength, 100, 'не больше 100');
+  const f = [{ type: 'Feature', properties: { kind: 'forest_sat' }, geometry: { type: 'Polygon', coordinates: [[[1, 1], [2, 1], [2, 2], [1, 1]]] } }];
+  assert.strictEqual(G.areasHash({ features: f, canopy_step: 2.5 }), G.areasHash({ features: f, canopy_step: 2.5, strength: 50 }), 'обычная сила — прежний ключ кэша');
+  assert.notStrictEqual(G.areasHash({ features: [], strength: 50 }), G.areasHash({ features: [], strength: 80 }), 'другая сила — другой ключ');
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/ground-ui.js'], { DW: { groundStrength: 85, groundSat: false } });
+  return W.get('groundAreasFor')({ minLat: 1, maxLat: 2, minLng: 1, maxLng: 2 }).then(a => {
+    assert.ok(a && a.strength === 85, 'в выгрузку идёт положение ползунка');
+    assert.ok(/〰 Показать горизонтали/.test(W.get('groundWizardHtml')()), 'кнопка в мастере');
+  });
+});
 
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {
   const out = execFileSync(pyOk, ['-c', `
