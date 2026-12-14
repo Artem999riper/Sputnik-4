@@ -71,7 +71,8 @@ def err(m, a):
     e = (a - ground)[m & inner]
     return {'mean': round(float(e.mean()), 2), 'p90': round(float(np.percentile(np.abs(e), 90)), 2)}
 out = {'stats': st,
-       'tundra_changed_max': round(float(np.abs(g - dsm)[(cls == 0) & inner].max()), 3),
+       # тундра дальше 8 м от объектов (у зданий срезается кайма — «юбка» размытой стены)
+       'tundra_changed_max': round(float(np.abs(g - dsm)[(cls == 0) & inner & ~G._dil_bool(cls != 0, 4, 4)].max()), 3),
        'bumps_changed_max': round(float(np.abs(g - dsm)[(cls == 5) & inner].max()), 3),
        'tundra_changed_pct': round(100 * float((np.abs(g - dsm)[(cls == 0) & inner] > 0.05).mean()), 2),
        'forest_before': err(cls == 1, dsm), 'forest_after': err(cls == 1, g),

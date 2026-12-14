@@ -96,7 +96,7 @@ async function groundSave(patch) {
 async function groundSetOn(v) { if (await groundSave({ on: !!v })) toast(v ? '🌲 Лес и постройки убираются во всех расчётах' : 'Рельеф во всех расчётах — как снят (с кронами и крышами)', 'ok'); _grRe(); }
 function _grBack() { if (typeof openDEMPanel === 'function') openDEMPanel(3); }
 function groundDraw(mode) {
-  closeModal();
+  GR._keepMask = true; closeModal(); GR._keepMask = false;   // окно закрываем, чтобы обвести, — маску не прятать
   hyDrawLine(`🌲 <b>${mode === 'skip' ? 'Не чистить здесь' : 'Чистить здесь'}:</b> обведите область по вершинам (не меньше трёх); завершить — двойной щелчок, Enter или ПКМ → «Завершить».`, async ll => {
     if (ll && ll.length >= 3) {
       const ring = ll.map(p => [+p[1].toFixed(7), +p[0].toFixed(7)]); ring.push(ring[0].slice());
@@ -175,3 +175,13 @@ function groundCompareHtml(g) {
     ${g.cleaned_before ? '' : '<div style="color:var(--tx3)">Ни одна точка съёмки не попала в лес или застройку.</div>'}</div>`;
 }
 document.addEventListener('DOMContentLoaded', () => setTimeout(groundLoad, 1500));
+// закрыли окно выгрузки рельефа — «где будет убрано» с карты убрать (иначе заливка остаётся висеть)
+(function () {
+  const oc = window.closeModal; if (typeof oc !== 'function') return;
+  window.closeModal = function () {
+    const wiz = !!document.querySelector('#mbd #gr-box');
+    const r = oc.apply(this, arguments);
+    if (wiz && !GR._keepMask && (GR.lay || GR.areasLay)) groundHide();
+    return r;
+  };
+})();

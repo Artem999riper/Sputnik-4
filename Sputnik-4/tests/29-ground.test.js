@@ -39,6 +39,12 @@ test('лес по подложке с просветами: земля по от
   assert.strictEqual(r.tundra_changed_max, 0, 'тундра без изменений');
 });
 
+test('здания, размытые как в ArcticDEM, убираются; насыпь дороги и пологий холм — нет', { skip: !pyOk && 'нет Python с GDAL' }, () => {
+  const r = JSON.parse(execFileSync(pyOk, [path.join(__dirname, 'ground_bld.py'), '3'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 180000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
+  assert.ok(r.bld_max.every(v => v < 1.2), 'на месте зданий (6–10 м) остаток меньше 1,2 м: ' + r.bld_max);
+  assert.strictEqual(r.emb_changed, 0, 'насыпь не тронута'); assert.strictEqual(r.hill_changed, 0, 'холм не тронут');
+});
+
 test('фильтр земли: скользящий минимум совпадает с прямым перебором', { skip: !pyOk && 'нет Python с GDAL' }, () => {
   const out = execFileSync(pyOk, ['-c', `
 import sys, numpy as np; sys.path.insert(0, ${JSON.stringify(path.join(__dirname, '..'))})

@@ -17,11 +17,24 @@ function hyStepState(r, k) {
   if (k === 'section') return hySectionOf(d).length >= 3 ? 'done' : 'todo';
   if (k === 'flow') { const q = hyQForHyd(r); return q && q['5%'] != null ? 'done' : 'todo'; }
   if (k === 'levels') { const h = hyHydOf(r); return h && h.ok && h.levels['5%'] ? 'done' : h && h.ok ? 'warn' : 'todo'; }
-  if (k === 'scour') { const s = hyScourOf(r); return s.ok ? (s.warnings.some(w => !/непроверенные/.test(w)) ? 'warn' : 'done') : 'todo'; }
+  if (k === 'scour') { const s = hyScourOf(r); return s.ok ? (_hyScourWarns(s).length ? 'warn' : 'done') : 'todo'; }
   if (k === 'bank') { const b = d.bank; if (!b || !b.on) return 'skip'; const s = hydroBankShift(b, HY.norms); return s.ok ? 'done' : 'todo'; }
   return 'todo';
 }
 const HY_ST_ICON = { done: '✓', warn: '!', todo: '', skip: '—' };
+// замечания расчёта размыва, из-за которых шаг жёлтый: справочные («принята глубина в створе» — поле можно
+// оставлять пустым, «непроверенные нормативы») не в счёт
+const _hyScourWarns = s => (s.warnings || []).filter(w => !/непроверенные|принята глубина в створе/.test(w));
+// подсказка у кнопки шага: почему он жёлтый / чего не хватает
+function hyStepWhy(r, k, st) {
+  if (st === 'done') return 'Готово';
+  if (st === 'skip') return 'Не требуется';
+  const d = r.data || {};
+  if (k === 'place') return st === 'warn' ? 'Нет точки на карте — поставьте водоток на карту' : 'Не задано название и место';
+  if (k === 'levels') return st === 'warn' ? 'Уровень 5 % не найден: расход 5 % больше, чем пропускает поперечник (продлите поперечник выше или проверьте уклон и n)' : 'Нужны участки с уклоном и шероховатостью';
+  if (k === 'scour') { const s = hyScourOf(r), w = st === 'warn' ? _hyScourWarns(s) : (s.warnings || []).filter(x => /⛔/.test(x)); return (st === 'warn' ? 'Замечания: ' : 'Не хватает: ') + (w.map(x => x.replace(/^⛔\s*/, '')).join('; ') || '—'); }
+  return st === 'todo' ? 'Не заполнено' : '';
+}
 
 // перерисовка не должна сбивать ввод: поле, в котором стоит курсор (или куда только что щёлкнули), находится
 // заново по его обработчику/подсказке и получает фокус, курсор и уже набранный, ещё не сохранённый текст
@@ -50,7 +63,8 @@ function _hyRenderInner(pg) {
       <select class="hy-site" onchange="hySetSite(this.value)" title="Объект">${list.length ? list.map(s => `<option value="${escAttr(s.id)}" ${s.id === HY.siteId ? 'selected' : ''}>${esc(s.name)}</option>`).join('') : '<option value="">— нет объектов —</option>'}</select>
       <span style="flex:1"></span>
       <button class="btn bs bsm" onclick="hyOutOpen()" title="Ведомости и листы для отчёта">📦 Выгрузки</button>
-      <button class="btn bs bsm" onclick="hyNormsOpen()" title="Коэффициенты методик">⚙</button></div>
+      <button class="btn bs bsm" onclick="hyNormsOpen()" title="Коэффициенты методик">⚙</button>
+      <button class="btn bs bsm" onclick="switchView('map')" title="Закрыть «Гидрологию» (вернуться к карте)">✕</button></div>
     <div class="hyp-body">${!HY.siteId ? '<div class="empty" style="padding:30px">Сначала создайте объект на карте — водотоки привязываются к объекту.</div>' : r ? hyCardHtml(r) : hyListPanelHtml()}</div></div>`;
   const nb = pg.querySelector('.hyp-body'); if (nb && sameCard) nb.scrollTop = scroll;
   HY._lastCard = HY.card; HY._lastStep = HY.step;
@@ -100,7 +114,7 @@ function hyClose() { HY.card = null; hyRender(); }
 function hyGo(k) { HY.step = k; hyRender(); const b = document.querySelector('#hydro-page .hyp-body'); if (b) b.scrollTop = 0; }
 function hyCardHtml(r) {
   const i = HY_STEPS.findIndex(([k]) => k === HY.step), step = HY_STEPS[i] || HY_STEPS[0];
-  const nav = HY_STEPS.map(([k, ic, t]) => { const s = hyStepState(r, k); return `<button class="hyp-step ${k === step[0] ? 'on' : ''} ${s}" onclick="hyGo('${k}')"><span class="hyp-si">${HY_ST_ICON[s] || ic}</span>${t}</button>`; }).join('');
+  const nav = HY_STEPS.map(([k, ic, t]) => { const s = hyStepState(r, k); return `<button class="hyp-step ${k === step[0] ? 'on' : ''} ${s}" onclick="hyGo('${k}')" title="${escAttr(t + ': ' + hyStepWhy(r, k, s))}"><span class="hyp-si">${HY_ST_ICON[s] || ic}</span>${t}</button>`; }).join('');
   const prev = HY_STEPS[i - 1], next = HY_STEPS[i + 1];
   const B = { place: hyStepPlace, section: hyStepSection, flow: hyStepFlow, levels: hyStepLevels, scour: hyStepScour, bank: hyStepBank }[step[0]];
   return `<div class="hyp-back"><a href="#" onclick="hyClose();return false">← Все водотоки</a></div>

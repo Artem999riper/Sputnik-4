@@ -30,7 +30,8 @@ gdal.UseExceptions()
 WINDOWS_M = (6.0, 12.0, 24.0, 40.0)   # окна открытия: кусты → кроны → группы деревьев → здания
 DH0, SLOPE, DH_MAX = 0.3, 0.15, 3.0   # порог «не земля» = DH0 + SLOPE·окно, не больше DH_MAX
 BLD_WINDOWS_M = (80.0, 160.0)         # крупные строения (цеха, резервуары, склады) — больше окна 40 м
-BLD_DH, BLD_WALL, BLD_WALLFRAC = 2.0, 1.2, 0.5   # выше земли на 2 м, стена — уклон ≥ 1,2 (50°), стен ≥ половины края
+BLD_DH, BLD_WALL, BLD_WALLFRAC = 2.0, 0.3, 0.5   # выше открытия на 2 м; рядом с краем — уклон ≥ 0,3 (~17°: ArcticDEM размывает стены) на ≥ половине края
+BLD_HMIN, BLD_FLAT, BLD_ELONG = 3.0, 0.25, 6.0   # выше окружения ≥ 3 м (насыпи ниже), плоский верх ≥ 25 % площади, не вытянуто (длина/ширина ≤ 6)
 HIGH, DENS_R, DENS = 2.0, 15.0, 0.30  # «щётка»: доля ячеек выше открытия на HIGH м в радиусе DENS_R м
 BUF = {'forest': 10.0, 'scrub': 6.0, 'building': 5.0, 'urban': 0.0}
 CANOPY_STEP = 2.5                     # м: контур леса по снимку срезается, если кроны у края выше земли снаружи
@@ -119,7 +120,8 @@ def classify(Z, dx, dy, mask_ext, skip, auto=True, conf=None, prog=None):
         bld = _buildings(Z, valid, dx, dy)
         if prog: prog(0.9, '«щётка» крон')
         if bld is not None and bld.any():
-            nonground |= bld
+            # и «юбка» вокруг: ArcticDEM размывает стены на несколько метров — кайма 4 м тоже срезается
+            nonground |= _dil_bool(bld, max(1, int(round(4 / dx))), max(1, int(round(4 / dy)))) & valid
             mask |= _dil_bool(bld, max(1, int(round(3 / dx))), max(1, int(round(3 / dy))))
         with np.errstate(invalid='ignore'):
             high = valid & np.isfinite(O) & (Z - O > HIGH)
@@ -164,7 +166,11 @@ def _buildings(Z, valid, dx, dy):
     if not valid.any(): return None
     fill = np.where(valid, Z, np.nanmedian(zf))
     gy, gx = np.gradient(fill, dy, dx); steep = np.hypot(gx, gy) >= BLD_WALL
-    steep1 = _dil_bool(steep, 1, 1)
+    # крутизну ищем в пределах ~6 м от края кандидата: у размытой стены самый крутой участок — выше по склону
+    r6x, r6y = max(1, int(round(6 / dx))), max(1, int(round(6 / dy)))
+    steep1 = _dil_bool(steep, r6x, r6y)
+    # перепад поперёк края в окне ±6 м: у здания (даже размытого) — метры, у гребня/холма — плавно
+    rel6 = _dilate(np.where(valid, fill, -np.inf), r6x, r6y) - _erode(np.where(valid, fill, np.inf), r6x, r6y)
     out = np.zeros(Z.shape, bool)
     for w in BLD_WINDOWS_M:
         rx, ry = max(1, int(round(w / 2 / dx))), max(1, int(round(w / 2 / dy)))
@@ -180,8 +186,30 @@ def _buildings(Z, valid, dx, dy):
         cnt = np.bincount(lab.ravel(), minlength=n + 1)
         ecnt = np.bincount(lab[edge], minlength=n + 1)
         scnt = np.bincount(lab[edge & steep1], minlength=n + 1)
-        ok = (cnt * dx * dy >= 50) & (ecnt > 0) & (scnt >= BLD_WALLFRAC * np.maximum(ecnt, 1))
+        ok = (cnt * dx * dy >= 300) & (ecnt > 0) & (scnt >= BLD_WALLFRAC * np.maximum(ecnt, 1))   # от 300 м²: мельче — дело окон до 40 м
         ok[0] = False
+        # по каждому кандидату: высота над окружением, плоский верх (крыша, а не купол), не вытянутость (не насыпь)
+        hrel = np.where(cand, zf - O, 0)
+        flat = lab.ravel()
+        for k in np.flatnonzero(ok):
+            ii = np.flatnonzero(flat == k)
+            hk = hrel.ravel()[ii]
+            if hk.max() < BLD_HMIN: ok[k] = False; continue
+            # высота над землёй прямо вокруг (кольцо 4–10 м от края), а не над сглаженной большим окном:
+            # бугор на гребне «выше открытия» за счёт выпуклости гребня, а над соседней землёй — всего метр-два
+            yy0, xx0 = np.divmod(ii, lab.shape[1]); m4, m10 = max(1, int(round(4 / dx))), max(2, int(round(10 / dx)))
+            a0, a1, b0, b1 = max(0, yy0.min() - m10 - 1), min(lab.shape[0], yy0.max() + m10 + 2), max(0, xx0.min() - m10 - 1), min(lab.shape[1], xx0.max() + m10 + 2)
+            mk = lab[a0:a1, b0:b1] == k
+            ring = _dil_bool(mk, m10, m10) & ~_dil_bool(mk, m4, m4) & valid[a0:a1, b0:b1]
+            zk0 = zf.ravel()[ii]
+            if not ring.any() or np.percentile(zk0, 95) - np.median(zf[a0:a1, b0:b1][ring]) < BLD_HMIN: ok[k] = False; continue
+            ek = edge.ravel()[ii]
+            if not ek.any() or np.median(rel6.ravel()[ii][ek]) < max(2.5, 0.4 * hk.max()): ok[k] = False; continue
+            zk = zf.ravel()[ii]; top = np.percentile(zk, 95)
+            if (zk >= top - 1.0).mean() < BLD_FLAT: ok[k] = False; continue
+            yy, xx = np.divmod(ii, lab.shape[1]); cov = np.cov(np.vstack([xx * dx, yy * dy])) if ii.size > 2 else np.eye(2)
+            ev = np.linalg.eigvalsh(cov)
+            if ev[0] <= 0 or math.sqrt(ev[1] / ev[0]) > BLD_ELONG: ok[k] = False
         out |= ok[lab]
     return out
 
