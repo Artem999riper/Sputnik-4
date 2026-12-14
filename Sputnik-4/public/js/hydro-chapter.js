@@ -15,8 +15,9 @@ function hyChapterOpen() {
     <div class="hyd-help">Раздел «Гидрологические условия» целиком: текст по шаблону с цифрами объекта и сводные таблицы. Текст — черновик: проверьте и поправьте в Word. Цифры берутся из карточек водотоков на момент выгрузки.</div>
     <div class="hy-grid"><div class="fg"><label>Номер раздела</label><input id="hy-ch-n" value="${escAttr(o.n ?? '5')}" placeholder="5"></div>
       <div class="fg"><label>Заголовок</label><input id="hy-ch-t" value="${escAttr(o.t || 'Гидрологические условия')}"></div></div>
+    ${hyOutSelLine('ch')}
     <div class="fg"><label>Что включить</label>${HY_CH_PARTS.map(([k, t]) => `<label style="display:flex;gap:6px;align-items:center;font-weight:400;margin:3px 0"><input type="checkbox" class="hy-ch-p" value="${k}" ${on(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
-    ${(n => (n ? `<div class="hy-wl">⚠ У ${plRu(n, 'водотока', 'водотоков', 'водотоков')} есть замечания проверки — посмотрите их до выгрузки.</div>` : ''))(HY.rows.filter(r => hyChecks(r).length).length)}</div>`,
+    ${(n => (n ? `<div class="hy-wl">⚠ У ${plRu(n, 'водотока', 'водотоков', 'водотоков')} есть замечания проверки — посмотрите их до выгрузки.</div>` : ''))(hyOutRows().filter(r => hyChecks(r).length).length)}</div>`,
     [{ label: 'Отмена', cls: 'bs', fn: closeModal }, { label: '📘 Сформировать', cls: 'bp', fn: hyChapterWord }]);
   hyWide(620);
 }
@@ -34,7 +35,7 @@ const _hyNm = r => `${r.name || 'водоток'}${r.num ? ` (створ ${r.num
 
 // текст и таблицы главы (без Word — тестируется отдельно)
 function hyChapterBody(o) {
-  const N = o.n ? String(o.n).trim() + '.' : '', has = k => o.parts.includes(k), rows = []; hyOrdered().forEach(g => g.items.forEach(r => rows.push(r)));
+  const N = o.n ? String(o.n).trim() + '.' : '', has = k => o.parts.includes(k), rows = []; hyOrdered(hyOutRows()).forEach(g => g.items.forEach(r => rows.push(r)));
   const routes = [...new Set(rows.map(r => r.route_name).filter(Boolean))], site = (sites || []).find(x => x.id === HY.siteId);
   const cnt = k => rows.filter(r => r.kind === k).length, kinds = [['река', 'река', 'реки', 'рек'], ['ручей', 'ручей', 'ручья', 'ручьёв'], ['ложбина', 'ложбина', 'ложбины', 'ложбин'], ['протока', 'протока', 'протоки', 'проток'], ['водоток', 'водоток', 'водотока', 'водотоков']]
     .map(([k, a, b, c]) => (cnt(k) ? plRu(cnt(k), a, b, c) : '')).filter(Boolean);
@@ -48,7 +49,7 @@ function hyChapterBody(o) {
   if (A.some(Number.isFinite)) h += _hyP(`Площади водосборов в створах пересечений составляют ${_hyRange(A, 2, 'км²')}. Площади определены по цифровой модели рельефа ArcticDEM${rows.some(r => (((r.data || {}).qmax || {}).src || {}).A === 'flowest') ? ' (для части водотоков — оценочно, по линиям стока)' : ''}.`);
   if (has('list')) {
     h += T('Перечень пересекаемых водных объектов');
-    const L = []; hyOrdered().forEach(g => { if (g.route && routes.length > 1) L.push({ group: g.route }); g.items.forEach((r, i) => { const s = hyScourOf(r), hy = hyHydOf(r), q = hyQmaxOf(r); L.push([String(L.filter(Array.isArray).length + 1), r.num || '', r.name || '', r.kind || '', r.pk || '', _hyRu(hyN(((r.data || {}).qmax || {}).A), 2), q.ok ? _hyRu(q.Q['1%'], 2) : '', hy && hy.ok && hy.levels['1%'] ? _hyRu(hy.levels['1%'].H, 2) : '', s.ok ? _hyRu(s.hr, 2) : '']); }); });
+    const L = []; hyOrdered(hyOutRows()).forEach(g => { if (g.route && routes.length > 1) L.push({ group: g.route }); g.items.forEach((r, i) => { const s = hyScourOf(r), hy = hyHydOf(r), q = hyQmaxOf(r); L.push([String(L.filter(Array.isArray).length + 1), r.num || '', r.name || '', r.kind || '', r.pk || '', _hyRu(hyN(((r.data || {}).qmax || {}).A), 2), q.ok ? _hyRu(q.Q['1%'], 2) : '', hy && hy.ok && hy.levels['1%'] ? _hyRu(hy.levels['1%'].H, 2) : '', s.ok ? _hyRu(s.hr, 2) : '']); }); });
     h += _hyChTable(['№', 'Створ', 'Водный объект', 'Тип', 'ПК', 'Площадь водосбора, км²', 'Q 1 %, м³/с', 'Н 1 %, мБС', 'Глубина размыва, м'], L);
   }
   // максимальные расходы
@@ -101,11 +102,11 @@ function hyChapterBody(o) {
 async function hyChapterWord() {
   const o = { n: document.getElementById('hy-ch-n').value, t: document.getElementById('hy-ch-t').value, parts: [...document.querySelectorAll('.hy-ch-p:checked')].map(x => x.value) };
   try { localStorage.setItem('hydro_chapter', JSON.stringify(o)); } catch (e) {}
-  if (!HY.rows.length) { toast('Водотоков нет', 'err'); return; }
+  if (!hyOutRows().length) { toast(HY.rows.length ? 'Не выбрано ни одного водотока' : 'Водотоков нет', 'err'); return; }
   closeModal(); toast('⏳ Глава отчёта: текст и таблицы…', 'ok');
   let body = hyChapterBody(o);
   if (o.parts.includes('hyd')) {
-    const list = []; hyOrdered().forEach(g => g.items.forEach(r => { const h = hyHydOf(r); if (h && h.ok) list.push([r, h]); }));
+    const list = []; hyOrdered(hyOutRows()).forEach(g => g.items.forEach(r => { const h = hyHydOf(r); if (h && h.ok) list.push([r, h]); }));
     if (list.length) { body += '<br clear="all" style="page-break-before:always">' + _hyH(esc(hyTitle('sheets'))); for (let i = 0; i < list.length; i++) body += (i ? '<br clear="all" style="page-break-before:always">' : '') + await hyHydWordBody(list[i][0], list[i][1]); }
   }
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}

@@ -114,7 +114,7 @@ function hyBankOverlay(r) {
 // ── выгрузки ──
 function _hyBankRows() {
   const N = HY.norms.bank, sup = ['¹', '²', '³', '⁴', '⁵'], rows = [];
-  hyOrdered().forEach(g => g.items.forEach(r => {
+  hyOrdered(hyOutRows()).forEach(g => g.items.forEach(r => {
     const b = (r.data || {}).bank; if (!b || !b.on) return;
     const s = hydroBankShift(b, hyNormsOf(r)), nm = `${r.name || ''}${r.num ? ` (створ-${r.num})` : ''}`;
     (s.ok ? s.L : N.periods.value.map(T => ({ T, L: null }))).forEach((x, i) => rows.push([nm, String(b.a1 ?? ''), String(b.a2 ?? ''), String(s.a0 ?? ''), s.k != null ? String(s.k) : '', hyF(b.Hmax), hyF(b.Hpl), hyF(b.H, 1), hyF(b.Cmax, 1), b.analog || '', x.L != null ? hyF(x.L, 1) + (sup[i] || '') : '', b.side || 'Оба']));
@@ -144,7 +144,7 @@ async function hyExportBank(fmt) {
 async function hyExportBankText() {
   if (!(await hyReadyGate('bank', 'Абзацы будут только для готовых.'))) return;
   const ps = [];
-  hyOrdered().forEach(g => g.items.forEach(r => { const b = (r.data || {}).bank; if (!b || !b.on) return; const s = hydroBankShift(b, hyNormsOf(r)); ps.push(b.text || hyBankText(r, s, s.ok ? Math.max(...s.L.map(x => x.L)) : null)); }));
+  hyOrdered(hyOutRows()).forEach(g => g.items.forEach(r => { const b = (r.data || {}).bank; if (!b || !b.on) return; const s = hydroBankShift(b, hyNormsOf(r)); ps.push(b.text || hyBankText(r, s, s.ok ? Math.max(...s.L.map(x => x.L)) : null)); }));
   if (!ps.length) { toast('Нет створов с плановыми деформациями', 'err'); return; }
   _srWord(ps.map(p => `<p style="text-indent:1.25cm;text-align:justify;font-size:12pt">${esc(p)}</p>`).join(''), _hyFileName('Плановые деформации — текст'));
 }

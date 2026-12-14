@@ -43,9 +43,9 @@ function hyQminHtml() {
     ${rows.map(r => { const q = hyQminOf(r), off = ((r.data || {}).qmax || {}).qminOff; return `<tr style="cursor:default"><td class="c"><input type="checkbox" ${off ? '' : 'checked'} onchange="hyQSetF(${jsq(r.id)},'qminOff',!this.checked)"></td><td class="c">${esc(r.num || '')}</td><td>${esc(r.name || '')}</td><td class="r">${q.ok ? q.A : ''}</td>${HYDRO_QMIN_P.map(p => `<td class="r">${q.ok ? q.Q[p] : ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
 }
 // по одному створу на № (первый по порядку) — как в ведомостях расходов
-function hyQUnique(filter) {
+function hyQUnique(filter, rows) {
   const seen = new Set(), out = [];
-  hyOrdered().forEach(g => g.items.forEach(r => { if (!filter(r)) return; const k = (r.num || r.id) + '|' + (r.name || ''); if (seen.has(k)) return; seen.add(k); out.push(r); }));
+  hyOrdered(rows).forEach(g => g.items.forEach(r => { if (!filter(r)) return; const k = (r.num || r.id) + '|' + (r.name || ''); if (seen.has(k)) return; seen.add(k); out.push(r); }));
   return out;
 }
 async function hyQSetF(id, k, v) {
@@ -249,14 +249,14 @@ async function hyExportQ(which, fmt) {
     head = ['№ пп.', '№ створа', ...(isD ? ['ПК'] : []), 'Название водного объекта', 'Площадь водосбора, км²', 'fл,%', 'fб,%', 'fо,%', 'h0, мм', 'К₀', 'Сv', 'Cs/Cv', 'KCv', 'δл', 'δб', 'δо', ...HYDRO_QMAX_P.map(p => `Q ${p}, м³/с`)];
     let n = 0;
     const one = r => { const q = (r.data || {}).qmax || {}, s = hyQmaxOf(r), N = hyNormsOf(r).qmax; return [String(++n), r.num || '-', ...(isD ? [r.pk || ''] : []), r.name || '', f(q.A), f(q.fl ?? 0), f(q.fb ?? 0), f(q.fo ?? 0), f(N.h0.value), f(N.K0.value), f(N.Cv.value), f(N.CsCv.value), s.ok ? hyF(s.KCv) : '', f(q.dl ?? 1), f(q.db ?? 1), f(q.do ?? 1), ...HYDRO_QMAX_P.map(p => (s.ok ? String(s.Q[p]) : ''))]; };
-    if (isD) hyOrdered().forEach(g => { const it = g.items.filter(hyIsLog); if (!it.length) return; if (g.route) rows.push({ group: g.route }); it.forEach(r => rows.push(one(r))); });
-    else hyQUnique(r => !hyIsLog(r)).forEach(r => rows.push(one(r)));
+    if (isD) hyOrdered(hyOutRows()).forEach(g => { const it = g.items.filter(hyIsLog); if (!it.length) return; if (g.route) rows.push({ group: g.route }); it.forEach(r => rows.push(one(r))); });
+    else hyQUnique(r => !hyIsLog(r), hyOutRows()).forEach(r => rows.push(one(r)));
     widths = head.map((h, i) => (i === (isD ? 3 : 2) ? 14 : i < 2 ? 4 : 5));
     fn = _hyFileName(isD ? 'Макс. расходы — ложбины' : 'Макс. расходы — водотоки');
   } else {
     title = hyTitle('qmin');
     head = ['№ створа', 'Водоток', 'А, км²', ...HYDRO_QMIN_P.map(p => `Q мин. 30-сут. летне-осенней межени ${p}, м³/с`)];
-    hyQUnique(r => !hyIsLog(r) && !((r.data || {}).qmax || {}).qminOff).forEach(r => { const s = hyQminOf(r); if (s.ok) rows.push([r.num || '', r.name || '', f(s.A), ...HYDRO_QMIN_P.map(p => String(s.Q[p]))]); });
+    hyQUnique(r => !hyIsLog(r) && !((r.data || {}).qmax || {}).qminOff, hyOutRows()).forEach(r => { const s = hyQminOf(r); if (s.ok) rows.push([r.num || '', r.name || '', f(s.A), ...HYDRO_QMIN_P.map(p => String(s.Q[p]))]); });
     widths = [5, 16, 7, 9, 9, 9, 9]; fn = _hyFileName('Минимальный сток');
   }
   if (!rows.some(Array.isArray)) { toast('Нет строк для выгрузки', 'err'); return; }

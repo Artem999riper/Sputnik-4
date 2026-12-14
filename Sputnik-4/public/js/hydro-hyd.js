@@ -658,7 +658,7 @@ async function hyHydWordBody(r, h) {
 }
 const fx2 = v => (v == null || !Number.isFinite(+v) ? '' : (+v).toFixed(2));
 async function hySheetsWord() {
-  const list = []; hyOrdered().forEach(g => g.items.forEach(r => { const h = hyHydOf(r); if (h && h.ok) list.push([r, h]); }));
+  const list = []; hyOrdered(hyOutRows()).forEach(g => g.items.forEach(r => { const h = hyHydOf(r); if (h && h.ok) list.push([r, h]); }));
   if (!(await hyReadyGate('sheets'))) return;
   toast('⏳ Графики и таблицы гидравлического расчёта…', 'ok');
   let body = `<p style="font-weight:bold;font-size:13pt">${esc(hyTitle('sheets'))}</p>`;
@@ -669,7 +669,7 @@ async function hySheetsWord() {
 }
 // все листы «как в отчёте» — одной печатью (PDF)
 function hySheetsPdf() {
-  const sh = []; hyOrdered().forEach(g => g.items.forEach(r => { const s = _hySheetOf(r); if (s) sh.push(s); }));
+  const sh = []; hyOrdered(hyOutRows()).forEach(g => g.items.forEach(r => { const s = _hySheetOf(r); if (s) sh.push(s); }));
   if (!sh.length) { hyReadyGate('sheets'); return; }
   hyPrintSheets(sh, hyTitle('sheets'));
 }

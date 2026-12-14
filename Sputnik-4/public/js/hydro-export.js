@@ -14,7 +14,7 @@ function _hyIHead(N) {
 // строки таблицы: {group} или массив значений (строки с 2 знаками, как в отчёте)
 function _hyIRows() {
   const out = []; let n = 0;
-  hyOrdered().forEach(g => {
+  hyOrdered(hyOutRows()).forEach(g => {
     if (g.route) out.push({ group: g.route });
     g.items.forEach(r => {
       const d = typeof hyDataForScour === 'function' ? hyDataForScour(r) : (r.data || {}), s = hyScourOf(r), v = k => (s.ok ? hyF(s[k]) : '');   // Н5% — и посчитанный по уровням

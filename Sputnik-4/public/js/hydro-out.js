@@ -20,7 +20,7 @@ const HY_READY = {
 };
 const HY_STEP_RU = { place: 'Место', section: 'Поперечник', flow: 'Расходы', levels: 'Уровни', scour: 'Размыв', bank: 'Берега' };
 function hyReady(key) {
-  const R = HY_READY[key], all = HY.rows.filter(R.all), okR = all.filter(R.ok);
+  const R = HY_READY[key], all = hyOutRows().filter(R.all), okR = all.filter(R.ok);
   return { R, total: all.length, n: okR.length, missing: all.filter(r => !R.ok(r)).map(r => { const [step, text] = R.need(r); return { r, step, text }; }) };
 }
 function _hyMissLink(m) { return `<a href="#" onclick="closeModal();hyOpen(${jsq(m.r.id)},'${m.step}');return false">${esc(m.r.name || 'без названия')}${m.r.num ? ' (створ ' + esc(m.r.num) + ')' : ''}</a> — ${esc(m.text)} <span class="hyn-note">→ шаг «${HY_STEP_RU[m.step]}»</span>`; }
@@ -44,12 +44,12 @@ async function hyReadyGate(key, partialMsg) {
 function hyOutHtml() {
   const has = f => HY.rows.some(f), withScour = HY.rows.filter(r => hyScourOf(r).ok).length, bankOn = r => (r.data || {}).bank && r.data.bank.on;
   const btn = fn => t => `<button class="btn bs bxs" onclick="${fn}">${t}</button>`, B = (fn, t) => btn(fn)(t);
-  const routes = [...new Set(HY.rows.map(r => r.route_name || ''))];
+  const routes = [...new Set(hyOutRows().map(r => r.route_name || ''))];
   let o = {}; try { o = JSON.parse(localStorage.getItem('hydro_dxf') || '{}'); } catch (e) {}
   const row = (k, what, btns, rk) => `<tr><td style="white-space:normal"><div style="font-size:11px;color:var(--tx3)">${what}</div>
       <input value="${escAttr(hyTitle(k))}" onchange="hyTitleSet('${k}',this.value)" style="width:100%;font-size:12px;padding:3px 5px;border:1px solid var(--bd);border-radius:4px;background:var(--s2);color:var(--tx)" title="Заголовок в документе — можно дописать номер приложения своего отчёта">${rk ? hyReadyHtml(rk) : ''}</td><td style="vertical-align:top;padding-top:16px">${btns}</td></tr>`;
-  const wr = HY.rows.filter(r => hyChecks(r).length);
-  return `${wr.length ? `<div class="hy-wl">⚠ Замечания проверки у ${plRu(wr.length, 'водотока', 'водотоков', 'водотоков')}: ${wr.slice(0, 6).map(r => `<a href="#" onclick="closeModal();hyOpen(${jsq(r.id)});return false">${esc(r.name || 'без названия')}${r.num ? ' (' + esc(r.num) + ')' : ''}</a>`).join(', ')}${wr.length > 6 ? '…' : ''} — посмотрите перед выгрузкой.</div>` : ''}
+  const wr = hyOutRows().filter(r => hyChecks(r).length);
+  return `${hyOutSelLine('out')}${wr.length ? `<div class="hy-wl">⚠ Замечания проверки у ${plRu(wr.length, 'водотока', 'водотоков', 'водотоков')}: ${wr.slice(0, 6).map(r => `<a href="#" onclick="closeModal();hyOpen(${jsq(r.id)});return false">${esc(r.name || 'без названия')}${r.num ? ' (' + esc(r.num) + ')' : ''}</a>`).join(', ')}${wr.length > 6 ? '…' : ''} — посмотрите перед выгрузкой.</div>` : ''}
     <div class="hy-ch-box"><div><b>📘 Глава отчёта целиком</b><div class="vl-hint" style="margin:2px 0 0">Текст раздела «Гидрологические условия» с цифрами объекта и все сводные таблицы — одним документом Word.</div></div><button class="btn bp bsm" onclick="hyChapterOpen()">📘 Глава в Word…</button></div>
     <div class="vl-hint">Заголовок каждого документа можно поправить под свой отчёт (например, дописать «Приложение Г»). Программа его запомнит.</div>
     <table class="hy-tbl" style="width:100%">
@@ -90,7 +90,7 @@ async function hyProfilesDxf() {
   const line = (lay, col, x1, y1, x2, y2) => G(0, 'LINE') + G(8, lay) + G(62, col) + G(10, x1.toFixed(3)) + G(20, y1.toFixed(3)) + G(30, 0) + G(11, x2.toFixed(3)) + G(21, y2.toFixed(3)) + G(31, 0);
   const text = (x, y, s, rot = 0) => G(0, 'TEXT') + G(8, 'ГИДРО_ПОДПИСИ') + G(62, 7) + G(10, x.toFixed(3)) + G(20, y.toFixed(3)) + G(30, 0) + G(40, TH.toFixed(3)) + G(1, s) + G(50, rot);
   const byRoute = {};
-  HY.rows.forEach(r => { const k = r.route_name || ''; if (o.r !== '*' && k !== o.r) return; (byRoute[k] = byRoute[k] || []).push(r); });
+  hyOutRows().forEach(r => { const k = r.route_name || ''; if (o.r !== '*' && k !== o.r) return; (byRoute[k] = byRoute[k] || []).push(r); });
   let files = 0, skipped = 0;
   Object.entries(byRoute).forEach(([route, rows]) => {
     let ent = '';
@@ -118,4 +118,55 @@ async function hyProfilesDxf() {
   });
   try { if (typeof usageMark === 'function') usageMark('Гидрология: выгрузка'); } catch (e) {}
   toast(files ? `📐 DXF: ${plRu(files, 'файл', 'файла', 'файлов')}${skipped ? ` · без ПК или расчёта размыва пропущено: ${skipped}` : ''}` : 'Нет створов с ПК и расчётом размыва', files ? 'ok' : 'err');
+}
+
+// ── какие водотоки выгружать (глава в Word, таблицы, листы, DXF): по объекту храним ИСКЛЮЧЁННЫЕ —
+// добавленный потом водоток сразу попадает в выгрузку. В браузере (localStorage), у каждого своё.
+function hyOutSelLine(back) {
+  const n = hyOutRows().length, t = HY.rows.length;
+  return `<div class="hy-sel-line" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 10px;margin-bottom:8px;border:1px solid ${n < t ? '#f59e0b' : 'var(--bd)'};border-radius:8px;background:${n < t ? '#fffbeb' : 'var(--s2)'};font-size:12.5px;color:#111">
+    🎯 Выгружать: <b>${n === t ? `все водотоки (${t})` : `${n} из ${t}`}</b>
+    <button class="btn bs bxs" onclick="hyOutSelOpen('${back}')">Выбрать водотоки…</button>${n < t ? ` <a href="#" onclick="hyOutOff().clear();_hyOffSave();_hyOutBack('${back}');return false">все</a>` : ''}</div>`;
+}
+function _hyOutBack(back) { if (back === 'ch') hyChapterOpen(); else hyOutOpen(); }
+function hyOutSelOpen(back) {
+  const off = hyOutOff();
+  HY._selTmp = new Set(off);
+  const groups = hyOrdered();
+  showModal('🎯 Какие водотоки выгружать', `<div style="min-width:min(560px,90vw)">
+    <div class="vl-hint" style="margin-bottom:6px">Отмеченные попадут в главу Word, сводные таблицы, листы гидравлического расчёта и DXF. Выбор запоминается для объекта.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center">
+      <input id="hy-sel-q" placeholder="🔍 Название, номер, ПК…" oninput="_hySelFilter(this.value)" style="flex:1;min-width:160px">
+      <button class="btn bs bxs" onclick="_hySelSet(null,true)">✓ Все</button><button class="btn bs bxs" onclick="_hySelSet(null,false)">Ничего</button>
+      <button class="btn bs bxs" onclick="_hySelSet(r=>_hyOutSt(r)==='ok',true,true)" title="Только водотоки, у которых всё посчитано (зелёные)">Только готовые</button>
+    </div>
+    <div id="hy-sel-list" style="max-height:56vh;overflow:auto;border:1px solid var(--bd);border-radius:6px">
+    ${groups.map((g, gi) => `<div class="hy-sel-g">${g.route || groups.length > 1 ? `<label style="display:flex;gap:6px;align-items:center;padding:6px 8px;background:var(--s2);font-weight:700;font-size:12.5px;margin:0;text-transform:none"><input type="checkbox" data-g="${gi}" onchange="_hySelGroup(${gi},this.checked)"> ${esc(g.route || '— без трассы —')} <span class="hyn-note">(${g.items.length})</span></label>` : ''}
+      ${g.items.map(r => `<label class="hy-sel-r" data-g="${gi}" data-q="${escAttr([r.name, r.num, r.pk, r.kind].join(' ').toLowerCase())}" style="display:flex;gap:8px;align-items:center;padding:4px 8px 4px ${g.route || groups.length > 1 ? 22 : 8}px;margin:0;font-weight:400;text-transform:none;font-size:12.5px;border-top:1px solid var(--bd)">
+        <input type="checkbox" value="${escAttr(r.id)}" ${off.has(r.id) ? '' : 'checked'} onchange="_hySelOne(this)">
+        <span style="width:9px;height:9px;border-radius:50%;flex:none;background:${(typeof HY_STATUS_COL !== 'undefined' && HY_STATUS_COL[_hyOutSt(r)]) || '#999'}"></span>
+        <span style="flex:1">${esc(r.name || 'без названия')}${r.num ? ` <span class="hyn-note">створ ${esc(r.num)}</span>` : ''}</span><span class="hyn-note">${esc(r.kind || '')}${r.pk ? ' · ПК ' + esc(r.pk) : ''}</span></label>`).join('')}</div>`).join('')}
+    </div><div id="hy-sel-n" class="vl-hint" style="margin-top:6px"></div></div>`,
+    [{ label: 'Отмена', cls: 'bs', fn: () => _hyOutBack(back) },
+     { label: '✓ Готово', cls: 'bp', fn: () => { const o = hyOutOff(); o.clear(); HY._selTmp.forEach(id => o.add(id)); _hyOffSave(); _hyOutBack(back); } }]);
+  hyWide(640); _hySelSync();
+}
+// цвет точки водотока, как на карте (hydro-check.js): ok — готов, warn — замечания, todo — не рассчитан
+function _hyOutSt(r) { try { return hyStatus(r); } catch (e) { return ''; } }
+function _hySelOne(cb) { if (cb.checked) HY._selTmp.delete(cb.value); else HY._selTmp.add(cb.value); _hySelSync(); }
+function _hySelSet(f, on, only) {
+  document.querySelectorAll('#hy-sel-list .hy-sel-r').forEach(l => {
+    if (l.style.display === 'none') return;
+    const cb = l.querySelector('input'), r = HY.rows.find(x => x.id === cb.value); if (!r) return;
+    const v = f ? (f(r) ? on : (only ? !on : cb.checked)) : on;
+    cb.checked = v; if (v) HY._selTmp.delete(r.id); else HY._selTmp.add(r.id);
+  });
+  _hySelSync();
+}
+function _hySelGroup(gi, on) { document.querySelectorAll(`#hy-sel-list .hy-sel-r[data-g="${gi}"]`).forEach(l => { if (l.style.display === 'none') return; const cb = l.querySelector('input'); cb.checked = on; if (on) HY._selTmp.delete(cb.value); else HY._selTmp.add(cb.value); }); _hySelSync(); }
+function _hySelFilter(q) { q = String(q || '').trim().toLowerCase(); document.querySelectorAll('#hy-sel-list .hy-sel-r').forEach(l => { l.style.display = !q || l.dataset.q.includes(q) ? '' : 'none'; }); }
+function _hySelSync() {
+  const t = HY.rows.length, n = HY.rows.filter(r => !HY._selTmp.has(r.id)).length, e = document.getElementById('hy-sel-n');
+  if (e) e.innerHTML = `Выбрано <b>${n}</b> из ${t}${n ? '' : ' — <span style="color:var(--red)">ничего не выгрузится</span>'}`;
+  document.querySelectorAll('#hy-sel-list input[data-g]').forEach(g => { const cbs = [...document.querySelectorAll(`#hy-sel-list .hy-sel-r[data-g="${g.dataset.g}"] input`)], k = cbs.filter(c => c.checked).length; g.checked = k === cbs.length; g.indeterminate = k > 0 && k < cbs.length; });
 }

@@ -37,11 +37,20 @@ async function hyLoadRows() {
 }
 function hySetSite(id) { HY.siteId = id; try { localStorage.setItem('hydro_site', id); } catch (e) {} loadHydro(); }
 // порядок как в отчёте: по трассам (в порядке появления), внутри — по sort
-function hyOrdered() {
-  const routes = [];
-  HY.rows.forEach(r => { const k = r.route_name || ''; if (!routes.includes(k)) routes.push(k); });
-  return routes.map(k => ({ route: k, items: HY.rows.filter(r => (r.route_name || '') === k).sort((a, b) => (a.sort || 0) - (b.sort || 0)) }));
+// по трассам; rows — какие водотоки (выгрузки передают hyOutRows() — только выбранные)
+function hyOrdered(rows) {
+  rows = rows || HY.rows; const routes = [];
+  rows.forEach(r => { const k = r.route_name || ''; if (!routes.includes(k)) routes.push(k); });
+  return routes.map(k => ({ route: k, items: rows.filter(r => (r.route_name || '') === k).sort((a, b) => (a.sort || 0) - (b.sort || 0)) }));
 }
+// какие водотоки выгружать (окно «🎯 Выбрать водотоки…» — hydro-out.js): по объекту храним ИСКЛЮЧЁННЫЕ
+const _hyOffKey = () => 'hydro_out_off_' + (HY.siteId || '');
+function hyOutOff() {
+  if (HY._offSite !== HY.siteId || !HY._off) { HY._offSite = HY.siteId; try { HY._off = new Set(JSON.parse(localStorage.getItem(_hyOffKey()) || '[]')); } catch (e) { HY._off = new Set(); } }
+  return HY._off;
+}
+function hyOutRows() { const off = hyOutOff(); return off.size ? HY.rows.filter(r => !off.has(r.id)) : HY.rows; }
+function _hyOffSave() { try { localStorage.setItem(_hyOffKey(), JSON.stringify([...hyOutOff()].filter(id => HY.rows.some(r => r.id === id)))); } catch (e) {} }
 function hyScourOf(r) { return hydroScour(typeof hyDataForScour === 'function' ? hyDataForScour(r) : (r.data || {}), hyNormsOf(r)); }
 function hyStatus(res) {
   if (!res) return '';
