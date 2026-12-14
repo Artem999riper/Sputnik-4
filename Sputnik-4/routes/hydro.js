@@ -136,6 +136,60 @@ module.exports = (app, getDb, L, { isAdmin } = {}) => {
     res.json({ ok: true, added: n });
   }));
 
+  // ── общая длина реки по OpenStreetMap: линии waterway с этим названием рядом с точкой ──
+  // есть отношение waterway=river — сумма его путей (главное русло); нет — связная цепочка путей с тем же
+  // названием в 60 км. Кэш в памяти на сутки. Нет сети / нет в OSM — понятная ошибка (клиент считает по рельефу).
+  const _rl = new Map();
+  const hav = (a, b) => { const R = 6371008.8, r = Math.PI / 180, dp = (b.lat - a.lat) * r, dl = (b.lon - a.lon) * r; const h = Math.sin(dp / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  const wlen = g => { let s = 0; for (let i = 1; i < (g || []).length; i++) s += hav(g[i - 1], g[i]); return s; };
+  async function overpass(q) {
+    const urls = (() => { try { return require('../ground').OVERPASS; } catch (e) { return ['https://overpass-api.de/api/interpreter']; } })();
+    let last = null;
+    for (const url of urls) {
+      try {
+        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 90000);
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ac.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'PurGeoKom-Sputnik/2 (survey planning)' } });
+        clearTimeout(tm);
+        if (r.ok) return await r.json();
+        last = new Error('OpenStreetMap: ' + r.status);
+      } catch (e) { last = e; }
+    }
+    throw Object.assign(new Error('OpenStreetMap недоступен с сервера' + (last && last.message ? ` (${last.message})` : '')), { status: 503 });
+  }
+  app.post('/api/hydro/river-length', wrap(async (req, res) => {
+    const b = req.body || {}, name = String(b.name || '').trim().slice(0, 120), lat = +b.lat, lng = +b.lng;
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return res.status(400).json({ error: 'Нужны название реки и точка' });
+    const key = name.toLowerCase() + '|' + lat.toFixed(2) + '|' + lng.toFixed(2), c = _rl.get(key);
+    if (c && Date.now() - c.t < 86400000) return res.json(c.v);
+    const nm = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    try {
+    // 1) отношение реки через путь с этим названием рядом с точкой
+    const j1 = await overpass(`[out:json][timeout:90];way(around:3000,${lat},${lng})["waterway"]["name"="${nm}"]->.w;rel(bw.w)["type"="waterway"]->.r;.r out geom;.w out ids;`);
+    const near = (j1.elements || []).filter(e => e.type === 'way');
+    if (!near.length) return res.status(404).json({ error: `В OpenStreetMap рядом с точкой нет водотока «${name}»` });
+    const rel = (j1.elements || []).find(e => e.type === 'relation' && (e.tags || {}).waterway && (e.tags || {}).waterway !== 'riverbank');
+    let v;
+    if (rel) {
+      const ways = (rel.members || []).filter(m => m.type === 'way' && !['side_stream', 'tributary', 'spring', 'mouth', 'source'].includes(m.role || '') && Array.isArray(m.geometry));
+      v = { km: +(ways.reduce((s, m) => s + wlen(m.geometry), 0) / 1000).toFixed(2), source: 'osm', how: 'relation', ways: ways.length, osm: rel.tags.name || name };
+    } else {
+      // 2) цепочка путей с тем же названием (концы совпадают), от ближайшего к точке
+      const j2 = await overpass(`[out:json][timeout:90];way(around:60000,${lat},${lng})["waterway"]["name"="${nm}"];out geom;`);
+      const ws = (j2.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry) && e.geometry.length > 1);
+      const k = p => p.lat.toFixed(6) + ',' + p.lon.toFixed(6), byEnd = new Map();
+      ws.forEach((w, i) => [w.geometry[0], w.geometry[w.geometry.length - 1]].forEach(p => { const kk = k(p); (byEnd.get(kk) || byEnd.set(kk, []).get(kk)).push(i); }));
+      const start = ws.findIndex(w => near.some(n => n.id === w.id));
+      if (start < 0) return res.status(404).json({ error: `Линии «${name}» в OpenStreetMap не найдены` });
+      const seen = new Set([start]), st = [start];
+      while (st.length) { const w = ws[st.pop()]; [w.geometry[0], w.geometry[w.geometry.length - 1]].forEach(p => (byEnd.get(k(p)) || []).forEach(i => { if (!seen.has(i)) { seen.add(i); st.push(i); } })); }
+      const km = [...seen].reduce((s, i) => s + wlen(ws[i].geometry), 0) / 1000;
+      v = { km: +km.toFixed(2), source: 'osm', how: 'ways', ways: seen.size, osm: name, partial: km > 100 };
+    }
+    _rl.set(key, { t: Date.now(), v }); if (_rl.size > 500) _rl.delete(_rl.keys().next().value);
+    res.json(v);
+    } catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
+  }));
+
   app.get('/api/hydro/norms', wrap((req, res) => {
     const r = get(db(), "SELECT value FROM app_settings WHERE key='hydro_norms'");
     let v = {}; try { v = JSON.parse((r && r.value) || '{}'); } catch (e) {}

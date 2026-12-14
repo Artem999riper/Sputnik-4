@@ -1439,20 +1439,21 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
   app.post('/api/dem/analysis', async (req, res) => {
     if (!demProcessor || !demProcessor.terrainAnalysis) return res.status(503).json({ error: 'Нужен GDAL (OSGeo4W) на сервере' });
     const b = req.body || {}, bb = b.bbox || {};
-    if (!['slope', 'aspect', 'flow', 'watershed', 'compare', 'contours'].includes(b.mode)) return res.status(400).json({ error: 'Неизвестный режим' });
+    if (!['slope', 'aspect', 'flow', 'watershed', 'downstream', 'compare', 'contours'].includes(b.mode)) return res.status(400).json({ error: 'Неизвестный режим' });
     if (![bb.minLat, bb.maxLat, bb.minLng, bb.maxLng].every(v => Number.isFinite(+v)) || +bb.minLat >= +bb.maxLat || +bb.minLng >= +bb.maxLng)
       return res.status(400).json({ error: 'Не указана область расчёта' });
     const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
     const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
     // водосбор и линии стока считаются на сетке ≤ 600 тыс. ячеек (рельеф грубее с ростом области — analysisRes),
     // поэтому область у них до 20 000 км²; уклоны, горизонтали, сравнение — по 2 м, до 1500 км²
-    const KM2_MAX = ['watershed', 'flow'].includes(b.mode) ? 20000 : 1500;
+    const KM2_MAX = ['watershed', 'flow', 'downstream'].includes(b.mode) ? 20000 : 1500;
     if (km2 > KM2_MAX) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — не больше ${KM2_MAX.toLocaleString('ru-RU')} км²` });
-    if (b.mode === 'watershed' && !(Array.isArray(b.point) && b.point.length === 2)) return res.status(400).json({ error: 'Укажите точку на карте' });
+        const line = Array.isArray(b.line) ? b.line.filter(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite)).slice(0, 2000).map(q => [+q[0], +q[1]]) : null;
+    if ((b.mode === 'watershed' && !(line && line.length >= 2) || b.mode === 'downstream') && !(Array.isArray(b.point) && b.point.length === 2)) return res.status(400).json({ error: 'Укажите точку на карте' });
     try {
       res.json(await demProcessor.terrainAnalysis({ mode: b.mode, bbox, clip: b.clip && b.clip.type === 'Polygon' ? b.clip : null,
         steep: parseFloat(b.steep) || 10, min_area: parseFloat(b.minArea) || 200, threshold_km2: parseFloat(b.threshold_km2) || 0,
-        point: b.point || null, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0, vertex_acc: !!b.vertex_acc, ground: b.ground, groundAreas: demProcessor.GROUND.normExtra(b.groundAreas), with_mask: !!b.withMask },
+        point: b.point || null, line: b.mode === 'watershed' && line && line.length >= 2 ? line : null, snap_m: b.snap_m != null ? +b.snap_m : undefined, area_km2: +b.area_km2 || 0, points: Array.isArray(b.points) ? b.points.slice(0, 20000) : null, interval: parseFloat(b.interval) || 0, vertex_acc: !!b.vertex_acc, ground: b.ground, groundAreas: demProcessor.GROUND.normExtra(b.groundAreas), with_mask: !!b.withMask },
         (pct, text) => broadcast({ type: 'flood_progress', pct, text })));
     } catch (e) {
       // нет доступа к тайлам ArcticDEM в интернете — понятным текстом вместо вывода GDAL

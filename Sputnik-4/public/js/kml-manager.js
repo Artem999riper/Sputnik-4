@@ -2192,23 +2192,32 @@ function _pmSelSym(el) {
   _pmSym = el.dataset.sym;
 }
 
+// «Куда»: обычные слои / ИГМИ / заметки — переключатель над списком слоёв (новый слой — нужного вида)
+const _PM_KINDS = [['plain', '🗂 Слои', '_new', '— Новый слой —'], ['igmi', '💧 ИГМИ', '_new_igmi', '— Новый слой ИГМИ —'], ['notes', '✏️ Заметки', '_new_notes', '— Новый слой заметок —']];
+const _PM_NEW_STYLE = { _new_igmi: { igmi: true }, _new_notes: { notes: true } };
+const _pmKindOf = l => (_kmlIsIgmi(l) ? 'igmi' : _kmlIsNote(l) ? 'notes' : 'plain');
+function _pmOpts(kind, sel) {
+  const K = _PM_KINDS.find(k => k[0] === kind) || _PM_KINDS[0];
+  const ls = layers.filter(l => !l.site_id && !_kmlIsVol(l) && _pmKindOf(l) === kind);
+  if (!sel) sel = kind === 'notes' && typeof _mnCur === 'function' && _mnCur() ? _mnCur().id : kind === 'igmi' && ls[0] ? ls[0].id : K[2];
+  return `<option value="${K[2]}" ${sel === K[2] ? 'selected' : ''}>${K[3]}</option>` + ls.map(l => `<option value="${esc(l.id)}" ${l.id === sel ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
+}
+function _pmKind(pfx, kind) {
+  document.querySelectorAll(`#${pfx}-kind button`).forEach(b => { const on = b.dataset.k === kind; b.classList.toggle('bp', on); b.classList.toggle('bs', !on); });
+  const sel = document.getElementById(pfx + '-layer'); if (!sel) return;
+  sel.innerHTML = _pmOpts(kind);
+  try { window[pfx + 'LayerChange'](); } catch (e) {}
+}
 function _pmLayerSelectHtml(pfx) {
-  const globalLayers = layers.filter(l => !l.site_id && !_kmlIsVol(l));
-  const pl = globalLayers.filter(l => !_kmlIsNote(l) && !_kmlIsIgmi(l)), ig = globalLayers.filter(_kmlIsIgmi), nt = globalLayers.filter(_kmlIsNote);
-  // открыта вкладка «💧 ИГМИ» — по умолчанию в ИГМИ (последний слой ИГМИ или новый)
-  const inIg = typeof _kmlTab !== 'undefined' && _kmlTab === 'igmi' && kmlPanelOpen, def = inIg ? (ig[0] ? ig[0].id : '_new_igmi') : '_new';
-  const o = l => `<option value="${esc(l.id)}" ${l.id === def ? 'selected' : ''}>${esc(l.name)}</option>`;
-  return `<select id="${pfx}-layer" onchange="${pfx}LayerChange()"
+  // по умолчанию — по открытой вкладке панели слоёв
+  const tab = typeof _kmlTab !== 'undefined' && kmlPanelOpen ? _kmlTab : 'layers', kind = tab === 'igmi' ? 'igmi' : tab === 'notes' ? 'notes' : 'plain';
+  const opts = _pmOpts(kind), def = (opts.match(/value="([^"]*)" selected/) || [])[1] || '_new';
+  return `<div id="${pfx}-kind" style="display:flex;gap:4px;margin-bottom:5px;flex-wrap:wrap">${_PM_KINDS.map(([k, t]) => `<button type="button" data-k="${k}" class="btn ${k === kind ? 'bp' : 'bs'} bxs" onclick="_pmKind('${pfx}','${k}')">${t}</button>`).join('')}</div>
+  <select id="${pfx}-layer" onchange="${pfx}LayerChange()"
     style="width:100%;font-size:12px;padding:5px 8px;border:1.5px solid var(--bd);
-    border-radius:var(--rs);background:var(--s2)">
-    <option value="_new" ${def === '_new' ? 'selected' : ''}>— Новый слой —</option>
-    <option value="_new_igmi" ${def === '_new_igmi' ? 'selected' : ''}>— Новый слой 💧 ИГМИ —</option>
-    ${pl.length ? `<optgroup label="🗂 Слои">${pl.map(o).join('')}</optgroup>` : ''}
-    ${ig.length ? `<optgroup label="💧 ИГМИ">${ig.map(o).join('')}</optgroup>` : ''}
-    ${nt.length ? `<optgroup label="✏️ Заметки">${nt.map(o).join('')}</optgroup>` : ''}
-  </select>
+    border-radius:var(--rs);background:var(--s2)">${opts}</select>
   <div id="${pfx}-newname-row" style="margin-top:5px;${/^_new/.test(def) ? '' : 'display:none'}">
-    <input id="${pfx}-newname" type="text" placeholder="Мои метки"
+    <input id="${pfx}-newname" type="text" placeholder="Название нового слоя"
       style="width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px;
       border:1.5px solid var(--bd);border-radius:var(--rs);background:var(--s2)">
   </div>`;
@@ -2216,9 +2225,9 @@ function _pmLayerSelectHtml(pfx) {
 
 async function _saveMarkerPoint(lat, lng, name, layerId, newLayerName, color, sym) {
   let ll;
-  if (layerId === '_new' || layerId === '_new_igmi') {
+  if (/^_new/.test(layerId)) {
     const gj = JSON.stringify({ type: 'FeatureCollection', features: [] });
-    const nm = (newLayerName || '').trim() || (layerId === '_new_igmi' ? 'ИГМИ' : 'Метки');
+    const nm = (newLayerName || '').trim() || ({ _new_igmi: 'ИГМИ', _new_notes: 'Заметки' })[layerId] || 'Метки';
     const r = await fetch(`${API}/layers`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: nm, geojson: gj, color: color || '#e53935', symbol: sym || 'point',
         visible: 1, group_id: '', line_dash: 'solid' }) });
@@ -2226,7 +2235,7 @@ async function _saveMarkerPoint(lat, lng, name, layerId, newLayerName, color, sy
     ll = { id: j.id, name: nm, geojson: gj, color: color || '#e53935', symbol: sym || 'point',
       visible: 1, group_id: '', line_dash: 'solid', size: 1, show_labels: 0 };
     layers.unshift(ll);
-    if (layerId === '_new_igmi' && typeof kmlSaveStyle === 'function') await kmlSaveStyle(ll, { igmi: true });
+    if (_PM_NEW_STYLE[layerId] && typeof kmlSaveStyle === 'function') await kmlSaveStyle(ll, _PM_NEW_STYLE[layerId]);
   } else {
     ll = layers.find(x => x.id === layerId);
     if (!ll) { toast('Слой не найден', 'err'); return false; }
@@ -2264,7 +2273,7 @@ function startKmlDraw(type, firstLatLng){
   map.getContainer().style.cursor='crosshair';
   const bnr=document.getElementById('bnr');
   bnr.className='show draw';
-  document.getElementById('bnr-t').textContent=(type==='line'?'〰 Линия':'⬛ Полигон')+': кликайте точки · ПКМ — меню · 🧲 привязка к вершинам (Alt — без неё)';
+  document.getElementById('bnr-t').textContent=(type==='line'?'〰 Линия':'⬛ Полигон')+': кликайте точки · точки можно перетаскивать · ПКМ по точке — удалить · ПКМ — меню · 🧲 привязка к вершинам (Alt — без неё)';
   map.on('click',_kdClick);
   _kdPreview();
   toast('Кликайте точки · ПКМ — завершить','ok');
@@ -2274,13 +2283,26 @@ function _kdClick(e){
   _kdPts.push(typeof mapSnapLL==='function'?mapSnapLL(e.latlng,e):e.latlng);
   _kdPreview();
 }
+// предпросмотр: пунктир + вершины-номера, которые можно перетаскивать (с привязкой), ПКМ по вершине — удалить
+let _kdVx=null;
 function _kdPreview(){
   if(_kdTmp){try{map.removeLayer(_kdTmp);}catch(e){}_kdTmp=null;}
+  if(_kdVx){try{map.removeLayer(_kdVx);}catch(e){}_kdVx=null;}
   if(!_kdPts.length)return;
-  if(_kdActive==='polygon'&&_kdPts.length>=3)
-    _kdTmp=L.polygon(_kdPts,{color:'#7c3aed',weight:2,dashArray:'5 4',fillColor:'#7c3aed',fillOpacity:.12}).addTo(map);
-  else
-    _kdTmp=L.polyline(_kdPts,{color:'#7c3aed',weight:2.5,dashArray:'5 4'}).addTo(map);
+  const shape=()=>_kdActive==='polygon'&&_kdPts.length>=3
+    ?L.polygon(_kdPts,{color:'#7c3aed',weight:2,dashArray:'5 4',fillColor:'#7c3aed',fillOpacity:.12,interactive:false})
+    :L.polyline(_kdPts,{color:'#7c3aed',weight:2.5,dashArray:'5 4',interactive:false});
+  _kdTmp=shape().addTo(map);
+  _kdVx=L.layerGroup().addTo(map);
+  _kdPts.forEach((p,k)=>{
+    const m=L.marker(p,{draggable:true,icon:L.divIcon({className:'hy-vx hy-vx2',html:`<span>${k+1}</span>`,iconSize:[20,20],iconAnchor:[10,10]})});
+    m.on('drag',ev=>{_kdPts[k]=ev.target.getLatLng();_kdTmp.setLatLngs(_kdPts);});
+    m.on('dragend',ev=>{const q=ev.target.getLatLng();_kdPts[k]=typeof mapSnapLL==='function'?mapSnapLL(q,ev.originalEvent||{}):q;_kdPreview();});
+    m.on('click',ev=>L.DomEvent.stop(ev));
+    m.on('contextmenu',ev=>{L.DomEvent.stop(ev);const oe=ev.originalEvent;if(oe)oe.preventDefault();
+      showCtx(oe.clientX,oe.clientY,[{i:'✕',l:'Удалить точку '+(k+1),f:()=>{_kdPts.splice(k,1);_kdPreview();}},{sep:true},{i:'✅',l:'Завершить ('+_kdPts.length+' тчк)',f:_kdFinish},{i:'❌',l:'Отменить рисование',cls:'dan',f:_kdCancel}]);});
+    _kdVx.addLayer(m);
+  });
 }
 function _kdRClick(e){
   e.originalEvent.preventDefault();
@@ -2300,6 +2322,7 @@ function _kdCancelSilent(){
   map.off('click',_kdClick);
   _kdActive=null;_kdPts=[];
   if(_kdTmp){try{map.removeLayer(_kdTmp);}catch(e){}_kdTmp=null;}
+  if(_kdVx){try{map.removeLayer(_kdVx);}catch(e){}_kdVx=null;}
   map.getContainer().style.cursor='';
   const bnr=document.getElementById('bnr');if(bnr)bnr.className='';
 }
@@ -2351,9 +2374,9 @@ function kdLayerChange(){
 // Сохраняет произвольную геометрию в слой KML (аналог _saveMarkerPoint)
 async function _saveKmlShape(geometry,name,layerId,newLayerName,color){
   let ll;
-  if(layerId==='_new'||layerId==='_new_igmi'){
+  if(/^_new/.test(layerId)){
     const gj=JSON.stringify({type:'FeatureCollection',features:[]});
-    const nm=(newLayerName||'').trim()||(layerId==='_new_igmi'?'ИГМИ':'Мои объекты');
+    const nm=(newLayerName||'').trim()||({_new_igmi:'ИГМИ',_new_notes:'Заметки'})[layerId]||'Мои объекты';
     const r=await fetch(`${API}/layers`,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name:nm,geojson:gj,color:color||'#e53935',symbol:'point',
         visible:1,group_id:'',line_dash:'solid'})});
@@ -2361,7 +2384,7 @@ async function _saveKmlShape(geometry,name,layerId,newLayerName,color){
     ll={id:j.id,name:nm,geojson:gj,color:color||'#e53935',symbol:'point',
       visible:1,group_id:'',line_dash:'solid',size:1,show_labels:0};
     layers.unshift(ll);
-    if(layerId==='_new_igmi'&&typeof kmlSaveStyle==='function')await kmlSaveStyle(ll,{igmi:true});
+    if(_PM_NEW_STYLE[layerId]&&typeof kmlSaveStyle==='function')await kmlSaveStyle(ll,_PM_NEW_STYLE[layerId]);
   } else {
     ll=layers.find(x=>x.id===layerId);
     if(!ll){toast('Слой не найден','err');return false;}

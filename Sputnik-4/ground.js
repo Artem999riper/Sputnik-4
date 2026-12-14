@@ -115,4 +115,4 @@ async function groundify({ src, dst, bbox, python, env, exec, maskOut, maskTif, 
   return st;
 }
 
-module.exports = { strengthOf, normExtra, setGroundConfig, getGroundConfig, setGroundCacheDir, groundWanted, areasHash, groundify, osmMask };
+module.exports = { OVERPASS, strengthOf, normExtra, setGroundConfig, getGroundConfig, setGroundCacheDir, groundWanted, areasHash, groundify, osmMask };

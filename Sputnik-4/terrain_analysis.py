@@ -305,29 +305,148 @@ def mode_flow(p):
             'stats': {'res': G.res, 'threshold_km2': thr_km2, 'count': len(lines), 'area_km2': round(tot_area / 1e6, 3)}}
 
 
+_NB8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
+def _cell_of(G, lng, lat):
+    x, y, _ = G.to_m.TransformPoint(lng, lat)
+    return int((y - G.gt[3]) / G.gt[5]), int((x - G.gt[0]) / G.gt[1]), x, y
+
+
+def _step_m(G, i, j):
+    """длина шага между соседними ячейками (по прямой или по диагонали)."""
+    a, b = divmod(i, G.cols), divmod(j, G.cols)
+    return G.res * (1.4142135623730951 if a[0] != b[0] and a[1] != b[1] else 1.0)
+
+
+def _cells_line(G, line):
+    """ячейки вдоль линии [[lng, lat], …] с шагом ~res/2 (по порядку, без повторов)."""
+    pts = [G.to_m.TransformPoint(q[0], q[1])[:2] for q in line]
+    out, seen = [], set()
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        n = max(1, int(math.hypot(x1 - x0, y1 - y0) / (G.res / 2)))
+        for k in range(n + 1):
+            x, y = x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n
+            r, c = int((y - G.gt[3]) / G.gt[5]), int((x - G.gt[0]) / G.gt[1])
+            if 0 <= r < G.rows and 0 <= c < G.cols:
+                i = r * G.cols + c
+                if i not in seen and G.inside[r, c] and not G.nodata[r, c]:
+                    seen.add(i); out.append(i)
+    return out
+
+
+def _main_stream(G, down, acc, start, stop_km2=0.05):
+    """главное русло от start вверх: каждый раз — к притоку с наибольшим водосбором, пока водосбор ≥ stop_km2.
+    → (длина, м; список ячеек от створа к истоку)."""
+    cell = G.res ** 2 / 1e6
+    path, L, i = [start], 0.0, start
+    while True:
+        r, c = divmod(i, G.cols); best, ba = -1, 0
+        for dr, dc in _NB8:
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < G.rows and 0 <= cc < G.cols:
+                j = rr * G.cols + cc
+                if down[j] == i and acc[j] > ba:
+                    best, ba = j, acc[j]
+        if best < 0 or ba * cell < stop_km2:
+            break
+        L += _step_m(G, i, best); path.append(best); i = best
+    return L, path
+
+
+def _downstream(G, down, acc, start, off=0):
+    """от start вниз по течению до устья: впадение в более крупный водоток (приток со стороны больше нашего)
+    или выход к воде без отметок (озеро, море); край области — 'edge' (дальше не видно).
+    off — сколько ячеек водосбора нашей реки за пределами этой области (продолжение с прошлого участка)."""
+    i, L, path, mouth = start, 0.0, [start], 'edge'
+    R, C = G.rows, G.cols
+    for _ in range(G.rows * G.cols):
+        d = down[i]
+        if d < 0:
+            r, c = divmod(i, C)
+            near_border = r < 3 or c < 3 or r >= R - 3 or c >= C - 3
+            mouth = 'edge' if near_border else 'water'
+            break
+        own = acc[i] + off
+        other = acc[d] - acc[i] - 1
+        L += _step_m(G, i, d); path.append(d)
+        if other > own:
+            mouth = 'confluence'; break
+        i = d
+    return L, path, mouth
+
+
+def _line_wgs(G, cells, maxpts=3000):
+    if len(cells) < 2:
+        return None
+    g = ogr.Geometry(ogr.wkbLineString)
+    for i in cells:
+        x, y = G.xy(*divmod(i, G.cols)); g.AddPoint_2D(x, y)
+    g = g.SimplifyPreserveTopology(G.res * 0.7)
+    g.Transform(G.to_w)
+    return json.loads(g.ExportToJson(['COORDINATE_PRECISION=6']))
+
+
 def mode_watershed(p):
     G = Grid(p, int(p.get('max_cells') or 600_000), min_res=5.0)
     down, order = _flow_cached(G, p)
     acc = _acc(down, order)
-    lng, lat = p['point']
-    x, y, _ = G.to_m.TransformPoint(lng, lat)
-    c0 = int((x - G.gt[0]) / G.gt[1]); r0 = int((y - G.gt[3]) / G.gt[5])
-    if not (0 <= r0 < G.rows and 0 <= c0 < G.cols):
-        raise SystemExit('ERROR: точка вне области расчёта')
-    # притягиваем к ячейке с наибольшим водосбором в радиусе snap_m (точка «на тальвеге»):
-    # щелчок чуть в стороне от ручья иначе даёт водосбор одного склона. snap_m = 0 — без притягивания
-    snap_m = float(p.get('snap_m', 50) or 0)
-    best = r0 * G.cols + c0
-    if snap_m > 0:
-        rad = max(1, int(round(snap_m / G.res)))
+    cell = G.res ** 2 / 1e6
+    line = p.get('line')
+    alt = None
+    if line:
+        # створ линией: водосбор всех русел и проток, пересекающих линию
+        seeds = _cells_line(G, line)
+        if not seeds:
+            raise SystemExit('ERROR: линия створа вне области расчёта')
+        best = max(seeds, key=lambda i: acc[i])
+        x, y = G.xy(*divmod(best, G.cols)); snap_m = 0
+        # русла и протоки на линии: пики водосбора вдоль линии не меньше 5 % от главного и 0,1 км²,
+        # дальше 50 м друг от друга (мелкие ложбинки на склонах не считаются)
+        prof = [acc[i] for i in seeds]
+        thr = max(0.1 / cell, 0.05 * max(prof)); gap = max(2, int(50 / (G.res / 2)))
+        peaks = [k for k in range(len(prof)) if prof[k] >= thr and (k == 0 or prof[k] >= prof[k - 1]) and (k == len(prof) - 1 or prof[k] > prof[k + 1])]
+        channels, last = 0, -10 ** 9
+        for k in peaks:
+            if k - last >= gap: channels += 1; last = k
+    else:
+        lng, lat = p['point']
+        r0, c0, x, y = _cell_of(G, lng, lat)
+        if not (0 <= r0 < G.rows and 0 <= c0 < G.cols):
+            raise SystemExit('ERROR: точка вне области расчёта')
+        # притягиваем к ячейке с наибольшим водосбором в радиусе snap_m (точка «на тальвеге»):
+        # щелчок чуть в стороне от ручья иначе даёт водосбор одного склона. snap_m = 0 — без притягивания
+        snap_m = float(p.get('snap_m', 50) or 0)
+        best = r0 * G.cols + c0
+
+        def biggest(rad_m):
+            b = r0 * G.cols + c0
+            rad = max(1, int(round(rad_m / G.res)))
+            for r in range(max(0, r0 - rad), min(G.rows, r0 + rad + 1)):
+                for c in range(max(0, c0 - rad), min(G.cols, c0 + rad + 1)):
+                    if ((r - r0) ** 2 + (c - c0) ** 2) * G.res ** 2 > rad_m ** 2:
+                        continue
+                    i = r * G.cols + c
+                    if acc[i] > acc[b]:
+                        b = i
+            return b
+        if snap_m > 0:
+            best = biggest(snap_m)
+        # рядом русло с водосбором в десятки раз больше — точка, похоже, на склоне: предложить
+        # БЛИЖАЙШЕЕ место этого русла (а не самое нижнее по течению в радиусе)
+        rm = max(300.0, 4 * G.res); rad = int(math.ceil(rm / G.res)); need = max(1.0 / cell, 20 * acc[best]); ai, dbest = -1, 1e18
         for r in range(max(0, r0 - rad), min(G.rows, r0 + rad + 1)):
             for c in range(max(0, c0 - rad), min(G.cols, c0 + rad + 1)):
-                if ((r - r0) ** 2 + (c - c0) ** 2) * G.res ** 2 > snap_m ** 2:
-                    continue
-                i = r * G.cols + c
-                if acc[i] > acc[best]:
-                    best = i
-    up = bytearray(len(down)); up[best] = 1
+                dd = ((r - r0) ** 2 + (c - c0) ** 2) * G.res ** 2
+                if dd <= rm * rm and dd < dbest and acc[r * G.cols + c] >= need:
+                    ai, dbest = r * G.cols + c, dd
+        if ai >= 0:
+            ax, ay = G.xy(*divmod(ai, G.cols))
+            alt = {'area_km2': round(acc[ai] * cell, 3), 'dist_m': round(float(math.hypot(ax - x, ay - y)), 0), 'outlet': G.to_wgs(ax, ay)}
+        seeds, channels = [best], None
+    up = bytearray(len(down))
+    for s in seeds:
+        up[s] = 1
     for i in order:
         d = down[i]
         if d >= 0 and up[d]:
@@ -336,10 +455,50 @@ def mode_watershed(p):
     polys = G.polygons(mask, lambda dn, g: {'name': 'Водосбор'}, min_area=G.res ** 2 * 4, simplify=G.res)
     area = float(mask.sum()) * G.res ** 2
     br, bc = divmod(best, G.cols)
-    return {'polygon': {'type': 'FeatureCollection', 'features': polys}, 'outlet': G.to_wgs(*G.xy(br, bc)),
-            'stats': {'res': G.res, 'area_km2': round(area / 1e6, 4), 'outlet_h': round(float(G.dem[br, bc]), 2),
-                      'snap_m': snap_m, 'shift_m': round(float(np.hypot(*(np.array(G.xy(br, bc)) - np.array([x, y])))), 1),
-                      'max_h': round(float(G.dem[mask].max()), 2) if mask.any() else None}}
+    # длина реки до створа — главное русло от выхода вверх; путь вниз до устья (в пределах области)
+    Lup, upc = _main_stream(G, down, acc, best)
+    Ldn, dnc, mouth = _downstream(G, down, acc, best)
+    st = {'res': G.res, 'area_km2': round(area / 1e6, 4), 'outlet_h': round(float(G.dem[br, bc]), 2),
+          'snap_m': snap_m, 'shift_m': round(float(np.hypot(*(np.array(G.xy(br, bc)) - np.array([x, y])))), 1),
+          'max_h': round(float(G.dem[mask].max()), 2) if mask.any() else None,
+          'L_km': round(Lup / 1000, 3), 'down_km': round(Ldn / 1000, 3), 'mouth': mouth}
+    if line:
+        st.update({'how': 'line', 'channels': channels})
+    out = {'polygon': {'type': 'FeatureCollection', 'features': polys}, 'outlet': G.to_wgs(*G.xy(br, bc)), 'stats': st,
+           'main_line': _line_wgs(G, upc), 'down_line': _line_wgs(G, dnc)}
+    if dnc:
+        out['down_end'] = G.to_wgs(*G.xy(*divmod(dnc[-1], G.cols)))
+        if len(dnc) >= 2:
+            out['down_dir'] = G.to_wgs(*G.xy(*divmod(dnc[max(0, len(dnc) - 6)], G.cols)))
+    if alt:
+        out['alt'] = alt
+    return out
+
+
+def mode_downstream(p):
+    """продолжение реки вниз по течению от точки (конец прошлого участка) до устья; area_km2 — водосбор нашей
+    реки в этой точке (чтобы впадение в более крупный водоток определялось верно)."""
+    G = Grid(p, int(p.get('max_cells') or 600_000), min_res=5.0)
+    down, order = _flow_cached(G, p)
+    acc = _acc(down, order)
+    cell = G.res ** 2 / 1e6
+    lng, lat = p['point']
+    r0, c0, x, y = _cell_of(G, lng, lat)
+    if not (0 <= r0 < G.rows and 0 <= c0 < G.cols):
+        raise SystemExit('ERROR: точка вне области расчёта')
+    best, rad = r0 * G.cols + c0, max(1, int(round(float(p.get('snap_m') or 150) / G.res)))
+    for r in range(max(0, r0 - rad), min(G.rows, r0 + rad + 1)):
+        for c in range(max(0, c0 - rad), min(G.cols, c0 + rad + 1)):
+            i = r * G.cols + c
+            if acc[i] > acc[best]:
+                best = i
+    off = max(0, int(float(p.get('area_km2') or 0) / cell) - acc[best])
+    L, path, mouth = _downstream(G, down, acc, best, off)
+    out = {'stats': {'res': G.res, 'down_km': round(L / 1000, 3), 'mouth': mouth}, 'down_line': _line_wgs(G, path)}
+    out['down_end'] = G.to_wgs(*G.xy(*divmod(path[-1], G.cols)))
+    if len(path) >= 2:
+        out['down_dir'] = G.to_wgs(*G.xy(*divmod(path[max(0, len(path) - 6)], G.cols)))
+    return out
 
 
 def _sample_wgs(path, pts, win=0):
@@ -492,7 +651,7 @@ def mode_contours(p):
 
 def main(pf):
     p = json.load(open(pf, encoding='utf-8'))
-    fn = {'slope': mode_slope, 'aspect': mode_aspect, 'flow': mode_flow, 'watershed': mode_watershed, 'compare': mode_compare, 'contours': mode_contours}.get(p.get('mode'))
+    fn = {'slope': mode_slope, 'aspect': mode_aspect, 'flow': mode_flow, 'watershed': mode_watershed, 'downstream': mode_downstream, 'compare': mode_compare, 'contours': mode_contours}.get(p.get('mode'))
     if not fn:
         raise SystemExit('ERROR: неизвестный режим')
     r = fn(p)

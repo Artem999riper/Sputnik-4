@@ -105,13 +105,14 @@ function hyOpen(id, step) {
   if (HY._basinTarget && HY._basinTarget !== id) HY._basinTarget = null;   // «Водосбор точки» был открыт для другого водотока
   HY.card = id; HY.sel = id; HY.bsel = id;
   HY.step = step || HY_STEPS.find(([k]) => !['done', 'skip'].includes(hyStepState(r, k)))?.[0] || 'scour';
+  if (HY.step !== 'flow' || HY.basinShow !== id) HY.basinShow = null;   // водосбор — только на шаге «Расходы» своего водотока
   if (document.querySelector('.nt.on')?.dataset.v !== 'hydro') switchView('hydro');
   hyRender();
   if (r.lat != null) try { map.panTo([r.lat, r.lng]); } catch (e) {}
 }
 function hyEdit(id) { if (id) hyOpen(id); else hyAddMode(true); }
-function hyClose() { HY.card = null; hyRender(); }
-function hyGo(k) { HY.step = k; hyRender(); const b = document.querySelector('#hydro-page .hyp-body'); if (b) b.scrollTop = 0; }
+function hyClose() { HY.card = null; HY.basinShow = null; hyRender(); }
+function hyGo(k) { HY.step = k; if (k !== 'flow') HY.basinShow = null; hyRender(); const b = document.querySelector('#hydro-page .hyp-body'); if (b) b.scrollTop = 0; }
 function hyCardHtml(r) {
   const i = HY_STEPS.findIndex(([k]) => k === HY.step), step = HY_STEPS[i] || HY_STEPS[0];
   const nav = HY_STEPS.map(([k, ic, t]) => { const s = hyStepState(r, k); return `<button class="hyp-step ${k === step[0] ? 'on' : ''} ${s}" onclick="hyGo('${k}')" title="${escAttr(t + ': ' + hyStepWhy(r, k, s))}"><span class="hyp-si">${HY_ST_ICON[s] || ic}</span>${t}</button>`; }).join('');
@@ -185,8 +186,12 @@ function hyStepFlow(r) {
   const d = r.data || {}, q = d.qmax || {}, res = hyQmaxOf(r), manual = ['manual', 'import'].includes((d.src || {}).Q);
   const inp = (k, l, ph) => `<div class="fg"><label>${l}</label><input value="${escAttr(q[k] ?? '')}" placeholder="${ph}" onchange="hyQSetF(${jsq(r.id)},'${k}',this.value)"></div>`;
   return hyHelp('Расходы воды 1–10 % обеспеченности считаются по площади водосбора (' + HYDRO_QDOC + '). Площадь — <b>📡 по рельефу</b> от точки створа или введите. Если расходы уже посчитаны в другой программе — введите их вручную.') + `
-    <div class="fg"><label>Площадь водосбора, км²${(q.src || {}).A === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : (q.src || {}).A === 'flowest' ? ' <span class="hy-src" title="Найдено поиском на трассе: площадь в полосе расчёта, обычно занижена — уточните «📡 По рельефу»">≈ оценка по линиям стока</span>' : ''}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.A ?? '')}" onchange="hyQSetF(${jsq(r.id)},'A',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hyBasin(${jsq(r.id)})">📡 По рельефу</button></div></div>
+    <div class="fg"><label>Площадь водосбора, км²${(q.src || {}).A === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : (q.src || {}).A === 'flowest' ? ' <span class="hy-src" title="Найдено поиском на трассе: площадь в полосе расчёта, обычно занижена — уточните «📡 По рельефу»">≈ оценка по линиям стока</span>' : ''}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.A ?? '')}" onchange="hyQSetF(${jsq(r.id)},'A',this.value)" style="flex:1"><button class="btn bs bsm" onclick="hyBasin(${jsq(r.id)})" title="Водосбор точки: щелчок по карте в месте створа">📡 По рельефу</button><button class="btn bs bsm" onclick="hyBasinLine(${jsq(r.id)})" title="Водосбор через всю линию створа — все русла и протоки, которые она пересекает${d.section_line ? ' (линия поперечника)' : ''}">〰 По линии створа</button></div></div>
     ${hyBasinBlock(r)}
+    ${(() => { const qs = q.src || {}, tg = k => (qs[k] === 'sputnik' ? ' <span class="hy-src">📡 по рельефу</span>' : qs[k] === 'osm' ? ' <span class="hy-src">🗺 OpenStreetMap</span>' : '');
+      return `<div class="hy-grid"><div class="fg"><label title="От истока до расчётного створа — по главному руслу (вверх по наибольшему притоку)">Длина реки до створа, км${tg('L')}</label><input value="${escAttr(q.L ?? '')}" placeholder="считается с водосбором" onchange="hyQSetF(${jsq(r.id)},'L',this.value)"></div>
+        <div class="fg"><label title="От истока до устья: OpenStreetMap по названию реки (сумма линий), иначе по рельефу — до впадения в более крупный водоток">Общая длина реки, км${tg('Ltot')}</label><div style="display:flex;gap:4px"><input value="${escAttr(q.Ltot != null ? (q.Ltot_ge ? '≥ ' : '') + q.Ltot : '')}" onchange="hyQSetF(${jsq(r.id)},'Ltot',String(this.value).replace(/^\s*≥\s*/,''))" style="flex:1"><button class="btn bs bsm" onclick="hyRiverTotal(${jsq(r.id)})" title="OpenStreetMap по названию; без названия — по рельефу вниз по течению до устья (дозагружает рельеф, дольше)">📡</button></div>
+          <div class="vl-hint" id="hy-ltot-st" style="margin-top:2px">${q.Ltot != null && q.Ltot_note ? esc(q.Ltot_note) : ''}${q.Ltot_ge ? ' — устье дальше области расчёта; «📡» — досчитать вниз по течению' : ''}</div></div></div>`; })()}
     <details class="hyp-det"><summary>Поправки (озёра, болота, леса, KCv)</summary><div class="hy-grid3">${inp('KCv', 'KCv', res.ok ? String(res.KCv) : 'авто')}${inp('fo', 'Озёрность fо, %', '0')}${inp('fb', 'Заболоченность fб, %', '0')}${inp('fl', 'Лесистость fл, %', '0')}${inp('do', 'δо', '1')}${inp('db', 'δб', '1')}${inp('dl', 'δл', '1')}</div></details>
     ${manual ? `<div class="hyp-ok">✏️ Расходы введены вручную: <a href="#" onclick="hyQToHyd(${jsq(r.id)},true);return false">считать по площади</a></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${HY_P.map(p => `<label class="hy-q">Q${p}, м³/с<input value="${escAttr((d.Q || {})[p] ?? '')}" onchange="hyQSet('${p}',this.value)"></label>`).join('')}</div>`
@@ -199,6 +204,8 @@ function hyBasinBlock(r) {
   const q = (r.data || {}).qmax || {}, st = q.basin_stats; if (!q.basin || !st) return '';
   return `<div class="hyp-basin"><div><b>🏞 Водосбор по рельефу: ${String(st.area_km2).replace('.', ',')} км²</b> <span class="hyn-note">(${(st.area_km2 * 100).toFixed(1).replace('.', ',')} га)</span></div>
     <div class="hyn-note">отметка в створе ${hyF(st.outlet_h)} м · наивысшая точка ${hyF(st.max_h)} м${st.shift_m > (st.res || 0) ? ` · створ притянут к руслу на ${Math.round(st.shift_m)} м` : ''} · сетка ${st.res} м${st.how === 'auto' ? ` · область определена автоматически (${st.km} × ${st.km} км)` : st.how === 'area' ? ' · заданная область' : ''}${st.at ? ' · ' + st.at.split('-').reverse().join('.') : ''}</div>
+    ${st.how === 'line' ? `<div class="hyn-note">〰 через линию створа${st.channels > 1 ? ` — её пересекают потоков: ${st.channels} (русла, протоки, ложбины)` : ''}</div>` : ''}${st.L_km != null ? `<div class="hyn-note">главное русло до створа ${String(st.L_km).replace('.', ',')} км (синим на карте)</div>` : ''}
+    ${st.slope_alt ? `<div class="hy-wl">Точка на склоне: в ${Math.round(st.slope_alt.dist_m)} м русло с водосбором ≈ ${hyF(st.slope_alt.area_km2, 2)} км² — оставлен водосбор точки. Нужна река — <a href="#" onclick="hyBasin(${jsq(r.id)});return false">пересчитайте</a>.</div>` : ''}
     ${st.edge ? '<div class="hy-wl">Водосбор упёрся в край области поиска — площадь может быть больше. Пересчитайте с бо́льшей областью.</div>' : ''}
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button class="btn bs bxs" onclick="hyBasinShow(${jsq(r.id)})">👁 На карте</button><button class="btn bs bxs" onclick="hyBasinSaveLayer(${jsq(r.id)})">💾 Сохранить слоем</button><button class="btn bs bxs" onclick="hyBasinExport(${jsq(r.id)})">📤 KML / DXF…</button><button class="btn bs bxs" onclick="hyBasinDel(${jsq(r.id)})" title="Удалить посчитанный водосбор">🗑 Удалить</button></div></div>`;
 }

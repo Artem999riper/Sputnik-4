@@ -461,3 +461,25 @@ test('анализ рельефа: водосбор до 20 000 км², укло
   const w = await post({ mode: 'watershed', bbox: bb(1.6), point: [71, 66.5] });   // ~30 000 км²
   assert.ok(w.s === 400 && /20\s000/.test(w.j.error), 'водосбор больше 20 000 — нельзя: ' + w.j.error);
 });
+
+test('водосбор по рельефу: склон → «рядом русло», створ линией, длина до створа, устье', () => {
+  const { execFileSync } = require('child_process'), path = require('path');
+  let py = null; for (const c of ['python3.12', 'python3']) { try { execFileSync(c, ['-c', 'from osgeo import gdal; import numpy'], { stdio: 'ignore' }); py = c; break; } catch (e) {} }
+  if (!py) return;
+  const r = JSON.parse(execFileSync(py, [path.join(__dirname, 'hydro_basin.py')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 180000 }).trim().split(/\r?\n/).filter(l => /^\{/.test(l)).pop());
+  assert.ok(r.slope_km2 < 0.05 && r.alt && r.alt.area_km2 > 1 && r.alt.dist_m < 150, 'точка на склоне — маленький водосбор и рядом русло: ' + JSON.stringify(r.alt));
+  assert.ok(Math.abs(r.alt.area_km2 - r.on_km2) / r.on_km2 < 0.1, 'предложено ближайшее место русла, не ниже по течению');
+  assert.strictEqual(r.on_alt, null, 'точка на русле — без предложения');
+  assert.ok(r.channels === 2 && r.line_km2 >= (r.on_km2 + r.east_km2) * 0.95, 'линия створа через два русла — сумма водосборов: ' + JSON.stringify([r.line_km2, r.on_km2, r.east_km2]));
+  assert.ok(r.L_km > 1.0 && r.L_km < 1.45 && r.main_line, 'длина главного русла до створа ~1,2–1,4 км: ' + r.L_km);
+  assert.ok(r.mouth === 'confluence' && r.down_km > 0.15 && r.down_km < 0.45, 'приток — до впадения в главную реку: ' + r.down_km);
+  assert.strictEqual(r.on_mouth, 'edge', 'главная река выходит за край области — устье дальше');
+});
+
+test('общая длина реки по OSM: без названия — 400, без сети — понятная ошибка', async () => {
+  assert.strictEqual((await S.api('POST', '/api/hydro/river-length', { lat: 66, lng: 70 })).status, 400);
+  const r = await S.api('POST', '/api/hydro/river-length', { name: 'Неяха', lat: 66.5, lng: 72.1 });
+  assert.ok([200, 404, 503].includes(r.status), 'ответ: ' + r.status);
+  if (r.status !== 200) assert.ok(/OpenStreetMap/.test(r.body.error), 'текст ошибки: ' + r.body.error);
+  else assert.ok(r.body.km > 0);
+});

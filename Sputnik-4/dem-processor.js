@@ -1760,7 +1760,7 @@ async function _ensureGeoidGrids() {
 // размер ячейки, на которой считает terrain_analysis.py (Grid: max_cells, min_res) — рельеф качается не мельче половины его
 function analysisRes(mode, bbox) {
   const lat = (bbox.minLat + bbox.maxLat) / 2, m2 = (bbox.maxLat - bbox.minLat) * 110540 * (bbox.maxLng - bbox.minLng) * 111320 * Math.cos(lat * Math.PI / 180);
-  const P = { watershed: [600000, 5], flow: [600000, 5] }[mode];
+  const P = { watershed: [600000, 5], flow: [600000, 5], downstream: [600000, 5] }[mode];
   if (!P) return 0;   // уклоны, горизонтали, сравнение — полный 2 м
   const r = Math.max(P[1], Math.sqrt(Math.max(m2, 1) / P[0]));
   return r / 2 >= 3 ? Math.round(r / 2) : 0;

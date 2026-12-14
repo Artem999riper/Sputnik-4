@@ -49,8 +49,9 @@ function hyChapterBody(o) {
   if (A.some(Number.isFinite)) h += _hyP(`Площади водосборов в створах пересечений составляют ${_hyRange(A, 2, 'км²')}. Площади определены по цифровой модели рельефа ArcticDEM${rows.some(r => (((r.data || {}).qmax || {}).src || {}).A === 'flowest') ? ' (для части водотоков — оценочно, по линиям стока)' : ''}.`);
   if (has('list')) {
     h += T('Перечень пересекаемых водных объектов');
-    const L = []; hyOrdered(hyOutRows()).forEach(g => { if (g.route && routes.length > 1) L.push({ group: g.route }); g.items.forEach((r, i) => { const s = hyScourOf(r), hy = hyHydOf(r), q = hyQmaxOf(r); L.push([String(L.filter(Array.isArray).length + 1), r.num || '', r.name || '', r.kind || '', r.pk || '', _hyRu(hyN(((r.data || {}).qmax || {}).A), 2), q.ok ? _hyRu(q.Q['1%'], 2) : '', hy && hy.ok && hy.levels['1%'] ? _hyRu(hy.levels['1%'].H, 2) : '', s.ok ? _hyRu(s.hr, 2) : '']); }); });
-    h += _hyChTable(['№', 'Створ', 'Водный объект', 'Тип', 'ПК', 'Площадь водосбора, км²', 'Q 1 %, м³/с', 'Н 1 %, мБС', 'Глубина размыва, м'], L);
+    const withL = rows.some(r => { const q = (r.data || {}).qmax || {}; return q.L != null || q.Ltot != null; });   // длины рек — столбцами, если посчитаны
+    const L = []; hyOrdered(hyOutRows()).forEach(g => { if (g.route && routes.length > 1) L.push({ group: g.route }); g.items.forEach((r, i) => { const s = hyScourOf(r), hy = hyHydOf(r), q = hyQmaxOf(r), qq = (r.data || {}).qmax || {}; L.push([String(L.filter(Array.isArray).length + 1), r.num || '', r.name || '', r.kind || '', r.pk || '', _hyRu(hyN(qq.A), 2), ...(withL ? [_hyRu(hyN(qq.L), 1).replace('—', ''), qq.Ltot != null ? (qq.Ltot_ge ? '≥ ' : '') + _hyRu(hyN(qq.Ltot), 1) : ''] : []), q.ok ? _hyRu(q.Q['1%'], 2) : '', hy && hy.ok && hy.levels['1%'] ? _hyRu(hy.levels['1%'].H, 2) : '', s.ok ? _hyRu(s.hr, 2) : '']); }); });
+    h += _hyChTable(['№', 'Створ', 'Водный объект', 'Тип', 'ПК', 'Площадь водосбора, км²', ...(withL ? ['Длина до створа, км', 'Длина реки, км'] : []), 'Q 1 %, м³/с', 'Н 1 %, мБС', 'Глубина размыва, м'], L);
   }
   // максимальные расходы
   if (has('qmax')) {
