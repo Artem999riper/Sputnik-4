@@ -476,10 +476,18 @@ test('водосбор по рельефу: склон → «рядом русл
   assert.strictEqual(r.on_mouth, 'edge', 'главная река выходит за край области — устье дальше');
 });
 
-test('общая длина реки по OSM: без названия — 400, без сети — понятная ошибка', async () => {
-  assert.strictEqual((await S.api('POST', '/api/hydro/river-length', { lat: 66, lng: 70 })).status, 400);
-  const r = await S.api('POST', '/api/hydro/river-length', { name: 'Неяха', lat: 66.5, lng: 72.1 });
-  assert.ok([200, 404, 503].includes(r.status), 'ответ: ' + r.status);
-  if (r.status !== 200) assert.ok(/OpenStreetMap/.test(r.body.error), 'текст ошибки: ' + r.body.error);
-  else assert.ok(r.body.km > 0);
+test('линия реки: длины по линии (до створа, общая), выгрузка — граница, створ, линии реки', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js']);
+  const q = { basin: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[70, 66], [70.1, 66], [70.1, 66.1], [70, 66]]] } }] },
+    basin_main: { type: 'LineString', coordinates: [[70.05, 66.0], [70.05, 66.09]] }, basin_down: { type: 'LineString', coordinates: [[70.05, 66.0], [70.05, 65.91]] },
+    basin_stats: { area_km2: 30, outlet: [70.05, 66.0], outlet_h: 20 }, src: {} };
+  W.get('_hyRiverLens')(q);
+  assert.ok(Math.abs(q.L - 10.02) < 0.05 && Math.abs(q.Ltot - 20.04) < 0.1, 'длины по линиям ~10 и ~20 км: ' + [q.L, q.Ltot]);
+  q.src.L = 'manual'; q.L = 12; W.get('_hyRiverLens')(q);
+  assert.strictEqual(q.L, 12, 'введённая вручную длина не перетирается');
+  const f = W.get('_hyBasinFeats')({ name: 'р. Тест', num: '1', data: { qmax: q } }).feats;
+  assert.deepStrictEqual(f.map(x => x.geometry.type), ['Polygon', 'Point', 'LineString', 'LineString'], 'граница, створ, линии реки');
+  assert.ok(/исток — створ, 12 км/.test(f[2].properties.name) && /общая длина/.test(f[3].properties.name), 'длины в подписях');
+  assert.strictEqual(f[1].properties['Длина до створа, км'], 12);
 });
