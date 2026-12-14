@@ -17,7 +17,7 @@ function hySectionOf(d) {
 function hyHydOf(r) {
   const d = (r && r.data) || {}, sec = hySectionOf(d);
   if (sec.length < 3) return null;
-  return hydroManning({ section: sec, segments: d.segments || [], Q: typeof hyQForHyd === 'function' ? hyQForHyd(r) : (d.Q || {}), step: d.hyd_step }, HY.norms);
+  return hydroManning({ section: sec, segments: d.segments || [], Q: typeof hyQForHyd === 'function' ? hyQForHyd(r) : (d.Q || {}), step: d.hyd_step }, hyNormsOf(r));
 }
 // Н5% для размыва: из уровней (шаг «Уровни»), если не введён вручную / не загружен
 function hyDataForScour(r) {

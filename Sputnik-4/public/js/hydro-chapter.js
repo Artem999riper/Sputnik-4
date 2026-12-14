@@ -81,7 +81,7 @@ function hyChapterBody(o) {
   // смещение берега
   const br = rows.filter(r => (r.data || {}).bank && r.data.bank.on);
   if (has('bank') && br.length) {
-    const sh = br.map(r => hydroBankShift(r.data.bank, HY.norms)).filter(s => s.ok), L = sh.flatMap(s => s.L.map(x => x.L));
+    const sh = br.map(r => hydroBankShift(r.data.bank, hyNormsOf(r))).filter(s => s.ok), L = sh.flatMap(s => s.L.map(x => x.L));
     h += S('Плановые деформации русел');
     h += _hyP(`На ${plRu(br.length, 'пересечении', 'пересечениях', 'пересечениях')} трасса проходит через излучины с признаками плановых деформаций. Максимальное смещение берега за период прогноза определено по скорости плановых деформаций, принятой по аналогу, с учётом формы излучины и глубин; оно составляет ${_hyRange(L, 1, 'м')}.`);
     h += T(esc(hyTitle('bank'))) + _hyChTable(HY_BANK_HEAD, _hyBankRows(), 8.5) + _hyBankNotes().map(t => `<p style="font-size:10pt;margin:0">${esc(t)}</p>`).join('');

@@ -115,7 +115,9 @@ const _kmlIsVol = l => typeof volByLayer === 'function' && !!volByLayer(l.id);
 // слой заметок (map-notes.js) — во вкладке «✏️ Заметки»
 const _kmlIsNote = l => { const st = typeof kmlStyleOf === 'function' ? kmlStyleOf(l) : null; return !!(st && st.notes); };
 // обычный слой: не объекта, не объём и не заметки
-const _kmlIsPlain = l => !l.site_id && !_kmlIsVol(l) && !_kmlIsNote(l);
+// слой ИГМИ (layers-igmi.js) — во вкладке «💧 ИГМИ»: водосборы, поперечники, линии уклона, урезы…
+const _kmlIsIgmi = l => { const st = typeof kmlStyleOf === 'function' ? kmlStyleOf(l) : null; return !!(st && st.igmi); };
+const _kmlIsPlain = l => !l.site_id && !_kmlIsVol(l) && !_kmlIsNote(l) && !_kmlIsIgmi(l);
 // поиск слоя по имени (во всех вкладках панели); при поиске — по всем группам
 let _kmlQ = '';
 const kmlMatch = (...names) => !_kmlQ || names.some(n => String(n || '').toLowerCase().includes(_kmlQ));
@@ -171,6 +173,9 @@ function renderKmlPanel() {
   if (n) { const c = layers.filter(l => !l.site_id && _kmlIsVol(l)).length; n.textContent = c ? c : ''; }
   const nn = document.getElementById('kml-notes-n');
   if (nn) { const c = layers.filter(l => !l.site_id && _kmlIsNote(l) && !_kmlIsVol(l)).length; nn.textContent = c ? c : ''; }
+  const ni = document.getElementById('kml-igmi-n');
+  if (ni) { const c = layers.filter(l => !l.site_id && _kmlIsIgmi(l) && !_kmlIsVol(l)).length; ni.textContent = c ? c : ''; }
+  if (_kmlTab === 'igmi' && typeof igmiKmlRenderCats === 'function') { igmiKmlRenderCats(); igmiKmlRenderPane(); return; }
   if (_kmlTab === 'notes' && typeof mnKmlRenderCats === 'function') { mnKmlRenderCats(); mnKmlRenderPane(); return; }
   if (_kmlTab === 'vol' && typeof volKmlRenderCats === 'function') { volKmlRenderCats(); volKmlRenderPane(); return; }
   _kmlRenderCats();
@@ -790,6 +795,7 @@ function kmlLayerCtx(ev, id) {
     {i:'📦',l:(typeof volByLayer==='function'&&volByLayer(id))?'Объём объекта…':'Сделать объёмом объекта…',f:()=>volBindLayer(id)},
     {i:'🧰',l:'ГИС-операции (буфер, обрезка…)',f:()=>gisToolsOpen(id)},
     _kmlIsNote(l)?{i:'🗂',l:'Перенести в обычные слои',f:()=>mapNotesSetLayerKind(id,false)}:{i:'✏️',l:'Перенести в заметки',f:()=>mapNotesSetLayerKind(id,true)},
+    ...(typeof igmiSetLayerKind==='function'?[_kmlIsIgmi(l)?{i:'🗂',l:'Перенести из ИГМИ в обычные слои',f:()=>igmiSetLayerKind(id,false)}:{i:'💧',l:'Перенести в ИГМИ',f:()=>igmiSetLayerKind(id,true)}]:[]),
     {i:'✏️',l:'Переименовать',f:()=>kmlRenameLayer(id)},
     {i:'🔍',l:'Приблизить к слою',f:()=>kmlZoomTo(id)},
     {i:lvis(l)?'🚫':'👁',l:lvis(l)?'Скрыть':'Показать',f:()=>kmlToggleVis(id,lvis(l)?0:1)},
@@ -1642,7 +1648,7 @@ async function kmlDeleteFeature(layerId, fIdx, mode) {
 function mvfLayerChange() {
   const sel = document.getElementById('mvf-layer');
   const row = document.getElementById('mvf-newname-row');
-  if (row) row.style.display = sel && sel.value === '_new' ? '' : 'none';
+  if (row) row.style.display = sel && /^_new/.test(sel.value) ? '' : 'none';
 }
 function kmlMoveFeature(sourceLayerId, fIdx) {
   const src = layers.find(x => x.id === sourceLayerId);
@@ -2187,14 +2193,21 @@ function _pmSelSym(el) {
 }
 
 function _pmLayerSelectHtml(pfx) {
-  const globalLayers = layers.filter(l => !l.site_id);
+  const globalLayers = layers.filter(l => !l.site_id && !_kmlIsVol(l));
+  const pl = globalLayers.filter(l => !_kmlIsNote(l) && !_kmlIsIgmi(l)), ig = globalLayers.filter(_kmlIsIgmi), nt = globalLayers.filter(_kmlIsNote);
+  // открыта вкладка «💧 ИГМИ» — по умолчанию в ИГМИ (последний слой ИГМИ или новый)
+  const inIg = typeof _kmlTab !== 'undefined' && _kmlTab === 'igmi' && kmlPanelOpen, def = inIg ? (ig[0] ? ig[0].id : '_new_igmi') : '_new';
+  const o = l => `<option value="${esc(l.id)}" ${l.id === def ? 'selected' : ''}>${esc(l.name)}</option>`;
   return `<select id="${pfx}-layer" onchange="${pfx}LayerChange()"
     style="width:100%;font-size:12px;padding:5px 8px;border:1.5px solid var(--bd);
     border-radius:var(--rs);background:var(--s2)">
-    <option value="_new">— Новый слой —</option>
-    ${globalLayers.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}
+    <option value="_new" ${def === '_new' ? 'selected' : ''}>— Новый слой —</option>
+    <option value="_new_igmi" ${def === '_new_igmi' ? 'selected' : ''}>— Новый слой 💧 ИГМИ —</option>
+    ${pl.length ? `<optgroup label="🗂 Слои">${pl.map(o).join('')}</optgroup>` : ''}
+    ${ig.length ? `<optgroup label="💧 ИГМИ">${ig.map(o).join('')}</optgroup>` : ''}
+    ${nt.length ? `<optgroup label="✏️ Заметки">${nt.map(o).join('')}</optgroup>` : ''}
   </select>
-  <div id="${pfx}-newname-row" style="margin-top:5px">
+  <div id="${pfx}-newname-row" style="margin-top:5px;${/^_new/.test(def) ? '' : 'display:none'}">
     <input id="${pfx}-newname" type="text" placeholder="Мои метки"
       style="width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px;
       border:1.5px solid var(--bd);border-radius:var(--rs);background:var(--s2)">
@@ -2203,9 +2216,9 @@ function _pmLayerSelectHtml(pfx) {
 
 async function _saveMarkerPoint(lat, lng, name, layerId, newLayerName, color, sym) {
   let ll;
-  if (layerId === '_new') {
+  if (layerId === '_new' || layerId === '_new_igmi') {
     const gj = JSON.stringify({ type: 'FeatureCollection', features: [] });
-    const nm = (newLayerName || '').trim() || 'Метки';
+    const nm = (newLayerName || '').trim() || (layerId === '_new_igmi' ? 'ИГМИ' : 'Метки');
     const r = await fetch(`${API}/layers`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: nm, geojson: gj, color: color || '#e53935', symbol: sym || 'point',
         visible: 1, group_id: '', line_dash: 'solid' }) });
@@ -2213,6 +2226,7 @@ async function _saveMarkerPoint(lat, lng, name, layerId, newLayerName, color, sy
     ll = { id: j.id, name: nm, geojson: gj, color: color || '#e53935', symbol: sym || 'point',
       visible: 1, group_id: '', line_dash: 'solid', size: 1, show_labels: 0 };
     layers.unshift(ll);
+    if (layerId === '_new_igmi' && typeof kmlSaveStyle === 'function') await kmlSaveStyle(ll, { igmi: true });
   } else {
     ll = layers.find(x => x.id === layerId);
     if (!ll) { toast('Слой не найден', 'err'); return false; }
@@ -2332,14 +2346,14 @@ function _kdFinish(){
 function kdLayerChange(){
   const sel=document.getElementById('kd-layer');
   const row=document.getElementById('kd-newname-row');
-  if(row)row.style.display=sel&&sel.value==='_new'?'':'none';
+  if(row)row.style.display=sel&&/^_new/.test(sel.value)?'':'none';
 }
 // Сохраняет произвольную геометрию в слой KML (аналог _saveMarkerPoint)
 async function _saveKmlShape(geometry,name,layerId,newLayerName,color){
   let ll;
-  if(layerId==='_new'){
+  if(layerId==='_new'||layerId==='_new_igmi'){
     const gj=JSON.stringify({type:'FeatureCollection',features:[]});
-    const nm=(newLayerName||'').trim()||'Мои объекты';
+    const nm=(newLayerName||'').trim()||(layerId==='_new_igmi'?'ИГМИ':'Мои объекты');
     const r=await fetch(`${API}/layers`,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name:nm,geojson:gj,color:color||'#e53935',symbol:'point',
         visible:1,group_id:'',line_dash:'solid'})});
@@ -2347,6 +2361,7 @@ async function _saveKmlShape(geometry,name,layerId,newLayerName,color){
     ll={id:j.id,name:nm,geojson:gj,color:color||'#e53935',symbol:'point',
       visible:1,group_id:'',line_dash:'solid',size:1,show_labels:0};
     layers.unshift(ll);
+    if(layerId==='_new_igmi'&&typeof kmlSaveStyle==='function')await kmlSaveStyle(ll,{igmi:true});
   } else {
     ll=layers.find(x=>x.id===layerId);
     if(!ll){toast('Слой не найден','err');return false;}
@@ -2415,7 +2430,7 @@ function openPlaceMarkerModal(latlng) {
 function pmLayerChange() {
   const sel = document.getElementById('pm-layer');
   const row = document.getElementById('pm-newname-row');
-  if (row) row.style.display = sel && sel.value === '_new' ? '' : 'none';
+  if (row) row.style.display = sel && /^_new/.test(sel.value) ? '' : 'none';
 }
 
 // ── Метка по координатам ────────────────────────────────────
@@ -2564,7 +2579,7 @@ function cmUpdatePreview() {
 function cmLayerChange() {
   const sel = document.getElementById('cm-layer');
   const row = document.getElementById('cm-newname-row');
-  if (row) row.style.display = sel && sel.value === '_new' ? '' : 'none';
+  if (row) row.style.display = sel && /^_new/.test(sel.value) ? '' : 'none';
 }
 
 // ── Инициализация ───────────────────────────────────────────

@@ -6,8 +6,8 @@
 // ═══════════════════════════════════════════════════════════
 const HY_QF = [['A', 'A, км²', 70], ['KCv', 'KCv', 50], ['fl', 'fл, %', 45], ['fb', 'fб, %', 45], ['fo', 'fо, %', 45], ['dl', 'δл', 42], ['db', 'δб', 42], ['do', 'δо', 42]];
 const hyIsLog = r => r.kind === 'ложбина';
-function hyQmaxOf(r) { return hydroQmax((r.data || {}).qmax || {}, HY.norms); }
-function hyQminOf(r) { return hydroQmin((r.data || {}).qmax || {}, HY.norms); }
+function hyQmaxOf(r) { return hydroQmax((r.data || {}).qmax || {}, hyNormsOf(r)); }
+function hyQminOf(r) { return hydroQmin((r.data || {}).qmax || {}, hyNormsOf(r)); }
 // Q для гидравлики: из расчёта, если выбран источник «расчёт»
 function hyQForHyd(r) {
   const d = r.data || {}, s = (d.src || {}).Q;
@@ -87,8 +87,8 @@ function _hyBasinChoose(id, pt) {
     <div class="fg"><label>Притянуть точку к руслу</label><select id="hy-bs-snap">${[[0, 'нет — ровно в точке'], [50, 'до 50 м'], [100, 'до 100 м'], [200, 'до 200 м']].map(([v, t]) => `<option value="${v}" ${(o.snap ?? 50) == v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <div class="vl-hint">Если точка чуть в стороне от русла, водосбор выйдет крошечным (только склон). Притягивание ищет рядом место с наибольшим стоком.</div></div>
     <div class="hy-bs-ch">
-      <button class="hy-bs-big" id="hy-bs-auto" onclick="_hyBasinAuto()"><b>🔎 Определить автоматически</b><span>Считаю в области вокруг точки и увеличиваю её, пока весь бассейн не поместится (до 38 × 38 км).</span></button>
-      <div class="hy-bs-big hy-bs-man"><b>▭ Задать область вручную</b><span>Нарисуйте область, внутри которой лежит весь бассейн.</span>
+      <button class="hy-bs-big" id="hy-bs-auto" onclick="_hyBasinAuto()"><b>🔎 Определить автоматически</b><span>Считаю в области вокруг точки и увеличиваю её, пока весь бассейн не поместится (до 128 × 128 км; чем больше область, тем грубее сетка рельефа — до ~80 м).</span></button>
+      <div class="hy-bs-big hy-bs-man"><b>▭ Задать область вручную</b><span>Нарисуйте область, внутри которой лежит весь бассейн (до 20 000 км²).</span>
         <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button class="btn bs bxs" onclick="_hyBasinArea('rect')">▭ Прямоугольник</button><button class="btn bs bxs" onclick="_hyBasinArea('polygon')">⬠ Полигон</button><button class="btn bs bxs" onclick="_hyBasinArea('kml')">📂 Контур слоя</button></div></div>
     </div>
     <div id="hy-bs-st" class="hyp-ok" style="min-height:18px"></div></div>`,
@@ -143,7 +143,7 @@ function hyProgHtml(P) {
     <div class="hy-prog-t">${esc(P.text || '')}</div>
     <div class="vl-hint">${dl ? 'Сервер скачивает рельеф из интернета (ArcticDEM). Большая область может грузиться несколько минут — это нормально, окно можно не трогать. ' : ''}${quiet > 15000 ? `Сервер работает, новых сообщений ${mmss(quiet)} — ${dl ? 'идёт скачивание' : 'идёт расчёт'}, ждите. ` : ''}<a href="#" onclick="HY._bsAc&&HY._bsAc.abort();return false">Отменить</a></div></div>`;
 }
-const HY_BS_SIZES = [4, 8, 16, 32, 38];   // км; 38 × 38 ≈ 1450 км² — предел сервера 1500 км²
+const HY_BS_SIZES = [4, 8, 16, 32, 64, 128];   // км; 128 × 128 ≈ 16 400 км² — предел сервера для водосбора 20 000 км² (сетка грубее: ~80 м)
 // расчёт: area=null — автоматически (растущая область), иначе {bbox, clip}
 async function _hyBasinCalc(c, area) {
   const r = HY.rows.find(x => x.id === c.id); if (!r) return;
@@ -180,7 +180,7 @@ async function _hyBasinCalc(c, area) {
   q.basin = res.polygon;
   q.basin_stats = { area_km2: A, point: c.pt, outlet: res.outlet, outlet_h: S.outlet_h, max_h: S.max_h, shift_m: S.shift_m, res: S.res, snap: c.snap, edge: !!edge, how: area ? 'area' : 'auto', km: area ? null : km, at: localDay() };
   _hyBasinClose();
-  await hySaveData(r, `🏞 Водосбор: ${A} км²${edge ? (area ? ' — упирается в край заданной области: площадь может быть больше' : ' — бассейн больше 38 × 38 км: задайте область вручную или введите площадь') : ''}`);
+  await hySaveData(r, `🏞 Водосбор: ${A} км²${edge ? (area ? ' — упирается в край заданной области: площадь может быть больше' : ' — бассейн больше 128 × 128 км: задайте область вручную или введите площадь') : ''}`);
   hyBasinShow(r.id);
 }
 // результат «Водосбора точки» из окна «Анализ рельефа» (если его открыли для водотока) → в водоток
@@ -226,9 +226,11 @@ async function hyBasinSaveLayer(id) {
   const { feats, nm } = _hyBasinFeats(r), name = (prompt('Название слоя:', nm) || '').trim(); if (!name) return;
   const resp = await fetch(`${API}/layers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, color: '#0369a1', geojson: JSON.stringify({ type: 'FeatureCollection', features: feats }) }) });
   if (!resp.ok) return;
+  const nid = ((await resp.json().catch(() => ({}))) || {}).id;
   layers = asArr(await fetch(`${API}/layers`).then(x => x.json()).catch(() => layers), layers);
+  if (typeof igmiMark === 'function') await igmiMark(nid);   // водосбор — во вкладку «💧 ИГМИ» панели слоёв
   try { renderLP(); renderLayerGroups(); } catch (e) {}
-  toast(`💾 Слой «${name}» создан`, 'ok');
+  toast(`💾 Слой «${name}» создан (Слои → 💧 ИГМИ)`, 'ok');
 }
 function hyBasinExport(id) {
   const r = HY.rows.find(x => x.id === id); if (!r || !(r.data.qmax || {}).basin) return;
@@ -246,7 +248,7 @@ async function hyExportQ(which, fmt) {
     title = hyTitle(isD ? 'qmaxD' : 'qmaxG');
     head = ['№ пп.', '№ створа', ...(isD ? ['ПК'] : []), 'Название водного объекта', 'Площадь водосбора, км²', 'fл,%', 'fб,%', 'fо,%', 'h0, мм', 'К₀', 'Сv', 'Cs/Cv', 'KCv', 'δл', 'δб', 'δо', ...HYDRO_QMAX_P.map(p => `Q ${p}, м³/с`)];
     let n = 0;
-    const one = r => { const q = (r.data || {}).qmax || {}, s = hyQmaxOf(r); return [String(++n), r.num || '-', ...(isD ? [r.pk || ''] : []), r.name || '', f(q.A), f(q.fl ?? 0), f(q.fb ?? 0), f(q.fo ?? 0), f(N.h0.value), f(N.K0.value), f(N.Cv.value), f(N.CsCv.value), s.ok ? hyF(s.KCv) : '', f(q.dl ?? 1), f(q.db ?? 1), f(q.do ?? 1), ...HYDRO_QMAX_P.map(p => (s.ok ? String(s.Q[p]) : ''))]; };
+    const one = r => { const q = (r.data || {}).qmax || {}, s = hyQmaxOf(r), N = hyNormsOf(r).qmax; return [String(++n), r.num || '-', ...(isD ? [r.pk || ''] : []), r.name || '', f(q.A), f(q.fl ?? 0), f(q.fb ?? 0), f(q.fo ?? 0), f(N.h0.value), f(N.K0.value), f(N.Cv.value), f(N.CsCv.value), s.ok ? hyF(s.KCv) : '', f(q.dl ?? 1), f(q.db ?? 1), f(q.do ?? 1), ...HYDRO_QMAX_P.map(p => (s.ok ? String(s.Q[p]) : ''))]; };
     if (isD) hyOrdered().forEach(g => { const it = g.items.filter(hyIsLog); if (!it.length) return; if (g.route) rows.push({ group: g.route }); it.forEach(r => rows.push(one(r))); });
     else hyQUnique(r => !hyIsLog(r)).forEach(r => rows.push(one(r)));
     widths = head.map((h, i) => (i === (isD ? 3 : 2) ? 14 : i < 2 ? 4 : 5));

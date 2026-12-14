@@ -1444,7 +1444,10 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
       return res.status(400).json({ error: 'Не указана область расчёта' });
     const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
     const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
-    if (km2 > 1500) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — не больше 1500 км²` });
+    // водосбор и линии стока считаются на сетке ≤ 600 тыс. ячеек (рельеф грубее с ростом области — analysisRes),
+    // поэтому область у них до 20 000 км²; уклоны, горизонтали, сравнение — по 2 м, до 1500 км²
+    const KM2_MAX = ['watershed', 'flow'].includes(b.mode) ? 20000 : 1500;
+    if (km2 > KM2_MAX) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — не больше ${KM2_MAX.toLocaleString('ru-RU')} км²` });
     if (b.mode === 'watershed' && !(Array.isArray(b.point) && b.point.length === 2)) return res.status(400).json({ error: 'Укажите точку на карте' });
     try {
       res.json(await demProcessor.terrainAnalysis({ mode: b.mode, bbox, clip: b.clip && b.clip.type === 'Polygon' ? b.clip : null,

@@ -8,14 +8,14 @@ const HY_SIDES = ['Оба', 'Левый', 'Правый'];
 function hyBankOf(r) {
   const b = (r.data || {}).bank;
   if (!b || !b.on) return null;
-  return hydroBankShift(b, HY.norms);
+  return hydroBankShift(b, hyNormsOf(r));
 }
 function hyBankMain(r, inCard) {
-  const b = Object.assign({ on: false, side: 'Оба' }, (r.data || {}).bank), src = b.src || {}, N = HY.norms.bank;
+  const b = Object.assign({ on: false, side: 'Оба' }, (r.data || {}).bank), src = b.src || {}, N = hyNormsOf(r).bank;
   const head = (inCard ? '' : `<div class="hy-h2">${r.num ? 'Створ ' + esc(r.num) + ' — ' : ''}${esc(r.name || '')}</div>`) + `
     <label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:600;font-size:13px;margin-bottom:8px"><input type="checkbox" ${b.on ? 'checked' : ''} onchange="hyBankSet('on',this.checked)"> Считать смещение берега для этого водотока</label>`;
   if (!b.on) return head + '<div class="vl-hint">Обычно — только для створов, где при обследовании отмечены признаки плановых деформаций (излучины, подмыв берегов). Для остальных линия максимального смещения берега проводится до характерных форм рельефа.</div>';
-  const res = hydroBankShift(b, HY.norms), a0 = res.a0;
+  const res = hydroBankShift(b, hyNormsOf(r)), a0 = res.a0;
   const inp = (k, l, u, o = {}) => `<div class="fg"><label>${l}${u ? ', ' + u : ''}${src[k] === 'sputnik' ? ' <span class="hy-src">📡 Спутник</span>' : ''}</label><input value="${escAttr(b[k] ?? '')}" ${o.ph ? `placeholder="${escAttr(o.ph)}"` : ''} onchange="hyBankSet('${k}',this.value)"></div>`;
   const Lmax = res.ok ? Math.max(...res.L.map(x => x.L)) : null;
   return head + `<div class="hy-box"><div class="hy-bt" style="display:flex;align-items:center">Излучина<span style="flex:1"></span>
@@ -116,7 +116,7 @@ function _hyBankRows() {
   const N = HY.norms.bank, sup = ['¹', '²', '³', '⁴', '⁵'], rows = [];
   hyOrdered().forEach(g => g.items.forEach(r => {
     const b = (r.data || {}).bank; if (!b || !b.on) return;
-    const s = hydroBankShift(b, HY.norms), nm = `${r.name || ''}${r.num ? ` (створ-${r.num})` : ''}`;
+    const s = hydroBankShift(b, hyNormsOf(r)), nm = `${r.name || ''}${r.num ? ` (створ-${r.num})` : ''}`;
     (s.ok ? s.L : N.periods.value.map(T => ({ T, L: null }))).forEach((x, i) => rows.push([nm, String(b.a1 ?? ''), String(b.a2 ?? ''), String(s.a0 ?? ''), s.k != null ? String(s.k) : '', hyF(b.Hmax), hyF(b.Hpl), hyF(b.H, 1), hyF(b.Cmax, 1), b.analog || '', x.L != null ? hyF(x.L, 1) + (sup[i] || '') : '', b.side || 'Оба']));
   }));
   return rows;
@@ -144,7 +144,7 @@ async function hyExportBank(fmt) {
 async function hyExportBankText() {
   if (!(await hyReadyGate('bank', 'Абзацы будут только для готовых.'))) return;
   const ps = [];
-  hyOrdered().forEach(g => g.items.forEach(r => { const b = (r.data || {}).bank; if (!b || !b.on) return; const s = hydroBankShift(b, HY.norms); ps.push(b.text || hyBankText(r, s, s.ok ? Math.max(...s.L.map(x => x.L)) : null)); }));
+  hyOrdered().forEach(g => g.items.forEach(r => { const b = (r.data || {}).bank; if (!b || !b.on) return; const s = hydroBankShift(b, hyNormsOf(r)); ps.push(b.text || hyBankText(r, s, s.ok ? Math.max(...s.L.map(x => x.L)) : null)); }));
   if (!ps.length) { toast('Нет створов с плановыми деформациями', 'err'); return; }
   _srWord(ps.map(p => `<p style="text-indent:1.25cm;text-align:justify;font-size:12pt">${esc(p)}</p>`).join(''), _hyFileName('Плановые деформации — текст'));
 }

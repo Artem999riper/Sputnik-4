@@ -13,8 +13,8 @@ const HY_READY = {
     need: r => { if (hySectionOf(r.data || {}).length < 3) return ['section', 'нет поперечника']; const q = hyQForHyd(r); if (!(q && q['5%'] != null)) return ['flow', 'нет расходов']; const h = hyHydOf(r); return ['levels', ((h && h.warnings.find(w => w.startsWith('⛔'))) || 'не задан уклон или шероховатость').replace(/^⛔\s*/, '').replace(/^Участок \S+: не задан/, 'не задан')]; } },
   scour: { name: 'Расчёт наибольшего размыва дна', all: () => true, ok: r => hyScourOf(r).ok, need: _hyNeedScour },
   qmin: { name: 'Минимальный сток', all: r => !hyIsLog(r), ok: r => hyQminOf(r).ok, need: () => ['flow', 'нет площади водосбора'], none: 'Нет водотоков (кроме ложбин).' },
-  bank: { name: 'Смещение берега', all: r => !!((r.data || {}).bank && r.data.bank.on), ok: r => hydroBankShift(r.data.bank, HY.norms).ok,
-    need: r => ['bank', (hydroBankShift(r.data.bank, HY.norms).warnings.find(w => w.startsWith('⛔')) || 'не хватает данных').replace(/^⛔\s*/, '')],
+  bank: { name: 'Смещение берега', all: r => !!((r.data || {}).bank && r.data.bank.on), ok: r => hydroBankShift(r.data.bank, hyNormsOf(r)).ok,
+    need: r => ['bank', (hydroBankShift(r.data.bank, hyNormsOf(r)).warnings.find(w => w.startsWith('⛔')) || 'не хватает данных').replace(/^⛔\s*/, '')],
     none: 'Ни у одного водотока не включено смещение берега — включите на шаге «↔️ Берега» карточки водотока (только где есть излучина и подмыв берегов).' },
   dxf: { name: 'DXF на профили трасс', all: () => true, ok: r => hyScourOf(r).ok && hyParseX(r.pk) !== '', need: r => (hyScourOf(r).ok ? ['place', 'нет пикета (ПК)'] : _hyNeedScour(r)) },
 };
@@ -101,7 +101,7 @@ async function hyProfilesDxf() {
       ent += line('ГИДРО_РАЗМЫВ', 1, X(xl), Y(z), X(xr), Y(z));
       ent += text(X(xr) + TH * 0.5, Y(z) - TH * 0.4, `Нразм=${hyF(z)} (hразм=${hyF(s.hr)} м)`);
       ent += text(X(pk) - TH * 0.4, Y(z) - TH * 1.2, `${r.num ? 'створ ' + r.num : ''}`.trim() || ' ', 0);
-      const b = (r.data || {}).bank, bs = b && b.on ? hydroBankShift(b, HY.norms) : null;
+      const b = (r.data || {}).bank, bs = b && b.on ? hydroBankShift(b, hyNormsOf(r)) : null;
       if (bs && bs.ok) {
         const top = Y((hyN((r.data || {}).Uv) ?? z) + 1.5), bot = Y(z);
         bs.L.forEach(x => {

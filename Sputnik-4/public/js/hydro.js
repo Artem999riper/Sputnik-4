@@ -42,7 +42,7 @@ function hyOrdered() {
   HY.rows.forEach(r => { const k = r.route_name || ''; if (!routes.includes(k)) routes.push(k); });
   return routes.map(k => ({ route: k, items: HY.rows.filter(r => (r.route_name || '') === k).sort((a, b) => (a.sort || 0) - (b.sort || 0)) }));
 }
-function hyScourOf(r) { return hydroScour(typeof hyDataForScour === 'function' ? hyDataForScour(r) : (r.data || {}), HY.norms); }
+function hyScourOf(r) { return hydroScour(typeof hyDataForScour === 'function' ? hyDataForScour(r) : (r.data || {}), hyNormsOf(r)); }
 function hyStatus(res) {
   if (!res) return '';
   if (res.blocking) return `<span title="${escAttr(res.warnings.join('\n'))}">⛔</span>`;

@@ -581,6 +581,7 @@
 <script src="js/coord-convert.js"></script>
 <script src="js/hydro-calc.js"></script>
 <script src="js/hydro.js"></script>
+<script src="js/hydro-coef.js"></script>
 <script src="js/hydro-sheet.js"></script>
 <script src="js/hydro-charts.js"></script>
 <script src="js/hydro-zoom.js"></script>
@@ -633,6 +634,7 @@
       <button class="on" data-t="layers" onclick="kmlSetTab('layers')" title="Обычные слои карты">🗂 Слои</button>
       <button data-t="vol" onclick="kmlSetTab('vol')" title="Слои, которые являются объёмами работ — по объектам и видам работ">📦 Объёмы <b id="kml-vol-n"></b></button>
       <button data-t="notes" onclick="kmlSetTab('notes')" title="Нарисованные заметки: текст, стрелки, выноски, рисунки — отдельными слоями">✏️ Заметки <b id="kml-notes-n"></b></button>
+      <button data-t="igmi" onclick="kmlSetTab('igmi')" title="Слои инженерно-гидрометеорологических изысканий: водосборы, поперечники, линии уклона, урезы — отдельно от обычных слоёв">💧 ИГМИ <b id="kml-igmi-n"></b></button>
     </div>
     <div class="kml-hd-acts">
       <label class="btn bs bxs" style="cursor:pointer" title="Импорт KML/GPX/DXF">
@@ -686,6 +688,7 @@
 <script src="js/map-swipe.js"></script>
 <script src="js/site-analytics.js"></script>
 <script src="js/map-notes.js"></script>
+<script src="js/layers-igmi.js"></script>
 <script src="js/gis-tools.js"></script>
 <script src="js/terrain-ui.js"></script>
 <script src="js/ground-ui.js"></script>

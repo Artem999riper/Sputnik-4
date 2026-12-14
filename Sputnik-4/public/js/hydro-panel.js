@@ -18,7 +18,7 @@ function hyStepState(r, k) {
   if (k === 'flow') { const q = hyQForHyd(r); return q && q['5%'] != null ? 'done' : 'todo'; }
   if (k === 'levels') { const h = hyHydOf(r); return h && h.ok && h.levels['5%'] ? 'done' : h && h.ok ? 'warn' : 'todo'; }
   if (k === 'scour') { const s = hyScourOf(r); return s.ok ? (_hyScourWarns(s).length ? 'warn' : 'done') : 'todo'; }
-  if (k === 'bank') { const b = d.bank; if (!b || !b.on) return 'skip'; const s = hydroBankShift(b, HY.norms); return s.ok ? 'done' : 'todo'; }
+  if (k === 'bank') { const b = d.bank; if (!b || !b.on) return 'skip'; const s = hydroBankShift(b, hyNormsOf(r)); return s.ok ? 'done' : 'todo'; }
   return 'todo';
 }
 const HY_ST_ICON = { done: '✓', warn: '!', todo: '', skip: '—' };
@@ -153,7 +153,20 @@ function hyStepSection(r) {
       <button class="btn bs bsm" onclick="hySectionTable()" title="Поправить поперечник на графике: добавить, удалить, перетащить точки; или вставить таблицу">📈 Профиль</button>
       <button class="btn bs bsm" onclick="hySectionImport()" title="Загрузить поперечник из файла: Excel, CSV, TXT, KML/GPX/GeoJSON с высотами">📂 Импорт</button>
       <button class="btn bs bsm" onclick="hySoundings()">🌊 Промеры глубин${(d.soundings || []).length ? ` (${d.soundings.length})` : ''}</button></div>
-    ${sec.length >= 3 ? `<div class="hyp-ok">✓ Поперечник: ${plRu(sec.length, 'точка', 'точки', 'точек')}, ${hyF(sec[sec.length - 1].x - sec[0].x, 0)} м · ${HY_SRC[src.section] || '✏️ вручную'}${d.section_note ? ` · ${esc(d.section_note)}` : ''}</div><div class="hyp-zoomable" onclick="hyZoom()" title="Щёлкните — увеличить; под курсором — отметка">${hySecSvg(r, sec)}</div>` : '<div class="hyp-todo">Поперечника пока нет.</div>'}`;
+    ${sec.length >= 3 ? `<div class="hyp-ok">✓ Поперечник: ${plRu(sec.length, 'точка', 'точки', 'точек')}, ${hyF(sec[sec.length - 1].x - sec[0].x, 0)} м · ${HY_SRC[src.section] || '✏️ вручную'}${d.section_note ? ` · ${esc(d.section_note)}` : ''}</div>
+      <div class="hyp-chart hyp-zoomable" onclick="hyZoom('profile')" title="Щёлкните — увеличить; под курсором — отметка">${(() => { const h = hyHydOf(r); return hydroProfileChart(r, h && h.ok ? h : { section: sec, levels: {}, segments: [] }, { w: 640, h: 300, noScour: true }); })()}</div>
+      <div class="hy-h3" style="margin:10px 0 4px;font-weight:700">💧 Урез — уровень воды в день съёмки</div>${hyUrezFields(r)}
+      <div class="vl-hint">Урез нужен для размыва (шаг «Размыв» берёт его отсюда) и наносится на профиль.</div>` : '<div class="hyp-todo">Поперечника пока нет.</div>'}`;
+}
+// 💧 урез (уровень воды в день съёмки) — задаётся на шаге «Поперечник», «Размыв» берёт его оттуда
+function hyUrezFields(r) {
+  const d = r.data || {}, src = d.src || {};
+  const tag = k => (src[k] === 'estimate' ? ' <span class="hy-src">📐 оценка по карте</span>' : src[k] === 'profile' ? ' <span class="hy-src">📈 по урезам на профиле</span>' : src[k] === 'guess' ? ' <span class="hy-src">≈ по рельефу</span>' : '');
+  return `<div class="hy-grid">
+      <div class="fg"><label>Уровень воды в створе, мБС${tag('Uv')}</label><div style="display:flex;gap:4px"><input value="${escAttr(d.Uv ?? '')}" inputmode="decimal" onchange="hyDataSet('Uv',this.value,'manual')" style="flex:1"><button class="btn bs bsm" onclick="hyUvFromProfile()" title="По профилю: щёлкните на поперечнике левый и правый урез воды">📈 По урезам</button></div>${(() => { if (hyN(d.Uv) != null || typeof hydroGuessUrez !== 'function') return ''; const sc = hySectionOf(d); if (sc.length < 4) return ''; const g = hydroGuessUrez(sc); return g ? `<div class="vl-hint" style="margin-top:3px">≈ урез по рельефу: <b>${hyF(g.Uv)} мБС</b> (${g.how === 'toe' ? 'по подошве берегов' : 'ровная полоса воды'} ${hyF(g.xl, 1)}–${hyF(g.xr, 1)} м по створу; на профиле — кружки «≈ урез») <a href="#" onclick="hyDataSet('Uv','${g.Uv.toFixed(2)}','guess');return false">принять</a> · <a href="#" onclick="hyUvFromProfile();return false">поправить на профиле</a></div>` : `<div class="vl-hint" style="margin-top:3px">Урез по рельефу не определился: на профиле нет ровной полосы воды и пологого дна между берегами — укажите урезы щелчками («📈 По урезам») или по снимку.</div>`; })()}
+        <label title="Уровень в день съёмки и урезы (или «≈ урез по рельефу», если уровень не задан) — на профиле в карточке, на листе и в Word" style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin:6px 0 0;text-transform:none;font-weight:500"><input type="checkbox" ${hydroUrezOnProfile(d) ? 'checked' : ''} onchange="hyDataSet('urezOnProfile', this.checked ? '' : '0')"> 📈 Урез на профиль</label></div>
+      <div class="fg"><label>Дата съёмки</label><input type="date" value="${escAttr(d.Uv_date || '')}" onchange="hyDataSet('Uv_date',this.value,null,true)"></div>
+    </div>`;
 }
 // небольшой рисунок поперечника: земля, уровень на день съёмки и расчётные уровни
 function hySecSvg(r, sec) {
@@ -178,7 +191,8 @@ function hyStepFlow(r) {
     ${manual ? `<div class="hyp-ok">✏️ Расходы введены вручную: <a href="#" onclick="hyQToHyd(${jsq(r.id)},true);return false">считать по площади</a></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${HY_P.map(p => `<label class="hy-q">Q${p}, м³/с<input value="${escAttr((d.Q || {})[p] ?? '')}" onchange="hyQSet('${p}',this.value)"></label>`).join('')}</div>`
     : res.ok ? `<table class="hy-tbl hyp-t"><tr>${HY_P.map(p => `<th>Q${p}</th>`).join('')}</tr><tr>${HY_P.map(p => `<td class="r"><b>${res.Q[p]}</b></td>`).join('')}</tr></table><div class="vl-hint">м³/с · идут в расчёт уровней. <a href="#" onclick="hyQToHyd(${jsq(r.id)},false);return false">Ввести вручную</a></div>`
-    : `<div class="hyp-todo">Укажите площадь водосбора — или <a href="#" onclick="hyQToHyd(${jsq(r.id)},false);return false">введите готовые расходы</a>.</div>`}`;
+    : `<div class="hyp-todo">Укажите площадь водосбора — или <a href="#" onclick="hyQToHyd(${jsq(r.id)},false);return false">введите готовые расходы</a>.</div>`}
+    ${hyCoefBlock(r, ['qmax', 'qmin'])}`;
 }
 // результат водосбора по рельефу: цифры и сохранение
 function hyBasinBlock(r) {
@@ -260,9 +274,7 @@ function hyStepScour(r) {
   const tag = k => (src[k] === 'estimate' ? ' <span class="hy-src">📐 оценка по карте</span>' : src[k] === 'section' ? ' <span class="hy-src">📐 из поперечника</span>' : '');
   return hyHelp('Наибольший размыв дна = уровень воды − наибольшая глубина − сезонный размыв гряд − погрешность глубин (ВСН 163-83). Уровень и глубины лучше брать из русловой съёмки; если её нет — их можно оценить по карте и поперечнику.') + `
     <div class="hy-grid">
-      <div class="fg"><label>Уровень воды в створе, мБС${tag('Uv')}</label><div style="display:flex;gap:4px"><input value="${escAttr(d.Uv ?? '')}" inputmode="decimal" onchange="hyDataSet('Uv',this.value,'manual')" style="flex:1"><button class="btn bs bsm" onclick="hyUvFromProfile()" title="По профилю: щёлкните на поперечнике левый и правый урез воды">📈 По урезам</button></div>${(() => { if (hyN(d.Uv) != null || typeof hydroGuessUrez !== 'function') return ''; const sc = hySectionOf(d); if (sc.length < 4) return ''; const g = hydroGuessUrez(sc); return g ? `<div class="vl-hint" style="margin-top:3px">≈ урез по рельефу: <b>${hyF(g.Uv)} мБС</b> (${g.how === 'toe' ? 'по подошве берегов' : 'ровная полоса воды'} ${hyF(g.xl, 1)}–${hyF(g.xr, 1)} м по створу; на профиле — кружки «≈ урез») <a href="#" onclick="hyDataSet('Uv','${g.Uv.toFixed(2)}','guess');return false">принять</a> · <a href="#" onclick="hyUvFromProfile();return false">поправить на профиле</a></div>` : `<div class="vl-hint" style="margin-top:3px">Урез по рельефу не определился: на профиле нет ровной полосы воды и пологого дна между берегами — укажите урезы щелчками («📈 По урезам») или по снимку.</div>`; })()}
-        <label title="Уровень в день съёмки и урезы (или «≈ урез по рельефу», если уровень не задан) — на профиле в карточке, на листе и в Word" style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin:6px 0 0;text-transform:none;font-weight:500"><input type="checkbox" ${hydroUrezOnProfile(d) ? 'checked' : ''} onchange="hyDataSet('urezOnProfile', this.checked ? '' : '0')"> 📈 Урез на профиль</label></div>
-      <div class="fg"><label>Дата съёмки</label><input type="date" value="${escAttr(d.Uv_date || '')}" onchange="hyDataSet('Uv_date',this.value,null,true)"></div>
+      <div class="fg" style="grid-column:1/-1"><label>Уровень воды в створе (урез), мБС${tag('Uv')}</label>${Uv != null ? `<div class="hyp-ok" style="margin:0">💧 <b>${hyF(Uv)} мБС</b>${d.Uv_date ? ` на ${esc(String(d.Uv_date).split('-').reverse().join('.'))}` : ''} — с шага «Поперечник» · <a href="#" onclick="hyGo('section');return false">изменить</a></div>` : `<div class="hyp-todo" style="margin:0">Урез не задан — укажите его на профиле: <a href="#" onclick="hyGo('section');return false">шаг «Поперечник»</a></div>`}</div>
       <div class="fg"><label>Отметка дна в створе (самая низкая), мБС${tag('Zbed')}</label><div style="display:flex;gap:4px"><input value="${escAttr(d.Zbed ?? '')}" inputmode="decimal" onchange="hyDataSet('Zbed',this.value,'manual')" style="flex:1">${sec.length >= 3 ? `<button class="btn bs bsm" onclick="hyDataSet('Zbed','${Math.min(...sec.map(p => p.Z)).toFixed(2)}','section')" title="Самая низкая точка поперечника (с промерами)">📐</button>` : ''}</div></div>
       <div class="fg"><label>Глубина в створе, м</label><div class="hyp-calc">${hizm != null ? `<b>${hyF(hizm)}</b> = уровень − дно` : 'считается сама: уровень − дно'}</div></div>
       <div class="fg" style="grid-column:1/-1"><label>Наибольшая глубина на участке перехода, м</label><input value="${escAttr(d.h_max_uch ?? '')}" inputmode="decimal" placeholder="${hizm != null ? `пусто — берётся глубина в створе (${hyF(hizm)})` : 'пусто — берётся глубина в створе'}" onchange="hyDataSet('h_max_uch',this.value,'manual')">
@@ -274,7 +286,8 @@ function hyStepScour(r) {
       <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin:6px 0 2px;text-transform:none;font-weight:500"><input type="checkbox" ${hydroScourOnProfile(d) ? 'checked' : ''} onchange="hyDataSet('scourOnProfile', this.checked ? '' : '0')"> 📈 Наносить размыв на профиль (линия Нр и глубина размыва) — в карточке, на листе и в Word</label>
       ${sec.length >= 3 ? `<div class="hyp-chart hyp-zoomable" onclick="hyZoom('profile')" title="Щёлкните — увеличить">${hydroProfileChart(r, h && h.ok ? h : { section: sec, levels: {}, segments: [] }, { w: 640, h: 340 })}</div>` : ''}
       <div class="vl-hint">Н₁ = ${hyF(s.Uv)} − ${hyF(s.h_max_uch)} = ${hyF(s.H1)}; сезонный размыв гряд Dг = ${s.coef}·(${hyF(s.H5)} − ${hyF(s.Uv)}) = ${hyF(s.Dg)} м; погрешность ${s.delta} м${s.limited === 'min' ? `; принят минимальный размыв ${hyF(s.hr)} м` : ''}.${src.Uv === 'estimate' ? ' <b>Уровень воды оценён по карте — уточните по съёмке.</b>' : ''}</div>` : ''}
-    ${s.warnings.filter(w => !/принята глубина в створе/.test(w)).length ? `<div class="hy-wl">${s.warnings.filter(w => !/принята глубина в створе/.test(w)).map(w => `<div>${esc(w.replace(/^⛔ /, '• '))}</div>`).join('')}</div>` : ''}`;
+    ${s.warnings.filter(w => !/принята глубина в створе/.test(w)).length ? `<div class="hy-wl">${s.warnings.filter(w => !/принята глубина в створе/.test(w)).map(w => `<div>${esc(w.replace(/^⛔ /, '• '))}</div>`).join('')}</div>` : ''}
+    ${hyCoefBlock(r, ['scour'])}`;
 }
 // 📡 оценка уровня воды по карте: урезы на обоих берегах → отметки поперечника в этих местах
 // (или, если поперечник не с карты, — уровень, при котором ширина воды по поперечнику равна ширине на карте)
@@ -347,7 +360,7 @@ function hyEstimateUv() {
 }
 // ↔️ Берега
 function hyStepBank(r) {
-  return hyHelp('Нужно, только если трасса пересекает излучину и при обследовании видны признаки плановых деформаций (подмыв берегов). Тогда считается, на сколько сместится берег за срок прогноза.') + hyBankMain(r, true);
+  return hyHelp('Нужно, только если трасса пересекает излучину и при обследовании видны признаки плановых деформаций (подмыв берегов). Тогда считается, на сколько сместится берег за срок прогноза.') + hyBankMain(r, true) + ((r.data || {}).bank && r.data.bank.on ? hyCoefBlock(r, ['bank']) : '');
 }
 
 // ── сохранение ──
@@ -436,7 +449,7 @@ function hyMarkers() {
 }
 // карточка водотока при наведении: что сделано и что нет, главные результаты
 function hyHoverHtml(r) {
-  const d = r.data || {}, sec = hySectionOf(d), q = hyQForHyd(r), h = hyHydOf(r), s = hyScourOf(r), b = d.bank && d.bank.on ? hydroBankShift(d.bank, HY.norms) : null;
+  const d = r.data || {}, sec = hySectionOf(d), q = hyQForHyd(r), h = hyHydOf(r), s = hyScourOf(r), b = d.bank && d.bank.on ? hydroBankShift(d.bank, hyNormsOf(r)) : null;
   const row = (k, ic, t, val) => { const st = hyStepState(r, k); return `<div class="hpp-r ${st}"><span class="hpp-i">${st === 'done' ? '✓' : st === 'warn' ? '!' : st === 'skip' ? '—' : '○'}</span><span class="hpp-t">${ic} ${t}</span><span class="hpp-v">${val}</span></div>`; };
   const nd = '<span class="hpp-no">не заполнено</span>';
   return `<div class="hpp"><div class="hpp-h">💧 ${esc(r.name || 'Водоток без названия')}</div>

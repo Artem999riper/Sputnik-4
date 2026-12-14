@@ -46,7 +46,7 @@
     const sec = m.section, d = (r && r.data) || {}, lv = m.levels || {}, urezOn = typeof hydroUrezOnProfile !== 'function' || hydroUrezOnProfile(d);
     const Uv = urezOn && d.Uv != null && d.Uv !== '' ? +d.Uv : null;
     // линия предельного размыва и ориентировочный урез (если уровень не задан — по ровной полосе воды в рельефе)
-    let scr = null; if (!o.yr && (typeof hydroScourOnProfile !== 'function' || hydroScourOnProfile(r && r.data))) try { scr = r && r.data && typeof hyScourOf === 'function' ? hyScourOf(r) : null; } catch (e) {}
+    let scr = null; if (!o.yr && !o.noScour && (typeof hydroScourOnProfile !== 'function' || hydroScourOnProfile(r && r.data))) try { scr = r && r.data && typeof hyScourOf === 'function' ? hyScourOf(r) : null; } catch (e) {}
     const Hr = scr && scr.ok && Number.isFinite(+scr.Hr) ? +scr.Hr : null;
     const gu = urezOn && Uv == null && o.guess !== false && typeof hydroGuessUrez === 'function' ? hydroGuessUrez(sec) : null;
     const x0 = sec[0].x, x1 = sec[sec.length - 1].x, zs = sec.map(p => p.Z).concat(Object.values(lv).map(l => l.H)).concat(Uv != null ? [Uv] : []).concat(Hr != null ? [Hr] : []).concat(o.zlo != null ? [o.zlo] : []);   // zlo — запас вниз (щелчки ниже дна)

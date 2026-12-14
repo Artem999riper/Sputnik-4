@@ -146,7 +146,7 @@ test('Приложения Г, Д, К: расходы — как в отчёте
 
 test('графики гидравлики (профиль, кривые) и готовность выгрузок', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-bank.js', 'public/js/hydro-out.js'],
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-bank.js', 'public/js/hydro-out.js'],
     { plRu: (n, a, b, c) => n + ' ' + c, jsq: s => JSON.stringify(String(s)), API: '' });
   const sec = [[0, 7.5], [83, 4.5], [324, 4], [536, 3.5], [571, 3.31], [603, 3.5], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
   const full = { id: 'a', name: 'ложбина', kind: 'ложбина', pk: '150+20', data: { Uv: 3.35, Zbed: 3.31, qmax: { A: 1.9 }, section: sec, segments: [{ x0: 571, x1: 1066, I: 20.1, n: 0.2 }] } };
@@ -171,7 +171,7 @@ test('поперечник из линии KML (с высотами Z) и шка
     { type: 'Feature', properties: { name: 'Поперечник ПК5' }, geometry: { type: 'LineString', coordinates: [[71.93, 68.740, 7.5], [71.931, 68.740, 4.2], [71.932, 68.740, 3.3], [71.933, 68.740, 6.9]] } },
     { type: 'Feature', properties: { name: 'точка' }, geometry: { type: 'Point', coordinates: [71.9, 68.7] } },
     { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: [[[71.9, 68.7], [71.91, 68.7]], [[71.92, 68.7], [71.93, 68.7]]] } }] };
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js'],
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js'],
     { layers: [{ id: 'L1', name: 'Съёмка', geojson: JSON.stringify(line) }], _kaFeatures: l => JSON.parse(l.geojson).features, plRu: (n, a, b, c) => n + ' ' + c });
   const ls = W.get('hyKmlLines')();
   assert.strictEqual(ls.length, 3, 'линия + две части мультилинии; точки — не линии');
@@ -185,13 +185,13 @@ test('поперечник из линии KML (с высотами Z) и шка
 
 test('водосбор: касание края области; график промеров с заданным масштабом', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro.js', 'public/js/hydro-q.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-q.js']);
   const edge = W.get('hyBasinTouchesEdge'), bbox = { minLng: 71.8, maxLng: 72.0, minLat: 68.7, maxLat: 68.8 };
   const fc = ring => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] } }] });
   assert.strictEqual(edge(fc([[71.85, 68.73], [71.95, 68.73], [71.95, 68.77], [71.85, 68.73]]), bbox, 10), false, 'внутри области');
   assert.strictEqual(edge(fc([[71.8, 68.73], [71.95, 68.73], [71.95, 68.77], [71.8, 68.73]]), bbox, 10), true, 'по левому краю');
   assert.strictEqual(edge(fc([[71.85, 68.73], [71.95, 68.73], [71.95, 68.7999], [71.85, 68.73]]), bbox, 10), true, 'по верхнему краю');
-  const sizes = W.get('HY_BS_SIZES'); assert.ok(sizes[sizes.length - 1] ** 2 <= 1500, 'последняя область — не больше предела сервера 1500 км²');
+  const sizes = W.get('HY_BS_SIZES'); assert.ok(sizes[sizes.length - 1] ** 2 <= 20000 && sizes[sizes.length - 1] ** 2 >= 2000, 'последняя область — водосборы в тысячи км², не больше предела сервера 20 000 км²');
   const sec = [{ x: 0, Z: 7 }, { x: 50, Z: 2 }, { x: 100, Z: 7 }];
   const svg = W.get('hydroProfileChart')({ data: { Uv: 5 } }, { section: sec, levels: {}, segments: [] }, { w: 900, h: 360, yr: [1.5, 4.5] });
   assert.ok(/data-ya="1.5"/.test(svg) && /data-yb="4.5"/.test(svg), 'точный диапазон отметок');
@@ -200,7 +200,7 @@ test('водосбор: касание края области; график п�
 
 test('импорт поперечника из файла: разделители, столбцы, координаты, GeoJSON', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-secimp.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-secimp.js']);
   const J = x => JSON.parse(JSON.stringify(x)), split = t => J(W.get('hySplitTable')(t)), guess = W.get('hySecImpGuess'), pts = W.get('hySecImpPts'), HY = W.get('HY');
   assert.deepStrictEqual(split('0;7,5\n20;5,1'), [['0', '7,5'], ['20', '5,1']], '«;» и десятичная запятая');
   assert.deepStrictEqual(split('0,7.5\n20,5.1'), [['0', '7.5'], ['20', '5.1']], 'CSV с точкой');
@@ -221,7 +221,7 @@ test('импорт поперечника из файла: разделител�
 
 test('профиль: шаг точек и сглаживание, дно и урезы на месте', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js']);
   const J = x => JSON.parse(JSON.stringify(x));
   const pts = [{ x: 0, Z: 8 }, { x: 7, Z: 5 }, { x: 13, Z: 3 }, { x: 20, Z: 6 }];
   const rs = J(W.get('hyResample')(pts, 5, []));
@@ -262,7 +262,7 @@ test('лист: подписи под профилем не теснятся, ш
 
 test('поиск водотоков на трассе: куски трассы, пересечения с линиями стока, площадь в месте пересечения', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-find.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-find.js']);
   const J = x => JSON.parse(JSON.stringify(x));
   const route = [[71.90, 68.75], [72.00, 68.75]];   // ~4 км на восток
   const ch = J(W.get('hyRouteChunks')([{ c: route.concat([[72.10, 68.75]]), pk0: 1000 }], 4000));
@@ -280,7 +280,7 @@ test('поиск водотоков на трассе: куски трассы, 
 
 test('уклон по линии стока: склейка линий через слияние, кусок ± L вдоль русла у створа', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-find.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-find.js']);
   const J = x => JSON.parse(JSON.stringify(x));
   const F = (c, A) => ({ geometry: { coordinates: c }, properties: { catchment_km2: A } });
   // главное русло с юга на север: два куска через слияние на 68.750, мелкий приток с запада в то же слияние
@@ -300,7 +300,7 @@ test('уклон по линии стока: склейка линий чере�
 
 test('проверка правдоподобия: замечания и состояние водотока', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-check.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-check.js']);
   const HY = W.get('HY'); HY.norms = W.get('hydroNorms')({});
   const chk = r => JSON.parse(JSON.stringify(W.get('hyChecks')(r))).map(x => x.step + ':' + x.lvl + ':' + x.text);
   const sec = [[0, 7.5], [83, 4.5], [324, 4], [571, 3.31], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
@@ -336,7 +336,7 @@ test('история правок водотока: кто, что измене�
 
 test('импорт поперечника из DXF: полилинии, 3D, цепочки отрезков, масштабный профиль листа', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-secimp.js']);
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro-sheet.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-secimp.js']);
   const J = x => JSON.parse(JSON.stringify(x)), lines = t => J(W.get('hyDxfLines')(t)), conv = W.get('hyDxfToSection');
   const G = (c, v) => `${c}\n${v}\n`, wrap = ents => G(0, 'SECTION') + G(2, 'ENTITIES') + ents + G(0, 'ENDSEC') + G(0, 'EOF');
   // LWPOLYLINE в натуральную величину: X — расстояние, Y — отметка
@@ -363,7 +363,7 @@ test('импорт поперечника из DXF: полилинии, 3D, це
 
 test('глава отчёта: текст с цифрами объекта и сводные таблицы', () => {
   const { loadBrowser } = require('./helpers');
-  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-bank.js', 'public/js/hydro-export.js', 'public/js/hydro-check.js', 'public/js/hydro-chapter.js'],
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js', 'public/js/hydro-bank.js', 'public/js/hydro-export.js', 'public/js/hydro-check.js', 'public/js/hydro-chapter.js'],
     { hyTitle: k => ({ qmaxG: 'Расчётные максимальные расходы', qmaxD: 'Расходы по ложбинам', scour: 'Расчёт наибольшего размыва дна', qmin: 'Минимальные расходы', note: '' })[k] || '', plRu: (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c}`, sites: [{ id: 's', name: 'КС-2 — КС-3' }] });
   const HY = W.get('HY'); HY.norms = W.get('hydroNorms')({}); HY.siteId = 's';
   const sec = [[0, 7.5], [83, 4.5], [324, 4], [571, 3.31], [630, 4], [816, 4.5], [1066, 7.5]].map(([x, Z]) => ({ x, Z }));
@@ -420,4 +420,37 @@ test('размыв на профиле: линия Нр и стрелка «ра
   assert.ok(!/урез/.test(W.get('hydroSheetBuild')(ru, m).prims.filter(q => q.t === 'text').map(q => q.s).join('|')), 'галочка снята — на листе уреза нет');
   assert.ok(!/урез/.test(W.get('hydroProfileChart')({ kind: 'ручей', num: '1', data: { section: sec, urezOnProfile: 0 } }, m, {})), 'и ≈ урез по рельефу — тоже нет');
   assert.ok(/≈ урез/.test(W.get('hydroProfileChart')({ kind: 'ручей', num: '1', data: { section: sec } }, m, {})), 'без уровня — ≈ урез по рельефу');
+});
+
+test('коэффициенты методики для водотока: поверх общих нормативов, только для него', () => {
+  const { loadBrowser } = require('./helpers');
+  const W = loadBrowser(['public/js/hydro-calc.js', 'public/js/hydro-charts.js', 'public/js/hydro.js', 'public/js/hydro-coef.js', 'public/js/hydro-hyd.js', 'public/js/hydro-q.js'], { toast: () => {}, hyRender: () => {}, jsq: v => JSON.stringify(String(v)) });
+  const HY = W.get('HY'); HY.normsOver = {}; HY.norms = W.get('hydroNorms')({});
+  const a = { id: 'a', data: { qmax: { A: 50 }, Uv: 8.33, Zbed: 7.8, h_max_uch: 0.6, H5: 10.23 } }, b = { id: 'b', data: JSON.parse(JSON.stringify({ qmax: { A: 50 }, Uv: 8.33, Zbed: 7.8, h_max_uch: 0.6, H5: 10.23 })) };
+  HY.rows = [a, b];
+  const q0 = W.get('hyQmaxOf')(a).Q['1%'], s0 = W.get('hyScourOf')(a).Hr;
+  const saved = []; W.ctx.hySaveData = r => { saved.push(r.id); };
+  W.get('hyCoefSet')('a', 'qmax', 'h0', '400');
+  W.get('hyCoefSet')('a', 'scour', 'kg', '2');
+  assert.strictEqual(a.data.norms.qmax.h0.value, 400); assert.deepStrictEqual(saved, ['a', 'a'], 'сохраняется водоток');
+  assert.ok(W.get('hyQmaxOf')(a).Q['1%'] > q0 * 1.3, 'h₀ 400 вместо 300 — расход больше');
+  assert.ok(W.get('hyScourOf')(a).Hr < s0, 'kг больше — размыв глубже');
+  assert.strictEqual(W.get('hyQmaxOf')(b).Q['1%'], q0, 'у другого водотока — как было');
+  const html = W.get('hyCoefBlock')(a, ['qmax', 'qmin']);
+  assert.ok(/изменено для этого водотока: 1/.test(html) && /value="400"/.test(html), 'блок в шаге: изменённое отмечено');
+  W.get('hyCoefSet')('a', 'qmax', 'h0', String(HY.norms.qmax.h0.value));
+  assert.ok(!a.data.norms.qmax, 'вернули общее значение — запись для водотока убрана');
+  W.get('hyCoefSet')('a', 'qmax', 'mu', '1:0.9 5:0.8');
+  assert.strictEqual(W.get('hyNormsOf')(a).qmax.mu.value['1%'], 0.9, 'μ по обеспеченности');
+  W.get('hyCoefReset')('a', ['qmax', 'scour']);
+  assert.ok(!a.data.norms, 'всё как в общих');
+});
+test('анализ рельефа: водосбор до 20 000 км², уклоны — до 1500 км²', async () => {
+  const bb = k => ({ minLat: 66, maxLat: 66 + k, minLng: 70, maxLng: 70 + k * 2.45 });   // ~ k² · 111·111·2,45·0,4 км²
+  const post = b => S.api('POST', '/api/dem/analysis', b).then(r => ({ s: r.status, j: r.body || {} }));
+  const a = await post({ mode: 'slope', bbox: bb(0.4) });
+  if (a.s === 503) return;   // без GDAL маршрут не работает
+  assert.ok(a.s === 400 && /не больше 1\s?500 км²/.test(a.j.error), 'уклоны по 2 м — до 1500 км²: ' + a.j.error);
+  const w = await post({ mode: 'watershed', bbox: bb(1.6), point: [71, 66.5] });   // ~30 000 км²
+  assert.ok(w.s === 400 && /20\s000/.test(w.j.error), 'водосбор больше 20 000 — нельзя: ' + w.j.error);
 });
