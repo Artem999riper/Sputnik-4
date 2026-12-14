@@ -64,3 +64,13 @@ test('затопление: поверхность, которой уже нет
   if (f.status === 503) return;
   assert.strictEqual(f.status, 410); assert.ok(/загрузите файл заново/.test(f.body.error));
 });
+test('загруженные поверхности: в списке (кто, когда), удаляются', async () => {
+  const r = await S.api('POST', '/api/dem/surface', { dxfText: tinDxf(), crs: 'utm:43', name: 'долина.dxf' }, { 'X-User-Name': encodeURIComponent('Иванов') });
+  if (r.status === 503) return;
+  const L = (await S.api('GET', '/api/dem/surfaces')).body;
+  const s = L.find(x => x.id === r.body.id);
+  assert.ok(s && s.name === 'долина.dxf' && s.who === 'Иванов' && s.at && s.footprint, 'в списке с именем, автором, датой и контуром');
+  assert.strictEqual((await S.api('DELETE', '/api/dem/surfaces/' + s.id)).status, 200);
+  assert.ok(!(await S.api('GET', '/api/dem/surfaces')).body.some(x => x.id === s.id), 'удалена');
+  assert.strictEqual((await S.api('POST', '/api/dem/flood', { bbox: r.body.bbox, surface: s.id, level: 12 })).status, 410, 'по удалённой — понятная ошибка');
+});

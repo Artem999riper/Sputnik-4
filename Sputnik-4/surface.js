@@ -4,21 +4,35 @@
 // с отметкой 30, 3D POLYLINE, сеть граней — вершины), LINE с Z, POINT с Z; текст «X Y Z» (CSV/TXT/XYZ).
 // Объекты без отметок (всё по нулям — рамки, подписи) не берутся. Точки → WGS-84 (обратное
 // преобразование из СК файла) → surface_build.py → растр (поверхность по треугольникам).
-// Поверхности хранятся во временной папке сутки: id → { tif, meta }.
+// Поверхности хранятся рядом с базой (папка surfaces/<id>: surface.tif + meta.json) 30 дней или до удаления;
+// список — в окне «Зона затопления» (GET /api/dem/surfaces).
 // ═══════════════════════════════════════════════════════════
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const DIR = path.join(os.tmpdir(), 'pgk_surface');
-const TTL = 24 * 3600 * 1000;
+const DB_PATH = process.env.PGK_DB || path.join(__dirname, 'survey.db');
+const DIR = process.env.PGK_SURFACE_DIR || path.join(path.dirname(DB_PATH), 'surfaces');
+const TTL = 30 * 24 * 3600 * 1000;   // не открывали 30 дней — удаляется
 const STORE = new Map();
+let _loaded = false;
+// при первом обращении — поднять сохранённые поверхности с диска
+function load() {
+  if (_loaded) return; _loaded = true;
+  try { for (const id of fs.readdirSync(DIR)) {
+    const dir = path.join(DIR, id), mf = path.join(dir, 'meta.json'), tif = path.join(dir, 'surface.tif');
+    try { const meta = JSON.parse(fs.readFileSync(mf, 'utf8')); if (fs.existsSync(tif)) STORE.set(id, { id, dir, tif, meta, t: fs.statSync(mf).mtimeMs }); } catch (e) {}
+  } } catch (e) {}
+}
+function _touch(s) { s.t = Date.now(); try { const mf = path.join(s.dir, 'meta.json'), d = new Date(); fs.utimesSync(mf, d, d); } catch (e) {} }
 function sweep() {
-  const now = Date.now();
+  load(); const now = Date.now();
   for (const [id, s] of STORE) if (now - s.t > TTL) { try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch (e) {} STORE.delete(id); }
 }
-function getSurface(id) { sweep(); const s = STORE.get(String(id || '')); if (s && fs.existsSync(s.tif)) { s.t = Date.now(); return s; } return null; }
+function getSurface(id) { sweep(); const s = STORE.get(String(id || '')); if (s && fs.existsSync(s.tif)) { _touch(s); return s; } return null; }
+function listSurfaces() { sweep(); return [...STORE.values()].sort((a, b) => String(b.meta.at || '').localeCompare(String(a.meta.at || ''))).map(s => s.meta); }
+function deleteSurface(id) { sweep(); const s = STORE.get(String(id || '')); if (!s) return false; try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch (e) {} STORE.delete(s.id); return true; }
 
 // ── DXF → точки и треугольники (в координатах файла) ──
 function parseSurfaceDXF(text, onlyLayers) {
@@ -97,7 +111,7 @@ function parseXYZ(text, swap) {
 }
 
 // ── точки (СК файла) → WGS-84 → surface_build.py → сохранить ──
-async function buildSurface({ pts, tris, st }, inv, name, runPyJson) {
+async function buildSurface({ pts, tris, st }, inv, name, runPyJson, who) {
   if (pts.length < 3) throw Object.assign(new Error(st && st.flat ? `В файле нет объектов с отметками (все ${st.flat} — на нуле: рамки, подписи)` : 'В файле нет точек с отметками'), { status: 422 });
   if (pts.length > 4e6) throw Object.assign(new Error('Слишком много точек (больше 4 млн) — выгрузите часть поверхности'), { status: 413 });
   sweep();
@@ -114,9 +128,11 @@ async function buildSurface({ pts, tris, st }, inv, name, runPyJson) {
     const tif = path.join(dir, 'surface.tif');
     const meta = await runPyJson('surface_build.py', { points_csv: csv, tris_json: trisFile, out_tif: tif }, 900000);
     try { fs.unlinkSync(csv); } catch (e) {}
-    Object.assign(meta, { id, name: String(name || 'поверхность').slice(0, 200), kind: tris.length ? 'tin' : st && st.lines ? 'contours' : 'points', src: st });
+    Object.assign(meta, { id, name: String(name || 'поверхность').slice(0, 200), kind: tris.length ? 'tin' : st && st.lines ? 'contours' : 'points', src: st,
+      who: String(who || '').slice(0, 120), at: new Date().toISOString(), size: fs.statSync(tif).size });
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
     STORE.set(id, { id, dir, tif, meta, t: Date.now() });
     return meta;
   } catch (e) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (x) {} throw e; }
 }
-module.exports = { parseSurfaceDXF, parseXYZ, buildSurface, getSurface };
+module.exports = { parseSurfaceDXF, parseXYZ, buildSurface, getSurface, listSurfaces, deleteSurface, DIR };

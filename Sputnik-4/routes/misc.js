@@ -1708,9 +1708,15 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
       if (!parsed) return res.status(400).json({ error: 'Нет файла поверхности' });
       const p0 = parsed.pts.find(p => Math.abs(p[0]) > 1000);
       let inv; try { inv = makeDxfInverseTransform(b.crs || 'msk86', p0 ? p0[0] : undefined); } catch (e) { return res.status(400).json({ error: 'Неизвестная СК: ' + b.crs }); }
-      res.json(await SURF.buildSurface(parsed, inv, b.name, demProcessor.runPyJson));
+      let who = ''; try { who = decodeURIComponent(req.get('X-User-Name') || ''); } catch (e) {}
+      const meta = await SURF.buildSurface(parsed, inv, b.name, demProcessor.runPyJson, who);
+      broadcast({ type: 'dem_surfaces' });
+      res.json(meta);
     } catch (e) { res.status(e.status || 500).json({ error: String(e.message || 'Ошибка').replace(/^ERROR:\s*/, '') }); }
   });
+  // загруженные поверхности (общие для всех): список, удаление
+  app.get('/api/dem/surfaces', (req, res) => res.json(SURF.listSurfaces()));
+  app.delete('/api/dem/surfaces/:id', (req, res) => { if (!SURF.deleteSurface(req.params.id)) return res.status(404).json({ error: 'Поверхность не найдена' }); broadcast({ type: 'dem_surfaces' }); res.json({ ok: true }); });
   app.post('/api/dem/flood', async (req, res) => {
     if (!demProcessor || !demProcessor.floodZones) return res.status(503).json({ error: 'DEM процессор не доступен' });
     const b = req.body || {};
@@ -1728,7 +1734,7 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
     if (km2 > 2500) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — не больше 2500 км²` });
     const sf = b.surface ? SURF.getSurface(b.surface) : null;
-    if (b.surface && !sf) return res.status(410).json({ error: 'Своя поверхность на сервере уже не хранится (сутки или перезапуск) — загрузите файл заново' });
+    if (b.surface && !sf) return res.status(410).json({ error: 'Этой поверхности на сервере больше нет (удалена или не открывалась 30 дней) — загрузите файл заново' });
     try {
       const gj = await demProcessor.floodZones({
         bbox, clip: b.clip || null, level,
