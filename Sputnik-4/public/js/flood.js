@@ -21,7 +21,7 @@ function openFloodPanel() {
   const card = (on, fn, ic, t, sub) => `<div class="dw-card${on ? ' on' : ''}" onclick="${fn}"><div class="dw-ic">${ic}</div><div><b>${t}</b><div class="dw-sub">${sub}</div></div></div>`;
   const km2 = b ? _dwAreaKm2(b) : 0;
   const areaInfo = !b ? '<span style="color:var(--tx3)">Область ещё не выбрана</span>'
-    : `✅ ${FL.kmlName ? 'Полигон «' + esc(FL.kmlName) + '»' : _demClip ? 'Полигон' : 'Прямоугольник'} ≈ ${km2.toFixed(km2 < 1 ? 3 : 1)} км²`;
+    : `✅ ${FL.area === 'surface' ? 'Вся поверхность' : FL.kmlName ? 'Полигон «' + esc(FL.kmlName) + '»' : _demClip ? 'Полигон' : 'Прямоугольник'} ≈ ${km2.toFixed(km2 < 1 ? 3 : 1)} км²`;
   const lv = _flLevel();
   const slider = st && st.dem_min != null && st.dem_max != null && st.dem_max > st.dem_min
     ? `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:11px;color:var(--tx3)">
@@ -39,15 +39,23 @@ function openFloodPanel() {
       ${st.water_pct > 1 ? `<br><span style="color:var(--tx3)">Нет данных рельефа (вода) на ${_flNum(st.water_pct, 1)}% области${FL.water ? ' — считаются затопленными' : ''}.</span>` : ''}
       ${st.geoid === false ? `<br><b style="color:var(--red)">⚠️ Не удалось перевести высоты в БСВ-77 (нет файлов геоида на сервере) — высоты эллипсоидальные, зоны неточные. Администратору: раздел «Рельеф» → «Служебное».</b>` : ''}
     </div>`;
+  const sf = FL.surf, kindRu = { tin: 'треугольники', contours: 'горизонтали', points: 'точки' };
   showModal('🌊 Зона затопления', `<div style="min-width:min(520px,86vw)">
-    <div class="dw-h">1. Область расчёта</div>
+    <div class="dw-h">0. Рельеф</div>
     <div class="dw-grid">
+      ${card(!sf, '_flSurfOff()', '🛰', 'ArcticDEM', 'рельеф со спутника, БСВ-77')}
+      ${card(!!sf, '_flSurfPick()', '📂', 'Своя поверхность', 'DXF: треугольники, горизонтали, точки с отметками; X Y Z')}
+    </div>
+    ${sf ? `<div class="dw-info">📂 <b>${esc(sf.name)}</b>: ${kindRu[sf.kind] || ''}${sf.src && sf.src.faces ? ` (${sf.src.faces} граней)` : ''}, точек ${Number(sf.n).toLocaleString('ru-RU')}, высоты <b>${_flNum(sf.zmin)} … ${_flNum(sf.zmax)} м</b>, сетка ${_flNum(sf.res, 1)} м, площадь ${_flHa(sf.area_m2)}${sf.src && sf.src.flat ? `<br><span style="color:var(--tx3)">Без отметок (на нуле — рамки, подписи) не взято объектов: ${sf.src.flat}.</span>` : ''}<br><span style="color:var(--tx3)">Отметки — как в файле (система высот файла). Затопление считается только по поверхности.</span> <a href="#" onclick="_flSurfPick();return false">другой файл</a></div>` : ''}
+    <div class="dw-h" style="margin-top:14px">1. Область расчёта</div>
+    <div class="dw-grid">
+      ${sf ? card(FL.area === 'surface', '_flSurfArea()', '📂', 'Вся поверхность', 'по контуру файла') : ''}
       ${card(FL.area === 'rect', "_flArea('rect')", '▭', 'Прямоугольник', 'два угла на карте')}
       ${card(FL.area === 'polygon', "_flArea('polygon')", '⬠', 'Полигон', 'вершины на карте')}
       ${card(FL.area === 'kml', "_flArea('kml')", '🗂', 'Полигон из слоя', 'щёлкните по контуру на карте')}
     </div>
     <div class="dw-info">${areaInfo}</div>
-    <div class="dw-h" style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">2. Уровень воды, м (БСВ-77)
+    <div class="dw-h" style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">2. Уровень воды, м (${FL.surf ? 'в системе высот файла' : 'БСВ-77'})
       <span class="dw-st${!FL.slope ? ' on' : ''}" onclick="FL.slope=false;_flSave();openFloodPanel()">ровная отметка</span>
       <span class="dw-st${FL.slope ? ' on' : ''}" onclick="FL.slope=true;_flSave();openFloodPanel()">с уклоном вдоль реки</span></div>
     ${FL.slope ? `<div style="display:flex;flex-direction:column;gap:6px;font-size:12px">
@@ -67,8 +75,8 @@ function openFloodPanel() {
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;font-size:12px">
         <label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:500;margin:0">Не показывать зоны меньше
           <input type="number" min="0" step="50" value="${FL.minArea}" style="width:90px" onchange="FL.minArea=Math.max(0,+this.value||0);_flSave()"> м²</label>
-        <label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:500;margin:0"><input type="checkbox" ${FL.water ? 'checked' : ''} style="width:auto;margin:0" onchange="FL.water=this.checked;_flSave()">
-          Водоёмы (нет данных рельефа) считать затопленными</label>
+        ${sf ? '' : `<label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:500;margin:0"><input type="checkbox" ${FL.water ? 'checked' : ''} style="width:auto;margin:0" onchange="FL.water=this.checked;_flSave()">
+          Водоёмы (нет данных рельефа) считать затопленными</label>`}
         <label style="display:flex;gap:6px;align-items:center;text-transform:none;font-weight:500;margin:0"><input type="checkbox" ${FL.connected ? 'checked' : ''} style="width:auto;margin:0" onchange="FL.connected=this.checked;_flSave()">
           Только зоны, связанные с водой или краем области (без замкнутых понижений)</label>
       </div></details>
@@ -164,8 +172,9 @@ async function floodRun() {
   sse.onmessage = e => { try { const d = JSON.parse(e.data); if ((d.type === 'flood_progress' || d.type === 'dem_progress') && stEl()) stEl().textContent = `⏳ ${d.text} (${d.pct}%)`; } catch (x) {} };
   try {
     const r = await fetch(`${API}/dem/flood`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bbox: _demBbox, clip: _demClip || null, level, minArea: FL.minArea, waterAsFlood: FL.water, connectedOnly: FL.connected, ...extra }), signal: FL.ac.signal });
+      body: JSON.stringify({ bbox: _demBbox, clip: _demClip || null, level, minArea: FL.minArea, waterAsFlood: FL.water, connectedOnly: FL.connected, surface: FL.surf ? FL.surf.id : undefined, ...extra }), signal: FL.ac.signal });
     const j = await r.json().catch(() => ({}));
+    if (r.status === 410) { _flSurfOff(true); }   // поверхность на сервере уже не хранится
     if (!r.ok) throw new Error(j.error || 'Ошибка сервера');
     const first = !FL.result;
     FL.result = j;
@@ -209,6 +218,68 @@ function _flDraw() {
       ly.on('click', menu); ly.on('contextmenu', menu);
     },
   }).addTo(map);
+}
+// ── своя поверхность (surface.js): DXF — треугольники 3DFACE, горизонтали с отметками, 3D-линии, точки;
+// текст X Y Z. Сервер строит растр (по треугольникам) и хранит сутки; затопление считается по нему ──
+function _flSurfPick() {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = '.dxf,.txt,.csv,.xyz,.dat';
+  i.onchange = () => { if (i.files[0]) _flSurfLoad(i.files[0]); }; i.click();
+}
+function _flXyzCrs(name) {
+  return new Promise(resolve => {
+    const st = (typeof crspRecall === 'function' && crspRecall('import')) || { sys: 'msk', zone: 'auto' };
+    showModal('📂 ' + esc(name) + ' — система координат', `<div style="min-width:min(460px,86vw)"><div class="vl-hint" style="margin-bottom:6px">Строки «X Y Z» (или «номер X Y Z»): разделитель — пробел, табуляция, «;» или «,».</div>
+      ${crspHtml('flz', st)}<label style="display:flex;gap:6px;align-items:center;margin-top:8px;text-transform:none;font-weight:500"><input type="checkbox" id="flz-swap" style="width:auto;margin:0"> Первая координата — на север (геодезический порядок X, Y)</label></div>`,
+      [{ label: 'Отмена', cls: 'bs', fn: () => { closeModal(); resolve(null); } },
+       { label: 'Построить поверхность', cls: 'bp', fn: () => { let crs; try { const s = crspRead('flz'); crs = crsServerKey(s); crspRemember('import', s); } catch (e) { toast('❌ ' + e.message, 'err'); return; }
+         const swap = !!(document.getElementById('flz-swap') || {}).checked; closeModal(); resolve({ crs, swap }); } }]);
+  });
+}
+async function _flSurfLoad(file) {
+  if (typeof loadMskFull === 'function') { try { await loadMskFull(); } catch (e) {} }
+  const text = await file.text(), dxf = /\.dxf$/i.test(file.name);
+  let body;
+  if (dxf) {
+    let pv = null;
+    try { const r = await fetch(`${API}/layers/import-dxf`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dxfText: text, preview: true }) }); pv = await r.json(); if (!r.ok) { toast(pv.error || 'Ошибка чтения DXF', 'err'); return; } }
+    catch (e) { toast('Ошибка чтения DXF', 'err'); return; }
+    const opt = await _showDxfCrsModal(pv, file.name); if (!opt) { openFloodPanel(); return; }
+    body = { dxfText: text, crs: opt.crs, onlyLayers: opt.onlyLayers, name: file.name };
+  } else {
+    const opt = await _flXyzCrs(file.name); if (!opt) { openFloodPanel(); return; }
+    body = { xyzText: text, crs: opt.crs, swap: opt.swap, name: file.name };
+  }
+  toast('⏳ Строю поверхность по треугольникам…', 'ok');
+  try {
+    const r = await fetch(`${API}/dem/surface`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { toast('❌ ' + (j.error || 'поверхность не построилась'), 'err'); openFloodPanel(); return; }
+    FL.surf = j; FL.result = null; if (FL.layer) { try { map.removeLayer(FL.layer); } catch (e) {} FL.layer = null; }
+    _flSurfArea(true);
+    if (!Number.isFinite(_flLevel())) FL.level = String(Math.round((j.zmin + (j.zmax - j.zmin) * 0.3) * 10) / 10);
+    toast(`📂 Поверхность готова: высоты ${_flNum(j.zmin)} … ${_flNum(j.zmax)} м`, 'ok');
+  } catch (e) { toast('❌ ' + e.message, 'err'); openFloodPanel(); }
+}
+// область расчёта — вся поверхность (контур файла)
+function _flSurfArea(quiet) {
+  const sf = FL.surf; if (!sf) return;
+  if (typeof demClearDraw === 'function') try { demClearDraw(); } catch (e) {}
+  _demBbox = Object.assign({}, sf.bbox);
+  const fs = (sf.footprint && sf.footprint.features) || [], m = fs[sf.main != null ? sf.main : 0];
+  _demClip = fs.length === 1 && m && m.geometry.type === 'Polygon' ? m.geometry : null;
+  FL.area = 'surface'; FL.kmlName = ''; FL.result = null;
+  _flSurfDraw(); openFloodPanel(); _flFit();
+}
+function _flSurfDraw() {
+  if (FL.surfLay) { try { map.removeLayer(FL.surfLay); } catch (e) {} FL.surfLay = null; }
+  if (FL.surf && FL.surf.footprint) FL.surfLay = L.geoJSON(FL.surf.footprint, { style: { color: '#92400e', weight: 2, dashArray: '6 4', fill: false }, interactive: false }).bindTooltip('Своя поверхность').addTo(map);
+}
+function _flSurfOff(quiet) {
+  if (!FL.surf) return;
+  FL.surf = null; _flSurfDraw();
+  if (FL.area === 'surface') { FL.area = ''; _demBbox = null; _demClip = null; }
+  FL.result = null; if (FL.layer) { try { map.removeLayer(FL.layer); } catch (e) {} FL.layer = null; }
+  if (!quiet) openFloodPanel();
 }
 function floodClear() {
   if (FL.layer) { try { map.removeLayer(FL.layer); } catch (e) {} FL.layer = null; }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-flood_zones.py — зоны затопления по рельефу ArcticDEM.
+flood_zones.py — зоны затопления по рельефу ArcticDEM или своей поверхности (surface: true — растр surface_build.py).
 
 Вход (params.json):
   dem_tif         — растр высот в WGS-84, высоты в БСВ-77
@@ -48,6 +48,10 @@ def main(params_file):
     min_area = max(0.0, float(p.get('min_area', 100) or 0))
     water_as_flood = bool(p.get('water_as_flood', True))
     connected_only = bool(p.get('connected_only', False))
+    # своя поверхность (surface_build.py): нет данных — это «вне поверхности», а не вода; пропуски не заполняем
+    surface = bool(p.get('surface'))
+    if surface:
+        water_as_flood = False
     b = p['bbox']
     clip = p.get('clip')
 
@@ -73,7 +77,7 @@ def main(params_file):
 
     # Размер пикселя: не мельче 2 м (разрешение ArcticDEM) и не больше MAX_PIXELS
     w_m, h_m = maxx - minx, maxy - miny
-    res = max(2.0, math.sqrt(max(w_m * h_m, 1.0) / MAX_PIXELS))
+    res = max(0.5 if surface else 2.0, math.sqrt(max(w_m * h_m, 1.0) / MAX_PIXELS))
     res = math.ceil(res * 10) / 10
     pad = res * 2
     bounds = (minx - pad, miny - pad, maxx + pad, maxy + pad)
@@ -84,10 +88,11 @@ def main(params_file):
     band = ds.GetRasterBand(1)
     raw_nodata = band.ReadAsArray() <= -9990          # водоёмы до заполнения пропусков
     # Мелкие пропуски ArcticDEM (до ~200 м) заполняем, как при выгрузке горизонталей
-    try:
-        gdal.FillNodata(band, None, max(5, int(200 / res)), 0)
-    except Exception:
-        pass
+    if not surface:
+        try:
+            gdal.FillNodata(band, None, max(5, int(200 / res)), 0)
+        except Exception:
+            pass
     dem = band.ReadAsArray().astype(np.float32)
     rows, cols = dem.shape
     gt = ds.GetGeoTransform()
@@ -102,6 +107,9 @@ def main(params_file):
     gdal.RasterizeLayer(ins_ds, [1], lyr, burn_values=[1])
     inside = ins_ds.GetRasterBand(1).ReadAsArray().astype(bool)
 
+    if surface:
+        inside &= ~nodata          # расчёт — только по поверхности
+        raw_nodata = np.zeros_like(raw_nodata)
     valid = inside & ~nodata
     water = inside & nodata
     # «Источник воды» для связности: водоёмы (пропуски ArcticDEM) и край области —

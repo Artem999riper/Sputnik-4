@@ -1682,15 +1682,16 @@ async function demCached(bbox, onProgress, res, ground, extra) {
   c.t = Date.now();
   return c;
 }
-async function floodZones({ bbox, clip, level, minArea, waterAsFlood, connectedOnly, axis, levels, ground, onProgress }) {
-  const c = await demCached(bbox, onProgress, 0, ground);
+async function floodZones({ bbox, clip, level, minArea, waterAsFlood, connectedOnly, axis, levels, ground, surfaceTif, onProgress }) {
+  // своя поверхность (surface.js) — вместо ArcticDEM: без загрузки, геоида и очистки от леса
+  const c = surfaceTif ? { tmpDir: path.dirname(surfaceTif), demTif: surfaceTif, usedRes: 'своя поверхность', geoid: null, ground: null } : await demCached(bbox, onProgress, 0, ground);
   onProgress && onProgress(70, 'Расчёт зон затопления...');
   const runDir = fs.mkdtempSync(path.join(c.tmpDir, 'run_'));
   try {
     const paramsFile = path.join(runDir, 'params.json'), outFile = path.join(runDir, 'zones.geojson');
     fs.writeFileSync(paramsFile, JSON.stringify({
       dem_tif: c.demTif, bbox, clip: clip && clip.type === 'Polygon' ? clip : null,
-      level, min_area: minArea, water_as_flood: waterAsFlood, connected_only: connectedOnly, out_geojson: outFile,
+      level, min_area: minArea, water_as_flood: surfaceTif ? false : waterAsFlood, connected_only: connectedOnly, out_geojson: outFile, surface: !!surfaceTif,
       axis: Array.isArray(axis) && axis.length >= 2 ? axis : null, levels: Array.isArray(levels) && levels.length === 2 ? levels.map(Number) : null,
     }));
     try {
@@ -1701,7 +1702,7 @@ async function floodZones({ bbox, clip, level, minArea, waterAsFlood, connectedO
       throw new Error('Расчёт затопления: ' + msg.replace(/^ERROR:\s*/, '').slice(0, 300));
     }
     const gj = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-    gj.stats = Object.assign(gj.stats || {}, { source: c.usedRes, geoid: !!c.geoid, ground: c.ground || null });
+    gj.stats = Object.assign(gj.stats || {}, { source: c.usedRes, geoid: surfaceTif ? null : !!c.geoid, ground: c.ground || null, surface: !!surfaceTif });
     onProgress && onProgress(100, 'Готово');
     return gj;
   } finally { cleanupTmp(runDir); }

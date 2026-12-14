@@ -73,7 +73,7 @@ function parseDXF(text) {
 
   const dxfLayers = new Map();
   let inEntities = false;
-  const ENTITY_TYPES = new Set(['POINT','LINE','ARC','CIRCLE','ELLIPSE','SPLINE','HATCH','LWPOLYLINE','POLYLINE','VERTEX','SEQEND','TEXT','MTEXT','ATTRIB','INSERT']);
+  const ENTITY_TYPES = new Set(['3DFACE','POINT','LINE','ARC','CIRCLE','ELLIPSE','SPLINE','HATCH','LWPOLYLINE','POLYLINE','VERTEX','SEQEND','TEXT','MTEXT','ATTRIB','INSERT']);
   let i = 0;
   while (i < pairs.length) {
     const [code, val] = pairs[i];
@@ -1698,6 +1698,19 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
 
   // ── Зоны затопления: область + отметка БСВ-77 → GeoJSON-полигоны (WGS-84) ──
   // body: { bbox, clip?, level, minArea?, waterAsFlood?, connectedOnly? }
+  // ── своя поверхность для затопления: DXF (треугольники, горизонтали, точки с отметками) или текст X Y Z ──
+  const SURF = require('../surface');
+  app.post('/api/dem/surface', async (req, res) => {
+    if (!demProcessor || !demProcessor.runPyJson) return res.status(503).json({ error: 'Нужен GDAL (OSGeo4W) на сервере' });
+    const b = req.body || {};
+    try {
+      const parsed = b.dxfText ? SURF.parseSurfaceDXF(b.dxfText, b.onlyLayers) : b.xyzText ? SURF.parseXYZ(b.xyzText, !!b.swap) : null;
+      if (!parsed) return res.status(400).json({ error: 'Нет файла поверхности' });
+      const p0 = parsed.pts.find(p => Math.abs(p[0]) > 1000);
+      let inv; try { inv = makeDxfInverseTransform(b.crs || 'msk86', p0 ? p0[0] : undefined); } catch (e) { return res.status(400).json({ error: 'Неизвестная СК: ' + b.crs }); }
+      res.json(await SURF.buildSurface(parsed, inv, b.name, demProcessor.runPyJson));
+    } catch (e) { res.status(e.status || 500).json({ error: String(e.message || 'Ошибка').replace(/^ERROR:\s*/, '') }); }
+  });
   app.post('/api/dem/flood', async (req, res) => {
     if (!demProcessor || !demProcessor.floodZones) return res.status(503).json({ error: 'DEM процессор не доступен' });
     const b = req.body || {};
@@ -1714,11 +1727,13 @@ module.exports = (app, getDb, L, { upload, demProcessor, BACKUP_DIR, doBackup, g
     const bbox = { minLat: +bb.minLat, maxLat: +bb.maxLat, minLng: +bb.minLng, maxLng: +bb.maxLng };
     const km2 = (bbox.maxLat - bbox.minLat) * 111.32 * (bbox.maxLng - bbox.minLng) * 111.32 * Math.cos((bbox.minLat + bbox.maxLat) / 2 * Math.PI / 180);
     if (km2 > 2500) return res.status(400).json({ error: `Область слишком большая (${Math.round(km2)} км²) — не больше 2500 км²` });
+    const sf = b.surface ? SURF.getSurface(b.surface) : null;
+    if (b.surface && !sf) return res.status(410).json({ error: 'Своя поверхность на сервере уже не хранится (сутки или перезапуск) — загрузите файл заново' });
     try {
       const gj = await demProcessor.floodZones({
         bbox, clip: b.clip || null, level,
         minArea: Math.max(0, parseFloat(b.minArea) || 0),
-        waterAsFlood: b.waterAsFlood !== false, connectedOnly: !!b.connectedOnly, axis: levels ? axis : null, levels, ground: b.ground,
+        waterAsFlood: b.waterAsFlood !== false, connectedOnly: !!b.connectedOnly, axis: levels ? axis : null, levels, ground: b.ground, surfaceTif: sf ? sf.tif : null,
         onProgress: (pct, text) => broadcast({ type: 'flood_progress', pct, text }),
       });
       res.json(gj);

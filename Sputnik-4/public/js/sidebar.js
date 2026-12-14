@@ -421,7 +421,7 @@ function _mskReadCrs(prefix, fallback){
 
 function _showDxfCrsModal(pv,fileName){
   return new Promise(resolve=>{
-    const TN={POINT:'точки',INSERT:'блоки',LINE:'отрезки',LWPOLYLINE:'полилинии',POLYLINE:'полилинии',ARC:'дуги',CIRCLE:'окружности',ELLIPSE:'эллипсы',SPLINE:'сплайны',HATCH:'штриховки',TEXT:'тексты',MTEXT:'тексты',ATTRIB:'атрибуты'};
+    const TN={'3DFACE':'треугольники',POINT:'точки',INSERT:'блоки',LINE:'отрезки',LWPOLYLINE:'полилинии',POLYLINE:'полилинии',ARC:'дуги',CIRCLE:'окружности',ELLIPSE:'эллипсы',SPLINE:'сплайны',HATCH:'штриховки',TEXT:'тексты',MTEXT:'тексты',ATTRIB:'атрибуты'};
     const lays=(pv&&pv.layers)||[];
     const layersHtml=lays.length?`<div style="font-size:12px;font-weight:700;margin:2px 0 4px">Слои DXF (${lays.length})
         <button class="btn bs bxs" style="margin-left:6px" onclick="document.querySelectorAll('.dxf-lay').forEach(c=>c.checked=true)">все</button>
